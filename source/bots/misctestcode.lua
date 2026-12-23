@@ -385,7 +385,7 @@ end
 
 
 --[[
-runfile "bots/miscTestCode.lua"
+runfile "bots/misctestcode.lua"
 function object:onthinkOverride(tGameVariables)
 	self:onthinkOld(tGameVariables)
 	

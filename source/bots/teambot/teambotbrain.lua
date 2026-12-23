@@ -23,7 +23,7 @@ object.metadata 	= {}
 
 runfile "bots/core.lua"
 runfile "bots/metadata.lua"
-runfile "bots/jungleLib.lua"
+runfile "bots/junglelib.lua"
 
 local core, metadata = object.core, object.metadata
 

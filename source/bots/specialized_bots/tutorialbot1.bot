@@ -3,7 +3,7 @@
 	name="tutorialBot1"
 	description=""
 	heroname="Hero_Defiler"
-	rootlua="tutorialBot1_main.lua"
+	rootlua="tutorialbot1_main.lua"
 	defaultplayername="tutorialBot"
 	precachepath="/heroes/defiler/"
 	unlisted="true"

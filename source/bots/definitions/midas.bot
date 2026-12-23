@@ -2,7 +2,7 @@
 <bot
 	name="Midasbot"
 	description="bot_description_midas"
-	rootlua="../heroes/Midas_main.lua"
+	rootlua="../heroes/midas_main.lua"
 	heroname="Hero_Midas"
 	defaultplayername="MidasBot"
 	precachepath="/heroes/midas/"

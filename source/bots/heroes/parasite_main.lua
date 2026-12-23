@@ -56,9 +56,9 @@ object.skills = {}
 
 runfile "bots/core.lua"
 runfile "bots/botbraincore.lua"
-runfile "bots/eventsLib.lua"
+runfile "bots/eventslib.lua"
 runfile "bots/metadata.lua"
-runfile "bots/behaviorLib.lua"
+runfile "bots/behaviorlib.lua"
 
 local core, eventsLib, behaviorLib, metadata, skills = object.core, object.eventsLib, object.behaviorLib, object.metadata, object.skills
 

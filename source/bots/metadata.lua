@@ -66,22 +66,22 @@ function metadata.Initialize(sMapName)
 	local tMetadataFileNames = metadata.tMetadataFileNames
 	if sMapName == "caldavar" then
 		metadata.MapMetadataFile = '/bots/metadata/caldavar.botmetadata'
-		metadata.JukeMetadataFile = "/bots/metadata/jukePoints_caldavar.botmetadata"
+		metadata.JukeMetadataFile = "/bots/metadata/jukepoints_caldavar.botmetadata"
 	elseif sMapName == "midwars" then
 		metadata.MapMetadataFile = '/bots/metadata/midwars.botmetadata'
-		metadata.JukeMetadataFile = "/bots/metadata/jukePoints_midwars.botmetadata"
+		metadata.JukeMetadataFile = "/bots/metadata/jukepoints_midwars.botmetadata"
 	elseif sMapName == "grimmscrossing" then
 		metadata.MapMetadataFile = "/bots/metadata/grimmscrossing.botmetadata"
-		metadata.JukeMetadataFile = "/bots/metadata/jukePoints_grimmscrossing.botmetadata"
+		metadata.JukeMetadataFile = "/bots/metadata/jukepoints_grimmscrossing.botmetadata"
 	elseif sMapName == "tutorial_stage1" then
 		metadata.MapMetadataFile = '/bots/metadata/tutorial1.botmetadata'
-		metadata.JukeMetadataFile = "/bots/metadata/jukePoints_caldavar.botmetadata"
+		metadata.JukeMetadataFile = "/bots/metadata/jukepoints_caldavar.botmetadata"
 	elseif sMapName == "tutorial" then
 		metadata.MapMetadataFile = '/bots/metadata/caldavar.botmetadata'
-		metadata.JukeMetadataFile = "/bots/metadata/jukePoints_caldavar.botmetadata"
+		metadata.JukeMetadataFile = "/bots/metadata/jukepoints_caldavar.botmetadata"
 	elseif sMapName == "tutorial_lasthit" then
 		metadata.MapMetadataFile = '/bots/metadata/tutorial1.botmetadata'
-		metadata.JukeMetadataFile = "/bots/metadata/jukePoints_caldavar.botmetadata"
+		metadata.JukeMetadataFile = "/bots/metadata/jukepoints_caldavar.botmetadata"
 	else
 		-- BotEcho(" ! ! Warning, no metadata for map "..sMapName.." ! !")
 	end

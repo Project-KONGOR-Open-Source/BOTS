@@ -19,7 +19,7 @@ runfile "bots/botbraincore.lua"
 runfile "bots/eventslib.lua"
 runfile "bots/metadata.lua"
 runfile "bots/behaviorlib.lua"
-runfile "bots/shoppingLib.lua"
+runfile "bots/shoppinglib.lua"
 
 local itemHandler = object.itemHandler
 local shoppingLib = object.shoppingLib

@@ -59,9 +59,9 @@ object.skills = {}
 
 runfile "bots/core.lua"
 runfile "bots/botbraincore.lua"
-runfile "bots/eventsLib.lua"
+runfile "bots/eventslib.lua"
 runfile "bots/metadata.lua"
-runfile "bots/behaviorLib.lua"
+runfile "bots/behaviorlib.lua"
 
 --[[
 runfile "bots/advancedShopping.lua"

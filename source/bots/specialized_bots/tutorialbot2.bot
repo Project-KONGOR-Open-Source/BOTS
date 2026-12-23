@@ -3,7 +3,7 @@
 	name="tutorialBot2"
 	description=""
 	heroname="Hero_Hammerstorm"
-	rootlua="tutorialBot2_main.lua"
+	rootlua="tutorialbot2_main.lua"
 	defaultplayername="tutorialBot2"
 	precachepath="/heroes/hammerstorm/"
 	unlisted="true"

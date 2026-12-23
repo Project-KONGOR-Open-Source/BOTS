@@ -3,7 +3,7 @@
 	name="tutorialBot3"
 	description=""
 	heroname="Hero_WitchSlayer"
-	rootlua="tutorialBot3_main.lua"
+	rootlua="tutorialbot3_main.lua"
 	defaultplayername="tutorialBot3"
 	precachepath="/heroes/witch_slayer/"
 	unlisted="true"

@@ -2,7 +2,7 @@
 <bot
 	name="PandamoniumBotBot"
 	description="bot_description_pandanomium"
-	rootlua="../heroes/Pandamonium_main.lua"
+	rootlua="../heroes/pandamonium_main.lua"
 	heroname="Hero_Panda"
 	defaultplayername="PandaBot"
 	precachepath="/heroes/panda/"
