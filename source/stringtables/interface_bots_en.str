@@ -1,5 +1,4 @@
-// The Bots' Own Lines In The Game's "interface_en.str"
-// Merge These Lines Into The Game's File, And Never Replace It
+// The Game Loads This File Together With "interface_en.str"
 
 bot_description_aluna              Aluna is a strong ranged intelligence hero with a high damage nuke that can be global. Authored by Kairus101!
 bot_description_arachna            Arachna is a single-target DPS carry with strong harassment capability and low survivability.
