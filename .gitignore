@@ -1,0 +1,9 @@
+# Per-Developer IDE State: Visual Studio, Visual Studio Code, And CLion Or Rider
+.vs/
+.vscode/
+.idea/
+
+# Operating System Files
+Thumbs.db
+Desktop.ini
+.DS_Store
