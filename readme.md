@@ -1,33 +1,65 @@
-Heroes Of Newerth Bots
-======================
+<h3>
+    <p align="center">BOTS</p>
+    <p>Computer-controlled players for Heroes Of Newerth.</p>
+    <p>If you would like to support the development of this project and buy me a coffee, please consider one of the following options: <a href="https://github.com/sponsors/K-O-N-G-O-R">GitHub Sponsors</a>, <a href="https://www.patreon.com/newerth">Patreon</a>, <a href="https://paypal.me/MissingLinkMedia">PayPal</a>. 💚</p>
+</h3>
 
-This is the [code repository for Heroes Of Newerth's open-source bot code](https://github.com/honteam/Heroes-of-Newerth-Bots). This repo is for better communication and codeflow between the community, the Community Bot Team, and Frostburn Studios.
+<hr/>
 
-How to Submit a Bot on GitHub
-=============================
+<br/>
 
-See the [Submission Process](http://forums.heroesofnewerth.com/showthread.php?504798-Submission-Process) thread on the HoN forums for more details on submitting your bot.
+## Overview
 
-Please note, that you still need to make a Submissions forum thread for your submission and that it must link to your GitHub pull request. Your GitHub pull request must also link to the Submission forum thread. This can be done by first creating the forum thread without a link, then creating the pull request that links to the forum thread, copying the pull request link, and editing your forum thread to include it.
+The bots of Heroes Of Newerth are written in Lua and run on the match server. They play through the same orders a player's client sends: they move, attack, use abilities, and buy items. This repository holds their scripts, and the texts they use in the game.
 
-You will only need to do this once per project in order to submit. Unless otherwise noted, steps mentioned here are done on your project branch on the GitHub website.
+A new brain, which all heroes will share, is being built to replace the scripts described below. Please open an issue before you start on a hero, so that your work is not lost.
 
-1. Open your repository on GitHub
-2. Switch to your project branch
-3. Create a Pull Request
-    * If you have the newest GitHub UI, this will be a green button next to the branch selector.
-    * If you have the old GitHub UI, this will be a white button with the text 'Pull Request' at the top right.
-4. Direct the pull request at the honteam Community branch.
-    * The branch that the pull request is aimed at is the one on the left.
-    * Make sure that the repository is listed as 'honteam/Heroes-of-Newerth-Bots' and the branch is listed as 'Community'.
-    * Pull requests not directed at the Community branch WILL BE REJECTED, and you will be asked to make a new pull request aimed at the Community branch.
-5. Make sure the source branch is your development branch
-    * The source branch is the branch listed on the right
-6. Link your Forum submission thread in description of the pull request.
-    * You can do this by editing the description of the pull request after making the forum thread
-7. A member of the bot team will assign themselves to your submission and make comments ON GitHub.
-    * The comments will (likely) NOT be posted on the forums, only on GitHub. Please pay attention to these comments.
-    * Feel free to be an active part of the discussion on GitHub for any project that you are a part of. This is your code - our goal is simply to make sure it works and is efficient.
-8. You can make changes to your submission by simply committing the fixes to your original project branch.
-    * You should NOT be making changes that were not requested after submitting. As with the forum submissions, the review process is for a STATIC submission. Your submission may be rejected if unrequested changes are made after submission.
-9. Once the reviewer is satisfied with your submission, the change will be accepted and merged into the Community branch on the official honteam repository.
+## How The Bots Work
+
+- **Definitions** (`source/bots/definitions/`) introduce each bot to the game: its name, its hero, its description, and the script to run.
+- **Hero scripts** (`source/bots/heroes/`) hold what is particular to a hero: the lanes it prefers, the order it takes its abilities in, the items it buys, and how it uses its abilities.
+- **Shared libraries** (`source/bots/`) hold what every hero does. `behaviorlib.lua` holds the behaviours, such as attacking creeps, harassing, retreating, and shopping. Each behaviour says how much it wants to act now, and `botbraincore.lua` runs the one that wants it most.
+- **The team brain** (`source/bots/teambot/`) assigns the lanes, and decides when the team groups, pushes, and defends.
+- **Map data** (`source/bots/metadata/`) marks the lanes and other places of each map the bots know.
+- **The unit helper** (`source/bots/aiunitcontrol/`) controls the extra units of a human player who asks for it.
+
+## Trying A Change
+
+This needs a match server and [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell). A match server prefers loose scripts in its `game/bots` folder to the ones in its resource archives, so a change can be tried without packing anything:
+
+```powershell
+# In The Context Of The Repository Root
+pwsh ./scripts/Copy-Bots-To-Match-Server.ps1 -MatchServerPath <folder>
+```
+
+The folder is the one that holds the match server's `game` folder. Copy again after each change, and start a new match to see it. Mistakes in a script are reported in the match server's log, with the file and the line.
+
+Take the copy away when you are done. Until then it hides the bots that the match server came with, newer ones included:
+
+```powershell
+pwsh ./scripts/Copy-Bots-To-Match-Server.ps1 -MatchServerPath <folder> -Remove
+```
+
+## Adding Or Improving A Hero
+
+1. Add a definition in `source/bots/definitions/`, starting from an existing one. Its `heroname` is the hero's name in the game's files, which can differ from the one players know.
+2. Add the hero script it points at in `source/bots/heroes/`.
+3. Describe the bot in `source/stringtables/interface_en.str`, under the name its definition gives as `description`.
+4. Play full matches with it, on both teams, and check the match server's log for mistakes.
+
+## Contributing
+
+Pull requests to this repository are welcome. [`agents.md`](agents.md) holds the conventions, for people and for coding agents alike. The most important one is that bots play fairly: a bot knows only what a player on its team could know.
+
+## Repository Layout
+
+```
+scripts/    The tool for trying the bots on a match server
+source/     What ships with the game, laid out as in the game's resources: the bots, and their string tables
+```
+
+`.pull-requests-backup/` keeps pull requests of the original repository, as saved web pages.
+
+## Credits
+
+This repository continues the [Heroes Of Newerth Bots](https://github.com/honteam/Heroes-of-Newerth-Bots) repository, where the game's community and its developers wrote the first bots together. The bots' descriptions in the game name their authors.
