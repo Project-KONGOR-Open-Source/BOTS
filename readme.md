@@ -21,6 +21,7 @@ A new brain, which all heroes will share, is being built to replace the scripts 
 - **Shared libraries** (`source/bots/`) hold what every hero does. `behaviorlib.lua` holds the behaviours, such as attacking creeps, harassing, retreating, and shopping. Each behaviour says how much it wants to act now, and `botbraincore.lua` runs the one that wants it most.
 - **The team brain** (`source/bots/teambot/`) assigns the lanes, and decides when the team groups, pushes, and defends.
 - **Map data** (`source/bots/metadata/`) marks the lanes and other places of each map the bots know.
+- **Special bots** (`source/bots/specialized_bots/`) were made for the tutorial and for testing.
 - **The unit helper** (`source/bots/aiunitcontrol/`) controls the extra units of a human player who asks for it.
 
 ## Trying A Change
@@ -34,6 +35,9 @@ pwsh ./scripts/Copy-Bots-To-Match-Server.ps1 -MatchServerPath <folder>
 
 The folder is the one that holds the match server's `game` folder. Copy again after each change, and start a new match to see it. Mistakes in a script are reported in the match server's log, with the file and the line.
 
+- **With COMPEL,** copy after it has started its match servers. When it synchronises at its start, it removes every file that is not part of the release, the copy included. Its `CDNSynchronisation` setting turns that off.
+- **A new bot** appears in the game's menus only when the game client has its definition too, because the client lists the bots from its own files.
+
 Take the copy away when you are done. Until then it hides the bots that the match server came with, newer ones included:
 
 ```powershell
@@ -42,9 +46,9 @@ pwsh ./scripts/Copy-Bots-To-Match-Server.ps1 -MatchServerPath <folder> -Remove
 
 ## Adding Or Improving A Hero
 
-1. Add a definition in `source/bots/definitions/`, starting from an existing one. Its `heroname` is the hero's name in the game's files, which can differ from the one players know.
+1. Add a definition in `source/bots/definitions/`, starting from an existing one. Its `name` must be unique, because the game ignores a second bot with the same name. Its `heroname` is the hero's name in the game's files, which can differ from the one players know.
 2. Add the hero script it points at in `source/bots/heroes/`.
-3. Describe the bot in `source/stringtables/interface_en.str`, under the name its definition gives as `description`.
+3. Describe the bot in `source/stringtables/interface_bots_en.str`, under the name its definition gives as `description`.
 4. Play full matches with it, on both teams, and check the match server's log for mistakes.
 
 ## Contributing
@@ -62,4 +66,4 @@ source/     What ships with the game, laid out as in the game's resources: the b
 
 ## Credits
 
-This repository continues the [Heroes Of Newerth Bots](https://github.com/honteam/Heroes-of-Newerth-Bots) repository, where the game's community and its developers wrote the first bots together. The bots' descriptions in the game name their authors.
+This repository continues the [Heroes Of Newerth Bots](https://github.com/honteam/Heroes-of-Newerth-Bots) repository, where the game's community and its developers wrote the first bots together. Many of the bots' descriptions in the game name their authors, and so do some of the scripts.

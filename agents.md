@@ -1,5 +1,7 @@
 ### Rules For Bots
 
+ - the scripts that came with the original repository are older than these rules, and are being replaced; the rules hold for everything new
+
  - a bot uses only what a player on its team could see or could look up; it never acts on the position, orders, or belongings of a unit its team cannot see
 
  - a bot never gets extra gold, extra experience, extra vision, or an artificial delay; its level only changes how exact its play and its judgement are
@@ -26,7 +28,7 @@
 
  - existing scripts keep their type prefixes, which are "s" for a string, "b" for a boolean, "t" for a table, "n" for a number, "func" for a function, "unit" for a unit, "vec" for a vector, "abil" for an ability, "item" for an item, "bot" for a bot brain, "tbot" for a team brain, "node" and "link" for map metadata, and "idef" for an item definition
 
- - always name files in lower case, with underscores between words, and refer to them in exactly that way, because file names are case-sensitive on Linux
+ - always name files under "source" in lower case, with underscores between the words of new ones, and refer to them in exactly that way, because file names are case-sensitive on Linux
    - RIGHT: bots/heroes/witch_slayer.lua
    - WRONG: bots/heroes/WitchSlayer.lua
 
