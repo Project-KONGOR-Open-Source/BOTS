@@ -1,5 +1,7 @@
 # Copies The Bots Into A Match Server's "game/bots" Folder, Where They Take Precedence Over The Released Ones, Or Takes That Copy Away Again
 
+#Requires -Version 7.0
+
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $MatchServerPath,
@@ -17,6 +19,10 @@ if (-not (Test-Path -LiteralPath $gamePath -PathType Container)) {
     throw "No Match Server Was Found In ""$MatchServerPath"": It Has No ""game"" Folder"
 }
 
+if (-not $Remove -and -not (Test-Path -LiteralPath $sourcePath -PathType Container)) {
+    throw "The Folder ""$sourcePath"" Was Not Found, So There Is Nothing To Copy"
+}
+
 $targetExists = Test-Path -LiteralPath $targetPath
 
 # A Folder Without The Marker Was Put There By Somebody Else, So It Is Neither Replaced Nor Removed
@@ -30,7 +36,18 @@ if ($Remove -and -not $targetExists) {
 }
 
 if ($targetExists) {
-    Remove-Item -LiteralPath $targetPath -Recurse -Force
+    try {
+        Remove-Item -LiteralPath $targetPath -Recurse -Force
+    }
+
+    catch {
+        # A File In Use Can Stop The Removal Half-Way, And Without The Marker The Rest Could Not Be Removed Later
+        if (Test-Path -LiteralPath $targetPath) {
+            New-Item -ItemType File -Path $markerPath -Force | Out-Null
+        }
+
+        throw
+    }
 }
 
 if ($Remove) {
@@ -42,6 +59,6 @@ if ($Remove) {
 New-Item -ItemType Directory -Path $targetPath | Out-Null
 New-Item -ItemType File -Path $markerPath | Out-Null
 
-Copy-Item -Path (Join-Path $sourcePath '*') -Destination $targetPath -Recurse
+Get-ChildItem -LiteralPath $sourcePath | Copy-Item -Destination $targetPath -Recurse
 
 Write-Output "Copied The Bots To ""$targetPath"""
