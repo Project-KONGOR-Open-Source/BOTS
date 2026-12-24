@@ -21,32 +21,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+Import-Module (Join-Path $PSScriptRoot 'Match-Server.psm1') -Scope Local -Force
+
 $firstTenMinutes = 10
 $silenceLimitSeconds = 60
-
-# Reads The Whole Lines Of A Log That A Match Server May Still Be Writing, As UTF-16 On Windows And UTF-8 On Linux
-function Read-ServerLog {
-    param([string] $LogsPath, [string] $Filter)
-
-    # A Server Goes On To Its Next Match After The First, With Another Game Log
-    $file = Get-ChildItem -LiteralPath $LogsPath -File -Filter $Filter -ErrorAction Ignore | Sort-Object Name | Select-Object -First 1
-
-    if (-not $file) {
-        return ''
-    }
-
-    $stream = [System.IO.FileStream]::new($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare] 'ReadWrite, Delete')
-
-    try {
-        $text = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::UTF8, $true).ReadToEnd()
-    }
-
-    finally {
-        $stream.Dispose()
-    }
-
-    return $text.Substring(0, $text.LastIndexOf("`n") + 1)
-}
 
 # Returns How Many Minutes Of The Match A Game Log Covers
 function Get-MatchMinutes {
@@ -170,76 +148,6 @@ function Get-WilsonInterval {
     $scale = 1 + $deviations * $deviations / $Total
 
     return [Math]::Max(0.0, ($centre - $spread) / $scale), [Math]::Min(1.0, ($centre + $spread) / $scale)
-}
-
-# Starts A Match Server That Plays One Match By Itself, With Its Own Folder For Everything It Writes
-function Start-MatchServer {
-    param([object] $Server)
-
-    $userPath = Join-Path $reportFolder 'servers' "match-$($Server.Match)"
-    $configurationFolder = New-Item -ItemType Directory -Path (Join-Path $userPath 'server')
-    $Server.LogsPath = Join-Path $configurationFolder 'logs'
-
-    $settings = "map:$Map mode:bm allowduplicate:true bots1:$($Server.LineUps[0].Bots -join '|') bots2:$($Server.LineUps[1].Bots -join '|')"
-
-    if ($Casual) {
-        $settings += ' casual:true'
-    }
-
-    # The Server Otherwise Writes Its Logs To The Disk Only When Its Buffers Are Full
-    Set-Content -LiteralPath (Join-Path $configurationFolder 'bot_matches.cfg') -Value @(
-        'set host_timeScale 20'
-        'set svr_maxFramesPerHostFrame 5'
-        'set host_sleepMS 0'
-        'set svr_showLongServerFrames false'
-        "set sv_botAutoMatchSettings ""$settings"""
-        # A Match Server That Is Too Old To Know Line-Ups Would Play These Bots Instead
-        'set sv_botAutoMatchBots ""'
-        'set sv_botAutoMatchDelay 2000'
-        '@flush'
-        'Sleep 20000'
-        'FlushServerLogs'
-        'Goto flush'
-    )
-
-    # A Voice Port That Is Not Set Would Be The First Free One Of The Range That Other Match Servers Use
-    $port = $StartPort + 2 * $Server.Slot
-    $commands = "set svr_port $port; set svr_voicePortStart $($port + 1); set svr_voicePortEnd $($port + 1); set svr_requireAuthentication false; set upd_checkForUpdates false"
-
-    # "Start-Process" Can Be Interrupted After The Server Has Started And Before It Is Known Here, Which Would Leave The Server Running
-    $Server.Process = [System.Diagnostics.Process]::Start([System.Diagnostics.ProcessStartInfo] @{
-        FileName               = $executablePath
-        Arguments              = "-dedicated -noconfig -noconsole -config ""$userPath"" -masterserver 127.0.0.1:9 -execute ""$commands"" -autoexec ""exec ~/bot_matches.cfg"""
-        WorkingDirectory       = $serverPath
-        WindowStyle            = 'Hidden'
-        UseShellExecute        = $IsWindows
-        RedirectStandardOutput = -not $IsWindows
-    })
-
-    try {
-        $Server.Process.PriorityClass = 'BelowNormal'
-    }
-
-    catch {
-        # A Server That Has Exited Already Has No Priority To Set, And Its Match Counts As Crashed
-        if (-not $Server.Process.WaitForExit(1000)) {
-            throw
-        }
-    }
-
-    # On Linux The Server Writes Its Console To Standard Output Too, Which Is Read Only To Keep It Out Of The Way
-    if (-not $IsWindows) {
-        $Server.Process.BeginOutputReadLine()
-    }
-}
-
-function Stop-MatchServer {
-    param([object] $Server)
-
-    if ($Server.Process) {
-        $Server.Process.Kill()
-        $Server.Process.WaitForExit()
-    }
 }
 
 # Returns How A Match Ended, Or Nothing While It Is Still Being Played, And Stops The Whole Run When A Bot Is Missing From It
@@ -419,12 +327,7 @@ function Write-Report {
     }
 }
 
-$serverPath = (Resolve-Path -LiteralPath $MatchServerPath).ProviderPath
-$executablePath = Join-Path $serverPath ($IsWindows ? 'hon.exe' : 'hon')
-
-if (-not (Test-Path -LiteralPath $executablePath -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $serverPath 'game') -PathType Container)) {
-    throw "No Match Server Was Found In ""$MatchServerPath"""
-}
+$executablePath = Find-MatchServer -MatchServerPath $MatchServerPath
 
 # A Folder That Exists Already Is Refused Here, So That No Old Log Is Taken For A New One
 $reportFolder = (New-Item -ItemType Directory -Path $ReportPath).FullName
@@ -451,7 +354,7 @@ try {
         while ($nextMatch -le $MatchCount -and $servers.Count -lt $Parallel) {
             $server = [pscustomobject] @{
                 Match      = $nextMatch
-                Slot       = 0..($Parallel - 1) | Where-Object { $_ -notin $servers.Slot } | Select-Object -First 1
+                Port       = Get-NextPort -StartPort $StartPort -Servers $servers
                 # The Line-Ups Swap Sides After Every Match, So That Neither Profits From The Better Side
                 LineUps    = $nextMatch % 2 -eq 1 ? $lineUps : $lineUps[1, 0]
                 Process    = $null
@@ -462,8 +365,14 @@ try {
                 Silence    = [System.Diagnostics.Stopwatch]::StartNew()
             }
 
+            $settings = "map:$Map mode:bm allowduplicate:true bots1:$($server.LineUps[0].Bots -join '|') bots2:$($server.LineUps[1].Bots -join '|')"
+
+            if ($Casual) {
+                $settings += ' casual:true'
+            }
+
             $servers.Add($server)
-            Start-MatchServer -Server $server
+            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath (Join-Path $reportFolder 'servers' "match-$nextMatch") -Settings $settings
             $nextMatch++
         }
 
