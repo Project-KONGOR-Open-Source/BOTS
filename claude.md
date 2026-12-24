@@ -92,6 +92,9 @@
    - RIGHT: Copy-Bots-To-Match-Server.ps1
    - WRONG: copy_bots_to_match_server.ps1
 
+ - to judge how a change affects the bots' play, measure it with "Play-Bot-Matches.ps1", which the readme describes, and quote the interval it reports; never conclude anything from a single match
+   - it keeps a processor core busy for each match that runs at the same time, so set "-Parallel" when the computer is also needed for other work
+
 ### Documentation
 
  - keep documentation evergreen; never copy values held in configuration or code into documentation, and name the file that holds them instead

@@ -44,12 +44,39 @@ Take the copy away when you are done. Until then it hides the bots that the matc
 pwsh ./scripts/Copy-Bots-To-Match-Server.ps1 -MatchServerPath <folder> -Remove
 ```
 
+## Measuring How Well The Bots Play
+
+A single match says little about which bots are better. This tool plays many matches between two line-ups, several at once and much faster than real time. Like the one above, it needs a match server and PowerShell 7, but no game client:
+
+```powershell
+# In The Context Of The Repository Root
+pwsh ./scripts/Play-Bot-Matches.ps1 -MatchServerPath <folder> -Legion 'GlaciusBot@3|MagmusBot@3' -Hellbourne 'GlaciusBot@1|MagmusBot@1' -Matches 20
+```
+
+A line-up is a list of bots with `|` between them. Each is named as in its definition, and an `@` with a level after it is optional. The line-ups swap sides after every match, so that neither profits from the better side. To measure your own scripts, copy them to the match server first, as described above. Windows may ask once whether the match server may use the network.
+
+- **`-Map` and `-Casual`** choose another map, and Casual rules instead of Normal ones.
+- **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority. By default they use half of the computer's cores.
+- **`-MinuteLimit`** ends a match that takes longer, in minutes of the match. A low limit is a quick way to look at the lanes only.
+- **`-StartPort`** is the first of the ports that the match servers use, two for each match that runs at the same time.
+- **`-ReportPath`** is the folder for the report, which must not exist yet. Without it, the tool makes a new one in the temporary folder, and says where.
+
+The report has three parts:
+
+- **`Summary.txt`**, which is also printed at the end, says how often each line-up won, with the 95% interval in which its true share of wins most likely lies. It also says how well the bots farmed, and which share of the lane creeps were last hit or denied. The rest were killed by creeps or towers.
+- **`Matches.csv`** has a row for each match. One that ended early counts for neither side: its result is `Crashed` when the match server exited, `Hung` when it stopped writing to its logs, and `Unfinished` when the match reached the limit.
+- **`Bots.csv`** has a row for each bot in each match. The gold is left out when a match has no winner, because the match server writes part of it only at the end.
+
+A denied creep counts as a deny only. The game's own statistics count it as a creep kill too, so add the last hits and the denies before you compare the two.
+
+The `servers` folder beside the report holds everything the match servers wrote, including the logs that say why one failed. Delete it when you no longer need it. Ctrl+C stops the run and its match servers, and keeps the report of the matches that were over.
+
 ## Adding Or Improving A Hero
 
 1. Add a definition in `source/bots/definitions/`, starting from an existing one. Its `name` must be unique, because the game ignores a second bot with the same name. Its `heroname` is the hero's name in the game's files, which can differ from the one players know.
 2. Add the hero script it points at in `source/bots/heroes/`.
 3. Describe the bot in `source/stringtables/interface_bots_en.str`, under the name its definition gives as `description`.
-4. Play full matches with it, on both teams, and check the match server's log for mistakes.
+4. Play full matches with it, on both teams, and check the match server's log for mistakes. The tool for measuring the bots can do the playing.
 
 ## Contributing
 
@@ -58,7 +85,7 @@ Pull requests to this repository are welcome. [`agents.md`](agents.md) holds the
 ## Repository Layout
 
 ```
-scripts/    The tool for trying the bots on a match server
+scripts/    The tools for trying the bots on a match server, and for measuring how well they play
 source/     What ships with the game, laid out as in the game's resources: the bots, and their string tables
 ```
 

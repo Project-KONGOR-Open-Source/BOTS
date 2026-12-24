@@ -1,0 +1,464 @@
+# Plays Matches Between Two Bot Line-Ups On Match Servers Without A Client, Several At Once And Faster Than Real Time, And Reports Who Won And How Well Each Bot Farmed
+
+#Requires -Version 7.0
+
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)] [string] $MatchServerPath,
+    [Parameter(Mandatory)] [ValidatePattern("^[\w'-]+(@\d+)?(\|[\w'-]+(@\d+)?)*$", ErrorMessage = 'A Line-Up Is Written As "Bot@Level|Bot@Level", Without Spaces')] [string] $Legion,
+    [Parameter(Mandatory)] [ValidatePattern("^[\w'-]+(@\d+)?(\|[\w'-]+(@\d+)?)*$", ErrorMessage = 'A Line-Up Is Written As "Bot@Level|Bot@Level", Without Spaces')] [string] $Hellbourne,
+    [ValidatePattern('^\w+$')] [string] $Map = 'caldavar',
+    [switch] $Casual,
+    # PowerShell Keeps A Variable Named "Matches" For Itself
+    [Alias('Matches')] [ValidateRange('Positive')] [int] $MatchCount = 1,
+    # A Match Server Keeps One Processor Core Busy, So By Default Half Of Them Stay Free
+    [ValidateRange('Positive')] [int] $Parallel = [Math]::Max(1, [Environment]::ProcessorCount -shr 1),
+    [ValidateRange('Positive')] [int] $MinuteLimit = 90,
+    # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice
+    [ValidateRange(1024, 65534)] [int] $StartPort = 24000,
+    [string] $ReportPath = (Join-Path ([System.IO.Path]::GetTempPath()) "bot-matches-$(Get-Date -Format 'yyyyMMdd-HHmmss')")
+)
+
+$ErrorActionPreference = 'Stop'
+
+# Otherwise A Decimal Comma Would Get Into The Report On Computers Set To Some Regions
+[System.Globalization.CultureInfo]::CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
+
+$firstTenMinutes = 10
+$silenceLimitSeconds = 60
+
+# Reads The Whole Lines Of A Log That A Match Server May Still Be Writing, As UTF-16 On Windows And UTF-8 On Linux
+function Read-ServerLog {
+    param([string] $LogsPath, [string] $Filter)
+
+    # A Server Goes On To Its Next Match After The First, With Another Game Log
+    $file = Get-ChildItem -LiteralPath $LogsPath -File -Filter $Filter -ErrorAction Ignore | Sort-Object Name | Select-Object -First 1
+
+    if (-not $file) {
+        return ''
+    }
+
+    $stream = [System.IO.FileStream]::new($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare] 'ReadWrite, Delete')
+
+    try {
+        $text = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::UTF8, $true).ReadToEnd()
+    }
+
+    finally {
+        $stream.Dispose()
+    }
+
+    return $text.Substring(0, $text.LastIndexOf("`n") + 1)
+}
+
+# Returns How Many Minutes Of The Match A Game Log Covers
+function Get-MatchMinutes {
+    param([string] $Log)
+
+    return [int] [regex]::Match($Log, ' time:(\d+)', 'RightToLeft').Groups[1].Value / 60000
+}
+
+# Counts An Event For The Whole Match, And For Its First Ten Minutes If It Fell Into Them
+function Add-Event {
+    param([object] $Counts, [string] $Name, [int] $Time)
+
+    $Counts.$Name++
+
+    if ($Time -le $firstTenMinutes * 60000) {
+        $Counts."${Name}InFirstTen"++
+    }
+}
+
+# Reads From A Game Log Who Won, What Each Player Did, And How Many Lane Creeps Died, Whoever Killed Them
+# Like The Game's Own Statistics, It Counts What A Hero's Summoned Units Kill For The Hero's Player
+function Read-GameLog {
+    param([string] $Log)
+
+    $match = [pscustomobject] @{ Winner = $null; Minutes = Get-MatchMinutes -Log $Log; LaneCreeps = 0; LaneCreepsInFirstTen = 0; Players = [ordered] @{} }
+    $isDeny = $false
+
+    switch -Regex ($Log -split '\r?\n') {
+        '^PLAYER_TEAM_CHANGE player:(\d+) team:(\d+)' {
+            $match.Players[$Matches[1]] = [pscustomobject] @{
+                Team                    = [int] $Matches[2]
+                Hero                    = $null
+                LastHits                = 0
+                LastHitsInFirstTen      = 0
+                Denies                  = 0
+                DeniesInFirstTen        = 0
+                NeutralCreeps           = 0
+                NeutralCreepsInFirstTen = 0
+                Gold                    = 0
+                Experience              = 0.0
+                Kills                   = 0
+                Deaths                  = 0
+                Assists                 = 0
+            }
+
+            continue
+        }
+
+        '^PLAYER_SELECT player:(\d+) hero:"(.*)"' {
+            $match.Players[$Matches[1]].Hero = $Matches[2]
+            continue
+        }
+
+        '^CREEP_DENY time:(\d+) .* player:(\d+) ' {
+            Add-Event -Counts $match.Players[$Matches[2]] -Name 'Denies' -Time $Matches[1]
+            $isDeny = $true
+            continue
+        }
+
+        '^KILL time:(\d+) x:\S+ y:\S+ z:\S+ (?:player:(\d+) )?team:\d+ target:"(Creep|Neutral)_' {
+            if ($Matches[3] -eq 'Creep') {
+                Add-Event -Counts $match -Name 'LaneCreeps' -Time $Matches[1]
+            }
+
+            # The Server Writes A Denied Creep As A Kill Too, Right After The Deny
+            if ($Matches[2] -and -not $isDeny) {
+                Add-Event -Counts $match.Players[$Matches[2]] -Name ($Matches[3] -eq 'Creep' ? 'LastHits' : 'NeutralCreeps') -Time $Matches[1]
+            }
+
+            $isDeny = $false
+            continue
+        }
+
+        '^HERO_DEATH .* player:(\d+) team:(\d+)(?: attacker:"[^"]*" owner:(\d+))?' {
+            $match.Players[$Matches[1]].Deaths++
+
+            # A Hero Can Also Fall To Its Own Team
+            if ($Matches[3] -and $match.Players[$Matches[3]].Team -ne $Matches[2]) {
+                $match.Players[$Matches[3]].Kills++
+            }
+
+            continue
+        }
+
+        '^HERO_ASSIST .* player:(\d+) ' {
+            $match.Players[$Matches[1]].Assists++
+            continue
+        }
+
+        '^GOLD_EARNED .* player:(\d+) .*gold:(\d+)$' {
+            $match.Players[$Matches[1]].Gold += [int] $Matches[2]
+            continue
+        }
+
+        '^EXP_EARNED .* player:(\d+) .*experience:([\d.]+)' {
+            $match.Players[$Matches[1]].Experience += [double] $Matches[2]
+            continue
+        }
+
+        '^GAME_(?:END|CONCEDE) .*winner:"(\d)"' {
+            $match.Winner = [int] $Matches[1]
+        }
+    }
+
+    return $match
+}
+
+# Returns The Bounds Of The 95% Wilson Interval, Between Which The Share Of Wins In The Long Run Most Likely Lies
+function Get-WilsonInterval {
+    param([int] $Wins, [int] $Total)
+
+    $deviations = 1.96
+    $share = $Wins / $Total
+    $spread = $deviations * [Math]::Sqrt($share * (1 - $share) / $Total + $deviations * $deviations / (4 * $Total * $Total))
+    $centre = $share + $deviations * $deviations / (2 * $Total)
+    $scale = 1 + $deviations * $deviations / $Total
+
+    return [Math]::Max(0.0, ($centre - $spread) / $scale), [Math]::Min(1.0, ($centre + $spread) / $scale)
+}
+
+# Starts A Match Server That Plays One Match By Itself, With Its Own Folder For Everything It Writes
+function Start-MatchServer {
+    param([object] $Server)
+
+    $userPath = Join-Path $reportFolder 'servers' "match-$($Server.Match)"
+    $configurationFolder = New-Item -ItemType Directory -Path (Join-Path $userPath 'server')
+    $Server.LogsPath = Join-Path $configurationFolder 'logs'
+
+    $settings = "map:$Map mode:bm allowduplicate:true bots1:$($Server.LineUps[0].Bots -join '|') bots2:$($Server.LineUps[1].Bots -join '|')"
+
+    if ($Casual) {
+        $settings += ' casual:true'
+    }
+
+    # The Server Otherwise Writes Its Logs To The Disk Only When Its Buffers Are Full
+    Set-Content -LiteralPath (Join-Path $configurationFolder 'bot_matches.cfg') -Value @(
+        'set host_timeScale 20'
+        'set svr_maxFramesPerHostFrame 5'
+        'set host_sleepMS 0'
+        'set svr_showLongServerFrames false'
+        "set sv_botAutoMatchSettings ""$settings"""
+        # A Match Server That Is Too Old To Know Line-Ups Would Play These Bots Instead
+        'set sv_botAutoMatchBots ""'
+        'set sv_botAutoMatchDelay 2000'
+        '@flush'
+        'Sleep 20000'
+        'FlushServerLogs'
+        'Goto flush'
+    )
+
+    # A Voice Port That Is Not Set Would Be The First Free One Of The Range That Other Match Servers Use
+    $port = $StartPort + 2 * $Server.Slot
+    $commands = "set svr_port $port; set svr_voicePortStart $($port + 1); set svr_voicePortEnd $($port + 1); set svr_requireAuthentication false; set upd_checkForUpdates false"
+
+    # "Start-Process" Can Be Interrupted After The Server Has Started And Before It Is Known Here, Which Would Leave The Server Running
+    $Server.Process = [System.Diagnostics.Process]::Start([System.Diagnostics.ProcessStartInfo] @{
+        FileName               = $executablePath
+        Arguments              = "-dedicated -noconfig -noconsole -config ""$userPath"" -masterserver 127.0.0.1:9 -execute ""$commands"" -autoexec ""exec ~/bot_matches.cfg"""
+        WorkingDirectory       = $serverPath
+        WindowStyle            = 'Hidden'
+        UseShellExecute        = $IsWindows
+        RedirectStandardOutput = -not $IsWindows
+    })
+
+    $Server.Process.PriorityClass = 'BelowNormal'
+
+    # On Linux The Server Writes Its Console To Standard Output Too, Which Is Read Only To Keep It Out Of The Way
+    if (-not $IsWindows) {
+        $Server.Process.BeginOutputReadLine()
+    }
+}
+
+function Stop-MatchServer {
+    param([object] $Server)
+
+    if ($Server.Process) {
+        $Server.Process.Kill()
+        $Server.Process.WaitForExit()
+    }
+}
+
+# Returns How A Match Ended, Or Nothing While It Is Still Being Played, And Stops The Whole Run When A Bot Is Missing From It
+function Get-MatchResult {
+    param([object] $Server)
+
+    # Asked Before The Log Is Read, So That Nothing That A Server Wrote Before It Exited Is Missed
+    $hasExited = $Server.Process.HasExited
+    $console = ''
+    $Server.Log = Read-ServerLog -LogsPath $Server.LogsPath -Filter 'game_*.log'
+
+    if (-not $Server.HasStarted) {
+        $console = Read-ServerLog -LogsPath $Server.LogsPath -Filter 'Slave*.log'
+
+        if ($console -match 'Invalid bot name: (.+?)\r?\n') {
+            throw "This Match Server Has No Bot Named ""$($Matches[1])"""
+        }
+
+        if ($Server.Log -match '(?m)^GAME_START') {
+            $players = (Read-GameLog -Log $Server.Log).Players.Values
+
+            foreach ($team in 1, 2) {
+                $bots = $Server.LineUps[$team - 1].Bots
+                $joined = @($players | Where-Object Team -eq $team).Count
+
+                if ($joined -ne $bots.Count) {
+                    throw "Only $joined Of The $($bots.Count) Bots Of ""$($bots -join '|')"" Joined The Match"
+                }
+            }
+
+            $Server.HasStarted = $true
+        }
+    }
+
+    if ($Server.Log -match '(?m)^GAME_END ') {
+        return 'Finished'
+    }
+
+    if ($Server.Log -match '(?m)^GAME_CONCEDE ') {
+        return 'Conceded'
+    }
+
+    if ($hasExited) {
+        return 'Crashed'
+    }
+
+    if ((Get-MatchMinutes -Log $Server.Log) -ge $MinuteLimit) {
+        return 'Unfinished'
+    }
+
+    $written = $Server.Log.Length + $console.Length
+
+    if ($written -ne $Server.Written) {
+        $Server.Written = $written
+        $Server.Silence.Restart()
+    }
+
+    elseif ($Server.Silence.Elapsed.TotalSeconds -ge $silenceLimitSeconds) {
+        return 'Hung'
+    }
+}
+
+# Adds The Rows Of A Match That Is Over To The Report
+function Add-MatchToReport {
+    param([object] $Server, [string] $Result)
+
+    $log = Read-GameLog -Log $Server.Log
+    $players = @($log.Players.Values)
+
+    $matchRows.Add([pscustomobject] @{
+        Match                     = $Server.Match
+        Result                    = $Result
+        Winner                    = $log.Winner ? $Server.LineUps[$log.Winner - 1].Name : $null
+        Minutes                   = [Math]::Round($log.Minutes, 2)
+        Legion                    = $Server.LineUps[0].Name
+        Hellbourne                = $Server.LineUps[1].Name
+        LaneCreeps                = $log.LaneCreeps
+        LaneCreepsTaken           = [int] ($players | Measure-Object { $_.LastHits + $_.Denies } -Sum).Sum
+        LaneCreepsInFirstTen      = $log.LaneCreepsInFirstTen
+        LaneCreepsTakenInFirstTen = [int] ($players | Measure-Object { $_.LastHitsInFirstTen + $_.DeniesInFirstTen } -Sum).Sum
+    })
+
+    if ($log.Minutes -eq 0) {
+        return
+    }
+
+    $earlyMinutes = [Math]::Min([double] $firstTenMinutes, $log.Minutes)
+
+    foreach ($team in 1, 2) {
+        $lineUp = $Server.LineUps[$team - 1]
+        $teamPlayers = @($players | Where-Object Team -eq $team)
+
+        # The Bots Of A Team Join In The Order Of Its Line-Up
+        for ($index = 0; $index -lt $teamPlayers.Count; $index++) {
+            $player = $teamPlayers[$index]
+
+            $botRows.Add([pscustomobject] @{
+                Match                            = $Server.Match
+                Result                           = $Result
+                LineUp                           = $lineUp.Name
+                Team                             = $team -eq 1 ? 'Legion' : 'Hellbourne'
+                Bot                              = $lineUp.Bots[$index]
+                Hero                             = $player.Hero
+                LastHitsPerMinute                = [Math]::Round($player.LastHits / $log.Minutes, 2)
+                DeniesPerMinute                  = [Math]::Round($player.Denies / $log.Minutes, 2)
+                NeutralCreepsPerMinute           = [Math]::Round($player.NeutralCreeps / $log.Minutes, 2)
+                LastHitsPerMinuteInFirstTen      = [Math]::Round($player.LastHitsInFirstTen / $earlyMinutes, 2)
+                DeniesPerMinuteInFirstTen        = [Math]::Round($player.DeniesInFirstTen / $earlyMinutes, 2)
+                NeutralCreepsPerMinuteInFirstTen = [Math]::Round($player.NeutralCreepsInFirstTen / $earlyMinutes, 2)
+                # The Server Writes The Gold That Every Player Gets Over Time Only When The Match Ends
+                Gold                             = $log.Winner ? $player.Gold : $null
+                Experience                       = [Math]::Round($player.Experience)
+                Kills                            = $player.Kills
+                Deaths                           = $player.Deaths
+                Assists                          = $player.Assists
+            })
+        }
+    }
+}
+
+# Returns The Readable Part Of The Report, As Lines
+function Get-Summary {
+    "Bot Matches On ""$Map"" With $($Casual ? 'Casual' : 'Normal') Rules"
+    ''
+    "Matches: $(('Finished', 'Conceded', 'Crashed', 'Hung', 'Unfinished' | ForEach-Object { "$(@($matchRows | Where-Object Result -eq $_).Count) $_" }) -join ', ')"
+
+    # A Server That Failed Says Nothing About The Bots, But A Match That Reached The Limit Shows How They Farm
+    $playedMatches = @($matchRows | Where-Object Result -notin 'Crashed', 'Hung')
+    $wonMatches = @($matchRows | Where-Object Winner)
+
+    foreach ($lineUp in $lineUps) {
+        ''
+        "$($lineUp.Name) Line-Up, On $($lineUp.FirstTeam) In Match 1: $($lineUp.Bots -join '|')"
+
+        if ($wonMatches) {
+            $wins = @($wonMatches | Where-Object Winner -eq $lineUp.Name).Count
+            $low, $high = Get-WilsonInterval -Wins $wins -Total $wonMatches.Count | ForEach-Object { [Math]::Round($_ * 100) }
+            "    Won $wins Of $($wonMatches.Count) Matches, Which Is $([Math]::Round($wins / $wonMatches.Count * 100))%, With A 95% Interval From $low% To $high%"
+        }
+
+        $rows = @($botRows | Where-Object { $_.LineUp -eq $lineUp.Name -and $_.Match -in $playedMatches.Match })
+
+        if ($rows) {
+            foreach ($period in @{ Title = 'Whole Match'; Suffix = '' }, @{ Title = 'First Ten Minutes'; Suffix = 'InFirstTen' }) {
+                $lastHits, $denies, $neutralCreeps = 'LastHitsPerMinute', 'DeniesPerMinute', 'NeutralCreepsPerMinute' | ForEach-Object { [Math]::Round(($rows | Measure-Object "$_$($period.Suffix)" -Average).Average, 2) }
+                "    Each Bot For Each Minute Of The $($period.Title): $lastHits Last Hits, $denies Denies, And $neutralCreeps Neutral Creeps"
+            }
+        }
+    }
+
+    $sums = $playedMatches | Measure-Object LaneCreeps, LaneCreepsTaken, LaneCreepsInFirstTen, LaneCreepsTakenInFirstTen -Sum
+
+    if ($sums -and $sums[0].Sum -gt 0) {
+        ''
+        "Lane Creeps That Were Last Hit Or Denied: $([Math]::Round($sums[1].Sum / $sums[0].Sum * 100, 1))% In The Whole Match, And $([Math]::Round($sums[3].Sum / $sums[2].Sum * 100, 1))% In The First Ten Minutes"
+    }
+}
+
+$serverPath = (Resolve-Path -LiteralPath $MatchServerPath).ProviderPath
+$executablePath = Join-Path $serverPath ($IsWindows ? 'hon.exe' : 'hon')
+
+if (-not (Test-Path -LiteralPath $executablePath -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $serverPath 'game') -PathType Container)) {
+    throw "No Match Server Was Found In ""$MatchServerPath"""
+}
+
+# A Folder That Exists Already Is Refused Here, So That No Old Log Is Taken For A New One
+$reportFolder = (New-Item -ItemType Directory -Path $ReportPath).FullName
+
+$lineUps = @(
+    [pscustomobject] @{ Name = 'First'; FirstTeam = 'Legion'; Bots = $Legion -split '\|' }
+    [pscustomobject] @{ Name = 'Second'; FirstTeam = 'Hellbourne'; Bots = $Hellbourne -split '\|' }
+)
+
+$matchRows = [System.Collections.Generic.List[object]]::new()
+$botRows = [System.Collections.Generic.List[object]]::new()
+$servers = [System.Collections.Generic.List[object]]::new()
+$nextMatch = 1
+
+Write-Output "The Report And The Servers' Files Go To ""$reportFolder"""
+
+try {
+    while ($nextMatch -le $MatchCount -or $servers.Count -gt 0) {
+        while ($nextMatch -le $MatchCount -and $servers.Count -lt $Parallel) {
+            $server = [pscustomobject] @{
+                Match      = $nextMatch
+                Slot       = 0..($Parallel - 1) | Where-Object { $_ -notin $servers.Slot } | Select-Object -First 1
+                # The Line-Ups Swap Sides After Every Match, So That Neither Profits From The Better Side
+                LineUps    = $nextMatch % 2 -eq 1 ? $lineUps : $lineUps[1, 0]
+                Process    = $null
+                LogsPath   = $null
+                Log        = ''
+                HasStarted = $false
+                Written    = 0
+                Silence    = [System.Diagnostics.Stopwatch]::StartNew()
+            }
+
+            $servers.Add($server)
+            Start-MatchServer -Server $server
+            $nextMatch++
+        }
+
+        Start-Sleep -Seconds 1
+
+        foreach ($server in @($servers)) {
+            $result = Get-MatchResult -Server $server
+
+            if (-not $result) {
+                continue
+            }
+
+            Stop-MatchServer -Server $server
+            $servers.Remove($server) | Out-Null
+
+            # The Report Is Written Again After Every Match, So That An Interrupted Run Keeps The Matches It Has Played
+            Add-MatchToReport -Server $server -Result $result
+            $matchRows | Sort-Object Match | Export-Csv -LiteralPath (Join-Path $reportFolder 'Matches.csv')
+            $botRows | Sort-Object Match -Stable | Export-Csv -LiteralPath (Join-Path $reportFolder 'Bots.csv')
+            $summary = Get-Summary
+            Set-Content -LiteralPath (Join-Path $reportFolder 'Summary.txt') -Value $summary
+
+            $row = $matchRows[-1]
+            Write-Output "Match $($row.Match) Of ${MatchCount}: $($row.Winner ? "$($row.Winner) Line-Up Won As $($row.Winner -eq $row.Legion ? 'Legion' : 'Hellbourne')" : $row.Result) After $([Math]::Round($row.Minutes)) Minutes"
+        }
+    }
+}
+
+finally {
+    foreach ($server in $servers) {
+        Stop-MatchServer -Server $server
+    }
+}
+
+Write-Output '' $summary
