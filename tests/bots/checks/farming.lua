@@ -53,6 +53,18 @@ local function SendToArena(player)
     return player:GetHeroUnit()
 end
 
+-- Has The First Hero Of The Enemy Stand Somewhere In The Arena Without Doing Anything, And Returns Its Bot And The Number By Which "Testing" Knows It
+local function BringEnemy(position)
+    local enemy = GetBots(GetEnemyTeam())[1]
+    local enemyID = Testing.GetPlayerHeroIndex(enemy:GetPlayerID())
+
+    Testing.SetPosition(enemyID, position.x, position.y)
+    Testing.OrderHold(enemyID)
+    WaitFor('the enemy hero to come into sight', 5, function() return enemy:GetHeroUnit():GetAttackTiming() ~= nil end)
+
+    return enemy, enemyID
+end
+
 -- Puts Creeps Where They Stay, Each Given As "team", "kind", And "position", And Returns Them Once The Bot Sees Them, With The Numbers By Which "Testing" Knows Them
 local function SpawnCreeps(descriptions)
     local creeps, entityIDs = {}, {}
@@ -331,6 +343,105 @@ function checks.Creep_That_Nobody_Else_Would_Kill_Is_Taken()
     WaitFor('the death of the creep', 10, function() return IsDead(creeps[1]) end)
     coroutine.yield()
     Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Is_Not_Prepared_For_An_Enemy_Hero()
+    local hero = SendToArena(object)
+    local _, enemyID = BringEnemy(arena + east * 700)
+    local kills = hero:GetCreepKills()
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
+    }
+
+    -- More Than One Hit Of Either Hero Does, And Less Than Two
+    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 1.8)
+
+    local health = creeps[1]:GetHealth()
+
+    for _ = 1, 100 do
+        coroutine.yield()
+
+        -- A Creep Heals On Its Own
+        if creeps[1]:GetHealth() < health then
+            error('the hero has left the creep to the enemy hero, who does the rest with one hit')
+        end
+    end
+
+    Testing.Kill(enemyID)
+    WaitFor('the death of the creep once the enemy hero is gone', 10, function() return IsDead(creeps[1]) end)
+    coroutine.yield()
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Two_Masters_Do_Not_Hold_Each_Other_In_Broken_Swings()
+    local enemy = GetBots(GetEnemyTeam())[1]
+    local Act = enemy.brain.Act
+    local place = arena + east * 700
+    local hero = SendToArena(object)
+
+    BringEnemy(place)
+    Replace(enemy.map, 'GetCreepMeeting', function() return Vector3.Create(place.x, place.y) end)
+    Replace(enemy.brain, 'Act', Act)
+
+    -- Lets The Two Heroes Play Until The Condition Holds, And Returns How Many Swings They Have Broken Off
+    local function CountBrokenSwings(seconds, condition)
+        local heroes, wereSwinging, count = { hero, enemy:GetHeroUnit() }, {}, 0
+        local deadline = HoN.GetGameTime() + seconds * 1000
+
+        while HoN.GetGameTime() < deadline and not condition() do
+            for index, unit in ipairs(heroes) do
+                local timing = unit:GetAttackTiming()
+
+                if wereSwinging[index] and timing.impactTime == nil and timing.readyTime == nil then
+                    count = count + 1
+                end
+
+                wereSwinging[index] = timing.impactTime ~= nil
+            end
+
+            coroutine.yield()
+        end
+
+        return count
+    end
+
+    -- More Than One Hit Of Either Hero Does, And Less Than Two, So Whoever Strikes First Leaves The Creep To The Other
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
+    }
+
+    local damage = object.attack.GetDamage(hero, creeps[1])
+
+    LowerHealth(creeps[1], entityIDs[1], damage * 1.5)
+
+    local count = CountBrokenSwings(8, function() return IsDead(creeps[1]) end)
+
+    if count > 2 then
+        error('the two heroes have broken off ' .. count .. ' swings at one creep')
+    end
+
+    -- Whoever Comes First Takes The Creep Once One Hit Is Enough, And Nobody Else Is There To Do It
+    if not IsDead(creeps[1]) then
+        LowerHealth(creeps[1], entityIDs[1], damage * 0.8)
+        WaitFor('the death of the creep', 5, function() return IsDead(creeps[1]) end)
+    end
+
+    -- Each Hero Has A Creep To Deny, Whose Death Changes How Long The Other One Lives
+    for _, health in ipairs { 200, 250, 270 } do
+        local first, _, EndFirst = StartFight(arena + east * 350 + north * 250, GetEnemyTeam(), 'Melee', health, { 'Melee', 'Melee' }, false)
+        local second, _, EndSecond = StartFight(arena + east * 350 - north * 250, object:GetTeam(), 'Melee', health, { 'Melee', 'Melee' }, false)
+
+        count = CountBrokenSwings(20, function() return IsDead(first) and IsDead(second) end)
+        EndFirst()
+        EndSecond()
+
+        if count > 6 then
+            error('the two heroes have broken off ' .. count .. ' swings at two creeps with ' .. health .. ' health')
+        end
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

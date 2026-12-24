@@ -8,7 +8,7 @@ local farming = object.farming
 local attack, forecast, levels, map = object.attack, object.forecast, object.levels, object.map
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
-local units, alive = 0x01, 0x20
+local units, heroes, alive = 0x01, 0x04, 0x20
 
 -- The Match Goes On In Steps, And All Times Here Are Counted In Them, From The Present One, Which Is The Step 0
 local stepLength, CountSteps = attack.stepLength, attack.CountSteps
@@ -29,6 +29,9 @@ local doubt = 0.05
 -- Which Share Of A Creep's Worth A Hit Costs That Only Prepares It; This Is More Than What Is Gained By Taking The Creep Earlier, So A Hit That Wins Nothing Else Is Never Made
 local preparingCost = 0.1
 
+-- Which Share Of A Creep's Worth Another Plan Has To Be Better To Break Off A Swing At It; The Forecast Changes A Little Whenever An Enemy Hero Begins A Swing Or Breaks One Off, Which Must Not Turn The Plan Over
+local stayingShare = 0.2
+
 -- How Many Swings Are Planned, How Many Hits Can Prepare One Creep, And How Many Orders Of Swings Are Tried In A Frame At Most
 local swingLimit, preparingLimit, searchLimit = 4, 3, 150
 
@@ -41,9 +44,28 @@ local known = {}
 -- When The Hero Can Take A Creep
 -----------------------------------------------------------------------------
 
--- What Holds For The Hero In This Frame
-local now, hero, heroX, heroY, stride, forwardOffset, projectileDistance
-local actionSteps, cooldownSteps, readyStep, swungAtUnit
+-- What Holds In This Frame: The Hero And How It Fights, The Unit That It Swings At, And How The Enemy Heroes Fight That The Bot Sees, Who Can Take The Creeps As Well
+local now, hero, fighter, swungAtUnit
+local rivals = {}
+
+-- Returns From Where, How Soon, And How Far A Hero Can Strike
+local function GetFighter(unit, timing)
+    local position, projectileSpeed = unit:GetPosition(), attack.GetProjectileSpeed(unit)
+    local _, forwardOffset = attack.GetProjectile(unit)
+
+    return {
+        unit = unit,
+        x = position.x,
+        y = position.y,
+        stride = unit:GetMoveSpeed() * stepLength / 1000,
+        reach = unit:GetAttackRange() + unit:GetBoundsRadius() * attack.cornerDistance,
+        forwardOffset = forwardOffset,
+        projectileDistance = projectileSpeed ~= nil and projectileSpeed * stepLength / 1000 or nil,
+        actionSteps = CountSteps(unit:GetAdjustedAttackActionTime()),
+        cooldownSteps = CountSteps(unit:GetAdjustedAttackCooldown()),
+        readyStep = timing.readyTime ~= nil and CountSteps(timing.readyTime - now) or 0
+    }
+end
 
 -- Notes How The Hero Is At Present, And Returns Whether It Can Attack
 local function LookAtHero()
@@ -53,22 +75,59 @@ local function LookAtHero()
         return false
     end
 
-    local position, timing, projectileSpeed = hero:GetPosition(), hero:GetAttackTiming(), attack.GetProjectileSpeed(hero)
-    local _, offset = attack.GetProjectile(hero)
+    local timing = hero:GetAttackTiming()
 
-    heroX, heroY = position.x, position.y
-    stride = hero:GetMoveSpeed() * stepLength / 1000
-    forwardOffset, projectileDistance = offset, projectileSpeed ~= nil and projectileSpeed * stepLength / 1000 or nil
-    actionSteps, cooldownSteps = CountSteps(hero:GetAdjustedAttackActionTime()), CountSteps(hero:GetAdjustedAttackCooldown())
-    readyStep = timing.readyTime ~= nil and CountSteps(timing.readyTime - now) or 0
+    fighter = GetFighter(hero, timing)
     swungAtUnit = timing.impactTime ~= nil and hero:GetAttackTarget() or nil
 
     return true
 end
 
+-- Notes How The Enemy Heroes Are At Present
+local function LookAtRivals(seenUnits)
+    rivals = {}
+
+    for _, unit in pairs(seenUnits) do
+        if unit:IsHero() and unit:GetTeam() ~= object:GetTeam() and unit:GetCanAttack() then
+            table.insert(rivals, GetFighter(unit, unit:GetAttackTiming()))
+        end
+    end
+end
+
+-- Returns In How Many Steps The Projectile Of A Hero Reaches A Target, If It Has One
+local function CountFlight(shooter, distance)
+    if shooter.projectileDistance == nil then
+        return 0
+    end
+
+    return max(1, ceil(math.abs(distance - shooter.forwardOffset) / shooter.projectileDistance))
+end
+
+-- Returns Which Enemy Heroes Can Strike A Creep Within The Forecast, Each With The First "step" In Which Its Hit Can Land, And With The Highest "damage" Of It
+-- A Hero That Stands Ready May Have Begun Its Swing Or Not, And May Break It Off Or Not, So It Counts As One That Can Strike At Once In Either Case
+local function FindThreats(unit, position)
+    local threats = {}
+
+    for _, rival in ipairs(rivals) do
+        local distance = sqrt((position.x - rival.x) ^ 2 + (position.y - rival.y) ^ 2)
+        local missing = max(0, distance - rival.reach - unit:GetBoundsRadius() * attack.cornerDistance)
+        local waitingSteps = max(rival.readyStep, missing > 0 and ceil(missing / rival.stride) or 0)
+        local step = waitingSteps + (waitingSteps > 0 and rival.actionSteps or 0) + CountFlight(rival, distance - missing)
+
+        if step < stepCount then
+            local _, highest = attack.GetDamage(rival.unit, unit)
+
+            -- A Hero Whose Damage Is Not Known Could Do Any
+            table.insert(threats, { step = step, damage = highest or math.huge })
+        end
+    end
+
+    return threats
+end
+
 -- Returns Whether The Hero Would Stand Under An Enemy Tower Once It Has Walked This Far Towards A Creep, Which No Creep Is Worth Here
 local function IsBehindTower(position, walkingShare)
-    return map.IsUnderEnemyTower(Vector3.Create(heroX + (position.x - heroX) * walkingShare, heroY + (position.y - heroY) * walkingShare), hero)
+    return map.IsUnderEnemyTower(Vector3.Create(fighter.x + (position.x - fighter.x) * walkingShare, fighter.y + (position.y - fighter.y) * walkingShare), hero)
 end
 
 -- Notes How A Creep Is At Present, And Returns Whether The Hero Could Take It
@@ -83,8 +142,8 @@ local function LookAtCreep(creep, isOwn)
     end
 
     local landingTime = attack.GetLandingTime(hero, unit)
-    local position, reach = unit:GetPosition(), hero:GetAttackRange() + (hero:GetBoundsRadius() + unit:GetBoundsRadius()) * attack.cornerDistance
-    local distance = sqrt((position.x - heroX) ^ 2 + (position.y - heroY) ^ 2)
+    local position, reach = unit:GetPosition(), fighter.reach + unit:GetBoundsRadius() * attack.cornerDistance
+    local distance = sqrt((position.x - fighter.x) ^ 2 + (position.y - fighter.y) ^ 2)
 
     if landingTime == nil or distance > reach and IsBehindTower(position, 1 - reach / distance) then
         return false
@@ -98,9 +157,7 @@ local function LookAtCreep(creep, isOwn)
     creep.landingStep = floor((landingTime - now) / stepLength + 0.5)
     creep.lowestHealths, creep.highestHealths, creep.openings = {}, {}, {}
     creep.preparingCount, creep.isTaken = 0, false
-
-    -- Others Are Still Wearing The Creep Down When The Forecast Ends, So A Single Hit Will Take It Then, And A Hit In Advance Would Only Push The Lane
-    creep.canWait = lastHealth > 0 and lastHealth < forecast.GetHealth(unit, now)
+    creep.threats = FindThreats(unit, position)
 
     if creep.worth == nil then
         local gold, experience = attack.GetBounty(unit)
@@ -120,8 +177,16 @@ local function GetHealth(creep, step)
     local lowest = creep.lowestHealths[step]
 
     if lowest == nil then
-        lowest, creep.highestHealths[step] = forecast.GetHealth(creep.unit, now + step * stepLength)
-        creep.lowestHealths[step] = lowest
+        local highest
+
+        lowest, highest = forecast.GetHealth(creep.unit, now + step * stepLength)
+
+        -- The Lowest Health Relies On Every Enemy Hero To Finish Its Swing And To Attack On, Which It Does Only As Long As It Likes
+        if #creep.threats > 0 then
+            lowest = highest
+        end
+
+        creep.lowestHealths[step], creep.highestHealths[step] = lowest, highest
     end
 
     return lowest, creep.highestHealths[step]
@@ -220,6 +285,24 @@ local function FindTakingStep(creep, preparingCount, step)
     return bestStep, bestShare
 end
 
+-- Returns Whether An Enemy Hero Could Take A Creep That The Hero Has Hit This Often From The First Step On, And Before The Last One
+local function IsLostToRival(creep, hitCount, firstStep, lastStep)
+    for _, threat in ipairs(creep.threats) do
+        if max(threat.step, firstStep, FindFall(creep, false, threat.damage + creep.highest * hitCount)) < lastStep then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Returns Whether A Hit That Lands In A Step And Only Prepares A Creep, As The Last One Of This Many, Lets The Hero Take It With The Next One
+local function IsPreparing(creep, hitCount, landingStep)
+    local nextStep = landingStep + fighter.cooldownSteps
+
+    return not IsLostToRival(creep, hitCount, landingStep, nextStep) and FindTakingStep(creep, hitCount, nextStep) ~= nil
+end
+
 -----------------------------------------------------------------------------
 -- In Which Order The Hero Takes The Most
 -----------------------------------------------------------------------------
@@ -231,15 +314,6 @@ local creeps = {}
 local triedCreeps, triedSteps, triedTakes = {}, {}, {}
 local bestCreeps, bestSteps, bestTakes = {}, {}, {}
 local bestWorth, bestCount, searchCount
-
--- Returns In How Many Steps The Hero's Projectile Reaches A Target
-local function CountFlight(distance)
-    if projectileDistance == nil then
-        return 0
-    end
-
-    return max(1, ceil(math.abs(distance - forwardOffset) / projectileDistance))
-end
 
 local Search
 
@@ -256,7 +330,7 @@ local function AddSwing(depth, creep, takes, landingStep, startStep, x, y, worth
         end
     end
 
-    Search(depth + 1, x, y, startStep + actionSteps + 1, startStep + cooldownSteps, worth, worthLeft)
+    Search(depth + 1, x, y, startStep + fighter.actionSteps + 1, startStep + fighter.cooldownSteps, worth, worthLeft)
 end
 
 -- Tries To Take Or To Prepare A Creep With The Next Swing
@@ -264,9 +338,9 @@ local function TryCreep(depth, creep, x, y, walkingStep, swingStep, worth, worth
     local offsetX, offsetY = creep.x - x, creep.y - y
     local distance = sqrt(offsetX * offsetX + offsetY * offsetY)
     local missing = max(0, distance - creep.reach)
-    local swingSteps = actionSteps + CountFlight(distance - missing)
+    local swingSteps = fighter.actionSteps + CountFlight(fighter, distance - missing)
     local isSwungAt = depth == 1 and creep.unit == swungAtUnit
-    local landingStep = depth == 1 and creep.landingStep or max(swingStep, walkingStep + ceil(missing / stride)) + swingSteps
+    local landingStep = depth == 1 and creep.landingStep or max(swingStep, walkingStep + ceil(missing / fighter.stride)) + swingSteps
 
     if creep.deniableHealth ~= nil and not isSwungAt then
         landingStep = max(landingStep, creep.deniableStep + swingSteps)
@@ -284,20 +358,25 @@ local function TryCreep(depth, creep, x, y, walkingStep, swingStep, worth, worth
         takingStep, share = FindTakingStep(creep, preparingCount, swingSteps)
     end
 
+    -- What Speaks For The Swing That The Hero Has Begun
+    local stayingWorth = isSwungAt and stayingShare * creep.judgedWorth or 0
+
     if takingStep ~= nil then
+        local takingWorth = creep.judgedWorth * share * (1 - doubt * takingStep / stepCount) + (takingStep == landingStep and stayingWorth or 0)
+
         creep.isTaken = true
-        AddSwing(depth, creep, true, takingStep, takingStep - swingSteps, x, y, worth + creep.judgedWorth * share * (1 - doubt * takingStep / stepCount), worthLeft - creep.judgedWorth)
+        AddSwing(depth, creep, true, takingStep, takingStep - swingSteps, x, y, worth + takingWorth, worthLeft - creep.judgedWorth)
         creep.isTaken = false
     end
 
-    -- A Hit In Advance Is Of Use When It Does Not Take The Creep Yet, But Lets The Hero Take It Later
-    if depth == swingLimit or preparingCount == preparingLimit or creep.canWait or (takingStep == landingStep and share == 1) then
+    -- A Hit In Advance Is Of Use When It Does Not Take The Creep Yet, But Lets The Hero Take It Later; A Creep That Can Wait Is Left Alone, Unless The Swing At It Has Begun Already
+    if depth == swingLimit or preparingCount == preparingLimit or creep.canWait and not isSwungAt or (takingStep == landingStep and share == 1) then
         return
     end
 
-    if FindTakingStep(creep, preparingCount + 1, landingStep + cooldownSteps) ~= nil then
+    if IsPreparing(creep, preparingCount + 1, landingStep) then
         creep.preparingCount = preparingCount + 1
-        AddSwing(depth, creep, false, landingStep, landingStep - swingSteps, x, y, worth - preparingCost * creep.judgedWorth, worthLeft)
+        AddSwing(depth, creep, false, landingStep, landingStep - swingSteps, x, y, worth - preparingCost * creep.judgedWorth + stayingWorth, worthLeft)
         creep.preparingCount = preparingCount
     end
 end
@@ -323,10 +402,12 @@ end
 local function FindCreeps()
     local ownTeam, neutralTeam = object:GetTeam(), HoN.GetNeutralTeam()
     local seen = {}
+    local seenUnits = HoN.GetUnitsInRadius(hero:GetPosition(), fighter.stride * stepCount + hero:GetAttackRange(), units + heroes + alive)
 
+    LookAtRivals(seenUnits)
     creeps = {}
 
-    for _, unit in pairs(HoN.GetUnitsInRadius(hero:GetPosition(), stride * stepCount + hero:GetAttackRange(), units + alive)) do
+    for _, unit in pairs(seenUnits) do
         local team = unit:GetTeam()
 
         if team ~= neutralTeam and unit:GetOwnerPlayerID() == nil and unit:GetCanAttack() then
@@ -335,6 +416,10 @@ local function FindCreeps()
             seen[unit] = creep
 
             if LookAtCreep(creep, team == ownTeam) and GetOpenings(creep, preparingLimit)[1] < stepCount then
+                local lastHealth = GetHealth(creep, stepCount)
+
+                -- Others Are Still Wearing The Creep Down When The Forecast Ends, So A Single Hit Will Take It Then, And A Hit In Advance Would Only Push The Lane
+                creep.canWait = lastHealth > 0 and lastHealth < GetHealth(creep, 0)
                 creep.deathStep = FindFall(creep, false, 0)
                 creep.deniableStep = creep.deniableHealth ~= nil and FindFall(creep, true, creep.deniableHealth - 1) or 0
                 table.insert(creeps, creep)
@@ -364,15 +449,15 @@ function farming.Plan()
     end
 
     bestWorth, bestCount, searchCount = 0, 0, 0
-    Search(1, heroX, heroY, 0, readyStep, 0, worthLeft)
+    Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, worthLeft)
 
     for index = 1, bestCount do
         local creep, step = bestCreeps[index], bestSteps[index]
-        local distance = sqrt((creep.x - heroX) ^ 2 + (creep.y - heroY) ^ 2)
+        local distance = sqrt((creep.x - fighter.x) ^ 2 + (creep.y - fighter.y) ^ 2)
 
         plan[index] = {
             target = creep.unit,
-            time = now + (step - actionSteps - CountFlight(min(distance, creep.reach))) * stepLength,
+            time = now + (step - fighter.actionSteps - CountFlight(fighter, min(distance, creep.reach))) * stepLength,
             landingTime = now + step * stepLength,
             takes = bestTakes[index],
             reach = creep.reach
@@ -391,7 +476,7 @@ local formerSwungAtUnit, dueUnit, dueTime
 
 -- Has The Hero Make A New Error With Its Next Swing At A Creep, Once A Swing At It Has Struck
 local function EndSwing()
-    if formerSwungAtUnit ~= nil and swungAtUnit == nil and readyStep > 0 then
+    if formerSwungAtUnit ~= nil and swungAtUnit == nil and fighter.readyStep > 0 then
         levels.Forget(formerSwungAtUnit)
     end
 
@@ -408,7 +493,7 @@ local function IsDue(swing)
     end
 
     -- A Hero That Cannot Swing Again Yet Has Nothing To Begin, Unless It Has To Walk
-    if not isWanted or readyStep > 0 and creep.isInReach then
+    if not isWanted or fighter.readyStep > 0 and creep.isInReach then
         dueUnit = nil
 
         return false
