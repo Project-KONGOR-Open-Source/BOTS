@@ -26,7 +26,7 @@ A new brain, which all heroes will share, is being built in `source/bots/brain/`
 
 ## Trying A Change
 
-This needs a match server and [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell). A match server prefers loose scripts in its `game/bots` folder to the ones in its resource archives, so a change can be tried without packing anything:
+This needs a match server and [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell). Whatever lies in a match server's `KONGOR/extensions` folder takes the place of the released file with the same path, and COMPEL leaves this folder alone when it synchronises. So a change can be tried without packing anything:
 
 ```powershell
 # In The Context Of The Repository Root
@@ -35,8 +35,7 @@ pwsh ./scripts/Copy-Bots-To-Match-Server.ps1 -MatchServerPath <folder>
 
 The folder is the one that holds the match server's `game` folder. Copy again after each change, and start a new match to see it. Mistakes in a script are reported in the match server's log, with the file and the line.
 
-- **With COMPEL,** copy after it has started its match servers. When it synchronises at its start, it removes every file that is not part of the release, the copy included. Its `CDNSynchronisation` setting turns that off.
-- **A new bot** appears in the game's menus only when the game client has its definition too, because the client lists the bots from its own files.
+A new bot appears in the game's menus only when the game client has its definition too, because the client lists the bots from its own files.
 
 Take the copy away when you are done. Until then it hides the bots that the match server came with, newer ones included:
 

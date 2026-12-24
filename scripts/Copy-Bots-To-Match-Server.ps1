@@ -1,4 +1,4 @@
-# Copies The Bots Into A Match Server's "game/bots" Folder, Where They Take Precedence Over The Released Ones, Or Takes That Copy Away Again
+# Copies The Bots Into A Match Server's "KONGOR/extensions" Folder, Where They Take Precedence Over The Released Ones, Or Takes That Copy Away Again
 
 #Requires -Version 7.0
 
@@ -13,11 +13,10 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $sourcePaths = ($IncludeTests ? @('source', 'tests') : @('source')) | ForEach-Object { Join-Path $PSScriptRoot '..' $_ 'bots' }
-$gamePath = Join-Path $MatchServerPath 'game'
-$targetPath = Join-Path $gamePath 'bots'
+$targetPath = Join-Path $MatchServerPath 'KONGOR' 'extensions' 'bots'
 $markerPath = Join-Path $targetPath '.copied-from-bots'
 
-if (-not (Test-Path -LiteralPath $gamePath -PathType Container)) {
+if (-not (Test-Path -LiteralPath (Join-Path $MatchServerPath 'game') -PathType Container)) {
     throw "No Match Server Was Found In ""$MatchServerPath"": It Has No ""game"" Folder"
 }
 
@@ -35,7 +34,7 @@ if ($targetExists -and -not (Test-Path -LiteralPath $markerPath -PathType Leaf))
 }
 
 if ($Remove -and -not $targetExists) {
-    Write-Output "There Is No Copy To Remove From ""$gamePath"""
+    Write-Output "There Is No Copy To Remove At ""$targetPath"""
     return
 }
 
@@ -55,12 +54,12 @@ if ($targetExists) {
 }
 
 if ($Remove) {
-    Write-Output "Removed The Copy From ""$gamePath"""
+    Write-Output "Removed The Copy At ""$targetPath"""
     return
 }
 
 # The Marker Comes First, So That A Copy Which Was Interrupted Can Still Be Replaced Or Removed
-New-Item -ItemType Directory -Path $targetPath | Out-Null
+New-Item -ItemType Directory -Path $targetPath -Force | Out-Null
 New-Item -ItemType File -Path $markerPath | Out-Null
 
 # Without "Force", A Folder That Both Of Them Have, Such As The Definitions, Would Stop The Second Copy
