@@ -19,7 +19,7 @@ local passingSeconds = 2
 -- Creeps Can Come Into Sight This Much Later Than Forecast
 local delaySeconds = 2
 
--- How Long The Team Remembers The Lane Of A Creep That It Does Not See
+-- How Long The Team Remembers A Creep That It Does Not See
 local rememberingDuration = 60000
 
 -- The Creeps Of The Lanes That The Team Has Seen, By Their Unique IDs
@@ -123,6 +123,24 @@ local function IsStanding(tower)
     return tower.unit:IsValid() and tower.unit:IsAlive()
 end
 
+-- Returns How Far Along A Line Creeps Meet That Leave The Spawners Of The Two Teams Together, Which Is Where Both Have Walked Equally Far, Each On A Line Of Its Own
+local function FindMiddle(line, enemyLine)
+    local nearest, farthest = 0, line.length
+
+    -- Halves The Stretch In Which The Place Lies Until Hardly Anything Is Left Of It
+    while farthest - nearest > 1 do
+        local distance = (nearest + farthest) / 2
+
+        if FindOnLine(line, GetPoint(enemyLine, distance)) > distance then
+            nearest = distance
+        else
+            farthest = distance
+        end
+    end
+
+    return nearest
+end
+
 -- Makes A Lane Out Of The Spawners Of Both Teams At Its Ends; The Creeps Of The Two Teams Walk On Lines Of Their Own, Which Are Far Apart In The Bases
 local function MakeLane(spawner, enemySpawner)
     local lane = { name = spawner.lane, ownLine = MakeLine(spawner), enemyLine = MakeLine(enemySpawner), towers = {} }
@@ -130,6 +148,7 @@ local function MakeLane(spawner, enemySpawner)
     -- Where The Creeps Of Each Team Come From, On The Line Of The Other Team's Creeps, Whose Way Goes On From There Into The Base
     lane.enemyStart = FindOnLine(lane.ownLine, enemySpawner.position)
     lane.ownStart = FindOnLine(lane.enemyLine, spawner.position)
+    lane.middle = FindMiddle(lane.ownLine, lane.enemyLine)
 
     -- The Towers That Creeps Come Across On The Lane
     for _, tower in ipairs(GetTowers()) do
@@ -213,7 +232,16 @@ local function FindEnemyDistance(lane, position)
     return (FindOnLine(lane.ownLine, position))
 end
 
--- Looks At All The Creeps That The Team Sees, And Notes For Each Lane How Far The Foremost Creep Of Either Team Has Come
+-- Returns Whether A Creep Attacks What Stands In A Base, Which Can Be In Front Of The Spawners; Between Two Swings, A Creep May Name No Target, But Goes On With It
+local function IsAttackingBase(creep, target)
+    if target ~= nil then
+        creep.isAttackingBase = target:IsBuilding() and not target:GetCanAttack()
+    end
+
+    return creep.isAttackingBase
+end
+
+-- Looks At All The Creeps That The Team Sees, And Notes For Each Lane How Far Those Of Either Team Have Come, And Whether Any Of Them Is In The Other Team's Base
 local function LookAtCreeps()
     local ownTeam, neutralTeam = object:GetTeam(), HoN.GetNeutralTeam()
     local time = HoN.GetGameTime()
@@ -221,6 +249,7 @@ local function LookAtCreeps()
 
     for _, lane in pairs(lanes) do
         lane.ownFront, lane.enemyFront, lane.ownFrontToMeet = nil, nil, nil
+        lane.isInOwnBase, lane.isInEnemyBase = false, false
     end
 
     for uniqueID, unit in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, units + alive)) do
@@ -244,11 +273,19 @@ local function LookAtCreeps()
             if creep.isOwn then
                 creep.distance = FindOnLine(lane.ownLine, position)
 
+                if IsAttackingBase(creep, unit:GetAttackTarget()) or creep.distance > lane.enemyStart then
+                    lane.isInEnemyBase = true
+                end
+
                 if lane.ownFront == nil or creep.distance > lane.ownFront then
                     lane.ownFront, lane.ownFrontPosition = creep.distance, position
                 end
             else
                 creep.distance = FindEnemyDistance(lane, position)
+
+                if IsAttackingBase(creep, unit:GetAttackTarget()) or creep.distance < 0 then
+                    lane.isInOwnBase = true
+                end
 
                 if lane.enemyFront == nil or creep.distance < lane.enemyFront then
                     lane.enemyFront, lane.enemyFrontPosition = creep.distance, position
@@ -264,6 +301,14 @@ local function LookAtCreeps()
         creepSpeed = highestSpeed
     end
 
+    for _, lane in pairs(lanes) do
+        if lane.isInOwnBase then
+            lane.invasion = { position = lane.enemyFrontPosition, time = time }
+        elseif lane.invasion ~= nil and (time - lane.invasion.time > rememberingDuration or HoN.CanSeePosition(lane.invasion.position)) then
+            lane.invasion = nil
+        end
+    end
+
     for uniqueID, creep in pairs(creeps) do
         local lane = creep.lane
 
@@ -275,20 +320,15 @@ local function LookAtCreeps()
     end
 end
 
--- Returns In How Many Seconds The Next Wave Leaves; While A Wave Is Due That Has Not Left Yet, The Game May Answer A Number Far Above The Time Between Two Waves
-local function GetTimeUntilNextWave()
-    local untilNextWave = HoN.GetTimeUntilCreepWaveSpawn()
-
-    -- A Whole Interval Can Come Out A Little Longer Than It Is, Since The Game Rounds
-    return math.floor(untilNextWave * 1000) <= HoN.GetCreepWaveSpawnInterval() and untilNextWave or 0
-end
-
 -- Returns How Far Along The Lane The Foremost Creeps Of The Enemy Should Be While The Team Sees None Of Them
 local function GuessEnemyFront(lane, own, untilNextWave)
     local waveDistance = creepSpeed * HoN.GetCreepWaveSpawnInterval() / 1000
 
+    -- Where The Enemy's Creeps Would Have To Start On The Bot's Own Line, To Reach The Middle Together With Those Of The Bot's Own Team
+    local start = lane.middle * 2
+
     -- The First Wave Has Left When The Match Began, And Nothing Has Come Farther
-    local farthest = math.max(own, lane.enemyStart - creepSpeed * (HoN.GetMatchTime() / 1000 + 1))
+    local farthest = math.max(own, start - creepSpeed * (HoN.GetMatchTime() / 1000 + 1))
 
     -- Creeps That Would Be In Sight In Spite Of A Delay Are Gone
     local function CanBeAt(distance)
@@ -296,9 +336,9 @@ local function GuessEnemyFront(lane, own, untilNextWave)
     end
 
     -- The Next Wave Is Yet To Come, And Each Wave Before It Has Walked For Longer
-    local front = lane.enemyStart + creepSpeed * untilNextWave
+    local front = start + creepSpeed * untilNextWave
 
-    for _ = 1, math.ceil(front / waveDistance) do
+    for _ = 1, front < math.huge and math.ceil(front / waveDistance) or 0 do
         if not CanBeAt(front - waveDistance) then
             break
         end
@@ -324,19 +364,25 @@ end
 local function ForecastMeeting(lane)
     -- Before The First Wave, And While Nothing Is Known About Any Creep, Both Teams' Creeps Are Still To Leave Their Spawners
     if creepSpeed == nil then
-        return GetPoint(lane.ownLine, lane.enemyStart / 2)
+        return GetPoint(lane.ownLine, lane.middle)
     end
 
-    -- Creeps In A Base Leave The Lane To Attack What Stands There, So The Fight Is Where They Are; The Bot's Own Base Comes First, Since It Has To Be Defended
-    if lane.enemyFront ~= nil and lane.enemyFront < 0 then
-        return lane.enemyFrontPosition
-    elseif lane.ownFront ~= nil and lane.ownFront > lane.enemyStart then
+    -- Creeps In A Base Leave The Lane To Attack What Stands There, So The Fight Is Where They Are, Or Where They Were When They Went Out Of Sight; The Bot's Own Base Comes First, Since It Has To Be Defended
+    if lane.invasion ~= nil then
+        return lane.invasion.position
+    elseif lane.isInEnemyBase then
         return lane.ownFrontPosition
     end
 
-    local untilNextWave = GetTimeUntilNextWave()
+    -- In A Match Without Creeps, No Wave Is Ever To Come, And A Creep That Is There Anyway Walks On Until Something Stands In Its Way
+    local untilNextWave = HoN.GetTimeUntilCreepWaveSpawn() or math.huge
     local own = lane.ownFrontToMeet or -creepSpeed * untilNextWave
     local enemy = lane.enemyFront or GuessEnemyFront(lane, own, untilNextWave)
+
+    if own == -math.huge and enemy == math.huge then
+        return GetPoint(lane.ownLine, lane.middle)
+    end
+
     local meeting = (own + enemy) / 2
 
     -- Creeps Stop At A Tower Of The Other Team To Fight It, And Wait There For Those That They Would Have Met Behind It
