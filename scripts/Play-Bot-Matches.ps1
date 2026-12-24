@@ -5,8 +5,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $MatchServerPath,
-    [Parameter(Mandatory)] [ValidatePattern("^[\w'-]+(@\d+)?(\|[\w'-]+(@\d+)?)*$", ErrorMessage = 'A Line-Up Is Written As "Bot@Level|Bot@Level", Without Spaces')] [string] $Legion,
-    [Parameter(Mandatory)] [ValidatePattern("^[\w'-]+(@\d+)?(\|[\w'-]+(@\d+)?)*$", ErrorMessage = 'A Line-Up Is Written As "Bot@Level|Bot@Level", Without Spaces')] [string] $Hellbourne,
+    [Parameter(Mandatory)] [string] $Legion,
+    [Parameter(Mandatory)] [string] $Hellbourne,
     [ValidatePattern('^\w+$')] [string] $Map = 'caldavar',
     [switch] $Casual,
     # PowerShell Keeps A Variable Named "Matches" For Itself
@@ -413,6 +413,12 @@ function Write-Report {
         catch {
             """$name"" Could Not Be Written: $($_.Exception.Message)"
         }
+    }
+}
+
+foreach ($lineUp in $Legion, $Hellbourne) {
+    if ($lineUp -notmatch "^[\w'-]+(@[1-5])?(\|[\w'-]+(@[1-5])?)*$") {
+        throw "The Line-Up ""$lineUp"" Is Not Written As ""Bot@Level|Bot@Level"", Without Spaces, And With Levels From 1 To 5"
     }
 }
 

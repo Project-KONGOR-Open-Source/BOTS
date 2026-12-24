@@ -56,7 +56,9 @@ A single match says little about which bots are better. This tool plays many mat
 pwsh ./scripts/Play-Bot-Matches.ps1 -MatchServerPath <folder> -Legion 'GlaciusBot@3|MagmusBot@3' -Hellbourne 'GlaciusBot@1|MagmusBot@1' -Matches 20
 ```
 
-A line-up is a list of bots with `|` between them. Each is named as in its definition, and an `@` with a level after it is optional. The line-ups swap sides after every match, so that neither profits from the better side. Windows may ask once whether the match server may use the network.
+A line-up is a list of bots with `|` between them. Each is named as in its definition, and an `@` with a level after it is optional. The levels go from 1, the easiest, to 5, the hardest, and a bot without one plays at 1. The scripts that are being replaced know only 1 to 3, and play at 4 and 5 about as they do at 3.
+
+The line-ups swap sides after every match, so that neither profits from the better side. Windows may ask once whether the match server may use the network.
 
 To measure your own scripts, copy them to the match server first, as described above. Copy them again after `Test-Bots.ps1`, which takes the copy away, and change nothing there during a run, or the run ends with an error.
 
