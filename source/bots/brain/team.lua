@@ -10,6 +10,9 @@ object.map.GetCreepMeeting = object.map.FindCreepMeeting
 -- What The Team's Bots Have Read From The Definitions Of Units And Projectiles, Which They Keep For Each Other
 object.readings = {}
 
+-- What The Team's Bots Have Seen And Forecast, Which Is The Same For All Of Them Who Are Near Each Other
+object.forecasts = {}
+
 -- The Bots Of A Team Seldom Change
 local assigningInterval = 1000
 local nextAssigningTime = 0

@@ -10,6 +10,7 @@ local brain = object.brain
 runfile '/bots/brain/levels.lua'
 runfile '/bots/brain/map.lua'
 runfile '/bots/brain/attack.lua'
+runfile '/bots/brain/forecast.lua'
 
 -- The Slots Of The Abilities And The Attribute Bonus, In The Order In Which They Are Learned
 local abilitySlots = { 3, 0, 1, 2, 4 }
@@ -85,6 +86,7 @@ end
 -- Takes In What The Bot Can See
 function brain.Observe()
     brain.heroUnit = object:GetHeroUnit()
+    object.forecast.Update()
 end
 
 -- Decides What The Hero Does Next

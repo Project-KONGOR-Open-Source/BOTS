@@ -10,6 +10,8 @@ local attack = object.attack
 -- The Match Goes On In Steps Of This Length, In Milliseconds, And Units Do Nothing Between Them
 local stepLength = 50
 
+attack.stepLength = stepLength
+
 -- A Unit Does Not Begin To Swing Or To Walk While It Looks Farther Away Than This, In Degrees, From Where The Target Is
 local swingingAngle, walkingAngle = 90, 120
 
@@ -81,6 +83,7 @@ local function GetUnitAttack(unit)
             forwardOffsets = ReadLevels(attributes.attackoffset, ReadForwardOffset),
             turningPerStep = (tonumber(attributes.turnrate) or 0) * stepLength / 1000,
             canWalk = attributes.movespeed ~= nil,
+            aggroRange = tonumber(attributes.aggrorange),
             ignoredArmour = ReadLevels(piercing ~= nil and piercing.attributes.b or nil, tonumber),
             actionsAgainstHeroes = againstHeroes ~= nil and againstHeroes.children or {}
         }
@@ -221,4 +224,23 @@ function attack.GetLandingTime(attacker, target)
     end
 
     return now + steps * stepLength
+end
+
+-- Returns How Far Away A Unit Notices An Enemy By Itself, In Game Units, Measured Between The Edges Of The Two, Or Nothing If The Bot Cannot Know It
+function attack.GetAggroRange(unit)
+    local unitAttack = GetUnitAttack(unit)
+
+    return unitAttack ~= nil and unitAttack.aggroRange or nil
+end
+
+-- Returns The Type Name Of A Unit's Projectile, And How Far In Front Of The Unit It Starts, Or Nothing For A Unit Without One And If The Bot Cannot Know It
+function attack.GetProjectile(unit)
+    local unitAttack = GetUnitAttack(unit)
+    local projectile = unitAttack ~= nil and GetForLevel(unitAttack.projectiles, unit) or nil
+
+    if projectile == nil then
+        return nil
+    end
+
+    return projectile, GetForLevel(unitAttack.forwardOffsets, unit) or 0
 end
