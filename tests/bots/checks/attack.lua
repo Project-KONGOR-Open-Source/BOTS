@@ -500,27 +500,33 @@ function checks.Only_What_Turns_Takes_Time_For_It()
     Delete(turretID)
 
     local rider, riderID = SpawnUnit(object:GetTeam(), 'Hero_Nitro', arena + east * 300)
-    local errors = {}
 
-    for _ = 1, 3 do
-        -- Walks Until It Looks Away From The Creep
-        Testing.OrderMove(riderID, arena.x + 1200, arena.y)
+    for _, name in ipairs { 'a hero that rides', 'the same hero on foot' } do
+        local errors = {}
 
-        for _ = 1, 45 do
-            coroutine.yield()
+        for _ = 1, 3 do
+            -- Walks Until It Looks Away From The Creep
+            Testing.OrderMove(riderID, arena.x + 1200, arena.y)
+
+            for _ = 1, 45 do
+                coroutine.yield()
+            end
+
+            Testing.Refresh(creepID)
+            Testing.SetPosition(riderID, arena.x + 300, arena.y)
+
+            local expectedTime = object.attack.GetLandingTime(rider, creep)
+
+            Testing.OrderAttack(riderID, creepID)
+            table.insert(errors, WaitForHit(creep) - expectedTime)
         end
 
-        Testing.Refresh(creepID)
-        Testing.SetPosition(riderID, arena.x + 300, arena.y)
-
-        local expectedTime = object.attack.GetLandingTime(rider, creep)
-
-        Testing.OrderAttack(riderID, creepID)
-        table.insert(errors, WaitForHit(creep) - expectedTime)
+        ExpectSmallErrors(name, errors, standingTolerance)
+        Testing.ClearActiveModifier(riderID)
+        coroutine.yield()
     end
 
     Delete(riderID, creepID)
-    ExpectSmallErrors('a hero that rides', errors, standingTolerance)
 end
 
 -- The Projectile Of This Unit Starts Far In Front Of It

@@ -13,12 +13,12 @@ local stepLength, CountSteps = object.attack.stepLength, object.attack.CountStep
 local horizon = object.sight.horizon
 local stepCount = horizon / stepLength
 
--- A Unit Without A Target In Its Reach Looks Around Again After This Many Steps, And Nobody Sees When It Did So Last
-local lookingSteps = 11
+-- A Unit That Is Not In A Swing Looks Around Again After This Many Steps, And Nobody Sees When It Did So Last
+local lookingSteps = CountSteps(HoN.GetTargetSearchInterval())
 
 local ceil, max, min, sqrt = math.ceil, math.max, math.min, math.sqrt
 
-local CountFlight, FindFoe, GetHit, GetPlace, GetScene = object.sight.CountFlight, object.sight.FindFoe, object.sight.GetHit, object.sight.GetPlace, object.sight.GetScene
+local CountFlight, FindFoe, GetHit, GetPlace, GetScene, IsFaithful = object.sight.CountFlight, object.sight.FindFoe, object.sight.GetHit, object.sight.GetPlace, object.sight.GetScene, object.sight.IsFaithful
 
 -- What This Bot Works Out While It Has No Team Brain
 local ownForecasts = {}
@@ -38,6 +38,17 @@ local function IsStrongest(isOwn)
     end
 
     return isOtherStrongest
+end
+
+-- Notes That Other Courses Differ From This One, Since Nobody Knows What One Of The Sides Does
+local function NoteOpenSide(isOwn)
+    playedCourse.isCertain = false
+
+    if isOwn then
+        playedCourse.isOwnSideOpen = true
+    else
+        playedCourse.isOtherSideOpen = true
+    end
 end
 
 local function Schedule(actor, step)
@@ -83,7 +94,7 @@ local function Swing(actor, step)
     Schedule(actor, step + actor.actionSteps)
 end
 
--- Lets A Unit Decide What It Does: It Goes On With Its Target As Long As That Is In Reach, And Turns To The Nearest One Otherwise
+-- Lets A Unit Decide What It Does: It Goes On With Its Target, And Turns To The One That It Ranks Highest Whenever It Looks Around
 local function Decide(actor, step)
     local x, y = GetPlace(actor, step)
     local foe, distance = actor.foe, nil
@@ -101,47 +112,64 @@ local function Decide(actor, step)
         distance = sqrt((foeX - x) * (foeX - x) + (foeY - y) * (foeY - y)) - foe.corner
     end
 
-    if distance == nil or distance > reach or foe.isBuilding then
+    local isInReach = distance ~= nil and distance <= reach
+    local isGone = distance == nil or actor.isBuilding and not isInReach
+
+    if actor.isPlayers then
         -- Nobody Knows Whom A Player Attacks Next
-        if actor.isPlayers then
+        if not isInReach or foe.isBuilding then
             actor.foe = nil
 
             return
         end
+    elseif isGone and foe ~= nil and not actor.isOfLane and step < actor.lookStep then
+        -- Only A Creep Of A Lane Looks Around At Once When Its Target Is Gone
+        actor.foe = nil
+        Schedule(actor, actor.lookStep)
 
-        local former = foe
+        return
+    elseif isGone or step >= actor.lookStep then
+        actor.lookStep = step + lookingSteps
 
-        foe, distance = FindFoe(actors, actor, x, y, step)
+        if not isInReach or not IsFaithful(actor, foe) then
+            local former, isOpen = foe, nil
 
-        if foe == nil then
-            actor.foe = nil
-            Walk(actor, x, y, nextStep, actor.headingX, actor.headingY, max(1, min(lookingSteps, distance)) - 1)
+            foe, distance, isOpen = FindFoe(actor, not isGone and former or nil, x, y, step)
 
-            return
-        end
+            if isOpen then
+                playedCourse.isCertain = false
+            end
 
-        -- A Tower That Had Nothing To Do May Notice A Creep Only When It Looks Around The Next Time
-        if actor.isIdle and not actor.isStrongest then
-            actor.isIdle, playedCourse.isCertain = false, false
-            Schedule(actor, step + lookingSteps)
+            if foe == nil then
+                actor.foe = nil
+                Walk(actor, x, y, nextStep, actor.headingX, actor.headingY, max(1, min(lookingSteps, distance)) - 1)
 
-            return
-        end
+                return
+            end
 
-        actor.foe = foe
+            -- A Tower That Had Nothing To Do May Notice A Creep Only When It Looks Around The Next Time
+            if actor.isIdle and not actor.isStrongest then
+                actor.isIdle, playedCourse.isCertain = false, false
+                Schedule(actor, step + lookingSteps)
 
-        -- A Creep That Has Finished A Swing Begins With Another Target One Step Later
-        if isResting and foe ~= former and not actor.isBuilding then
-            Stand(actor, x, y)
-            Schedule(actor, step + 1)
+                return
+            end
 
-            return
+            actor.foe = foe
+
+            -- A Creep That Has Finished A Swing Begins With Another Target One Step Later
+            if isResting and foe ~= former and not actor.isBuilding then
+                Stand(actor, x, y)
+                Schedule(actor, step + 1)
+
+                return
+            end
         end
     end
 
     if distance > reach then
         if actor.stride == 0 then
-            Schedule(actor, step + lookingSteps)
+            Schedule(actor, max(step + 1, actor.lookStep))
 
             return
         end
@@ -175,13 +203,7 @@ end
 -- Returns The Damage Of A Hit In This Course, And Notes If It Is Another One In Other Courses
 local function ChooseDamage(isOwn, lowest, highest)
     if lowest ~= highest then
-        playedCourse.isCertain = false
-
-        if isOwn then
-            playedCourse.isOwnSideOpen = true
-        else
-            playedCourse.isOtherSideOpen = true
-        end
+        NoteOpenSide(isOwn)
     end
 
     return IsStrongest(isOwn) and highest or lowest
@@ -242,9 +264,13 @@ local function Begin(actor, scene)
 
     actor.x, actor.y, actor.strideX, actor.strideY, actor.walkStep = actor.startX, actor.startY, 0, 0, nil
     actor.foe, actor.turnStep, actor.deathStep = foe, nil, nil
-    actor.isStrongest = IsStrongest(actor.isOwn)
+    actor.isStrongest, actor.enemies = IsStrongest(actor.isOwn), scene.enemies[actor]
+    actor.heroAttackStep = actor.isAttackingHero and actor.isStrongest and stepCount or actor.lastHeroAttackStep
     actor.isSwinging, actor.isResting, actor.isIdle = false, false, actor.isBuilding and targetUnit == nil
     actor.readyStep = actor.firstReadyStep
+
+    -- A Unit Does Not Look Around During A Swing, And Has Done So Right Before It
+    actor.lookStep = actor.hitStep ~= nil and actor.firstSwingStep + lookingSteps or 0
 
     if targetUnit == nil and (actor.movementX ~= 0 or actor.movementY ~= 0) then
         actor.strideX, actor.strideY, actor.walkStep = actor.movementX, actor.movementY, 0
@@ -267,7 +293,7 @@ local function Begin(actor, scene)
     elseif targetUnit ~= nil and foe == nil and actor.hitStep ~= nil then
         -- The Target Has Just Died, Which Breaks Off The Swing
         actor.readyStep = 0
-        Schedule(actor, 1)
+        Schedule(actor, actor.isOfLane and 1 or max(1, actor.lookStep))
     else
         actor.isResting = targetUnit ~= nil
         Schedule(actor, actor.freeStep)
@@ -496,7 +522,7 @@ function forecast.TryHits(hits)
 end
 
 -- Returns The Lowest And The Highest Health That The Bot Would See A Creep Have At A Time In The Courses That Are Played, Before Whatever Lands At That Very Time, Or Nothing If It Cannot Tell, As With A Future Of An Earlier Step
--- What Happens Can Lie Outside Of Them, If A Unit Turns To A Creep That It Did Not Attack, If Units Arrive Late, Or If A Shot Misses
+-- What Happens Can Lie Outside Of Them, If A Unit Turns To A Creep That It Did Not Attack, Or If Units Arrive Late
 function forecast.GetHealth(creep, time, future)
     future = future or present
 

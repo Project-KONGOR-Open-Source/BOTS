@@ -6,14 +6,10 @@ object.attack = {}
 
 local attack = object.attack
 
--- What The Match Server Does, But No Call Tells
 -- The Match Goes On In Steps Of This Length, In Milliseconds, And Units Do Nothing Between Them
-local stepLength = 50
+local stepLength = HoN.GetFrameLength()
 
 attack.stepLength = stepLength
-
--- A Unit Does Not Begin To Swing Or To Walk While It Looks Farther Away Than This, In Degrees, From Where The Target Is
-local swingingAngle, walkingAngle = 90, 120
 
 -- An Attack Reaches From The Corner Of The Square Around One Unit To That Of The Other
 local cornerDistance = math.sqrt(2)
@@ -99,9 +95,6 @@ local function ReadUnitAttack(definition)
     local againstHeroes = FindChild(FindChild(definition, 'onattackpreimpact'), 'cantarget', 'targetscheme', 'enemy_heroes')
     local actionsAgainstHeroes = {}
 
-    -- A Modifier Can Give Back The Turning That The Definition Takes Away, And No Call Tells Whether It Is In Force, But The Only Hero With One Rides Nearly All The Time
-    local turns = attributes.canrotate ~= 'false' or FindChild(definition, 'modifier', 'canrotate', 'true') ~= nil
-
     for _, action in ipairs(againstHeroes ~= nil and againstHeroes.children or {}) do
         table.insert(actionsAgainstHeroes, ReadAction(action))
     end
@@ -110,9 +103,11 @@ local function ReadUnitAttack(definition)
         projectiles = ReadLevels(attributes.attackprojectile, ReadName),
         projectileNames = CollectProjectiles(definition, {}),
         forwardOffsets = ReadLevels(attributes.attackoffset, ReadForwardOffset),
-        turningPerStep = turns and (tonumber(attributes.turnrate) or 0) * stepLength / 1000 or 0,
+        turningPerStep = (tonumber(attributes.turnrate) or 0) * stepLength / 1000,
         canWalk = attributes.movespeed ~= nil and attributes.ismobile ~= 'false',
         aggroRange = tonumber(attributes.aggrorange),
+        proximityRange = tonumber(attributes.proximityrange),
+        combatType = attributes.combattype,
         lowestGold = ReadLevels(attributes.goldbountymin, tonumber),
         highestGold = ReadLevels(attributes.goldbountymax, tonumber),
         experience = ReadLevels(attributes.experiencebounty, tonumber),
@@ -194,12 +189,7 @@ attack.CountSteps = CountSteps
 
 -- Returns In How Many Steps A Unit Turns Until It Looks No Farther Away From The Target Than It May
 local function CountTurningSteps(angle, allowedAngle, turningPerStep)
-    -- What Cannot Turn, Such As An Immobilised Unit, Attacks In Every Direction
-    if angle <= allowedAngle or turningPerStep == 0 then
-        return 0
-    end
-
-    return math.ceil((angle - allowedAngle) / turningPerStep)
+    return angle > allowedAngle and math.ceil((angle - allowedAngle) / turningPerStep) or 0
 end
 
 -- Returns How Many Degrees Lie Between Where A Unit Looks And Where The Target Is
@@ -283,7 +273,7 @@ function attack.GetLandingTime(attacker, target)
     local position = attacker:GetPosition()
     local angle = GetAngle(attacker, position, targetPosition)
     local distance = Vector3.Distance2D(position, targetPosition)
-    local turningPerStep = attacker:IsImmobilized() and 0 or unitAttack.turningPerStep
+    local turningPerStep = unitAttack.turningPerStep
     local steps
 
     if timing.impactTime ~= nil and attacker:GetAttackTarget() == target then
@@ -302,7 +292,7 @@ function attack.GetLandingTime(attacker, target)
             -- The Unit Turns While It Walks, Starts In The Present Step, And Begins To Swing In The One In Which It Arrives
             local distancePerStep = attacker:GetMoveSpeed() * stepLength / 1000
             local walkingSteps = math.ceil(missingDistance / distancePerStep)
-            local approachSteps = math.max(0, CountTurningSteps(angle, walkingAngle, turningPerStep) - 1) + walkingSteps
+            local approachSteps = math.max(0, CountTurningSteps(angle, attacker:GetMoveAngle(), turningPerStep) - 1) + walkingSteps
 
             waitingSteps = math.max(waitingSteps, approachSteps - 1)
             distance = distance - walkingSteps * distancePerStep
@@ -310,7 +300,7 @@ function attack.GetLandingTime(attacker, target)
         end
 
         -- A Unit That Stands In Range Only Turns Once It Is Ready
-        waitingSteps = waitingSteps + CountTurningSteps(angle, swingingAngle, turningPerStep)
+        waitingSteps = waitingSteps + CountTurningSteps(angle, attacker:GetActionAngle(), turningPerStep)
         steps = CountSteps(waitingSteps * stepLength + attacker:GetAdjustedAttackActionTime())
     end
 
@@ -331,11 +321,22 @@ function attack.GetProjectileNames(unit)
     return unitAttack ~= nil and unitAttack.projectileNames or {}
 end
 
--- Returns How Far Away A Unit Notices An Enemy By Itself, In Game Units, Measured Between The Edges Of The Two, Or Nothing If The Bot Cannot Know It
-function attack.GetAggroRange(unit)
+-- Returns How Far Away A Unit Notices An Enemy By Itself, And How Far Away One Counts As Near, In Game Units, Measured Between The Corners Of The Two, Or Nothing If The Unit Has No Such Range, Or The Bot Cannot Know It
+function attack.GetNoticingRanges(unit)
     local unitAttack = GetUnitAttack(unit)
 
-    return unitAttack ~= nil and unitAttack.aggroRange or nil
+    if unitAttack == nil then
+        return nil
+    end
+
+    return unitAttack.aggroRange, unitAttack.proximityRange
+end
+
+-- Returns Whether A Unit Is One Of The Creeps Of A Lane That Shoot, Of Which Siege Creeps Are None
+function attack.IsRangedLaneCreep(unit)
+    local unitAttack = GetUnitAttack(unit)
+
+    return unitAttack ~= nil and unitAttack.combatType == 'LaneCreepRanged'
 end
 
 -- Returns The Type Name Of A Unit's Projectile, And How Far In Front Of The Unit It Starts, Or Nothing For A Unit Without One And If The Bot Cannot Know It
