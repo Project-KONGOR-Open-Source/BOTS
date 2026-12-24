@@ -387,6 +387,25 @@ function Get-Summary {
     }
 }
 
+# Writes The Whole Report Again, And Returns A Message For Each File That Could Not Be Written, Such As One That Is Open In A Spreadsheet
+function Write-Report {
+    $files = [ordered] @{
+        'Matches.csv' = $matchRows | Sort-Object Match | ConvertTo-Csv
+        'Bots.csv'    = $botRows | Sort-Object Match -Stable | ConvertTo-Csv
+        'Summary.txt' = Get-Summary
+    }
+
+    foreach ($name in $files.Keys) {
+        try {
+            Set-Content -LiteralPath (Join-Path $reportFolder $name) -Value $files[$name]
+        }
+
+        catch {
+            """$name"" Could Not Be Written: $($_.Exception.Message)"
+        }
+    }
+}
+
 $serverPath = (Resolve-Path -LiteralPath $MatchServerPath).ProviderPath
 $executablePath = Join-Path $serverPath ($IsWindows ? 'hon.exe' : 'hon')
 
@@ -406,6 +425,7 @@ $matchRows = [System.Collections.Generic.List[object]]::new()
 $botRows = [System.Collections.Generic.List[object]]::new()
 $servers = [System.Collections.Generic.List[object]]::new()
 $nextMatch = 1
+$problems = @()
 
 Write-Output "The Report And The Servers' Files Go To ""$reportFolder"""
 
@@ -444,10 +464,8 @@ try {
 
             # The Report Is Written Again After Every Match, So That An Interrupted Run Keeps The Matches It Has Played
             Add-MatchToReport -Server $server -Result $result
-            $matchRows | Sort-Object Match | Export-Csv -LiteralPath (Join-Path $reportFolder 'Matches.csv')
-            $botRows | Sort-Object Match -Stable | Export-Csv -LiteralPath (Join-Path $reportFolder 'Bots.csv')
-            $summary = Get-Summary
-            Set-Content -LiteralPath (Join-Path $reportFolder 'Summary.txt') -Value $summary
+            $problems = @(Write-Report)
+            $problems | ForEach-Object { Write-Warning "$_ It Will Be Tried Again" }
 
             $row = $matchRows[-1]
             Write-Output "Match $($row.Match) Of ${MatchCount}: $($row.Winner ? "$($row.Winner) Line-Up Won As $($row.Winner -eq $row.Legion ? 'Legion' : 'Hellbourne')" : $row.Result) After $([Math]::Round($row.Minutes)) Minutes"
@@ -459,6 +477,15 @@ finally {
     foreach ($server in $servers) {
         Stop-MatchServer -Server $server
     }
+
+    # The Last Chance For A File That Could Not Be Written After The Last Match
+    if ($problems) {
+        $problems = @(Write-Report)
+    }
 }
 
-Write-Output '' $summary
+Write-Output '' (Get-Summary)
+
+if ($problems) {
+    throw "The Report Is Not Complete: $($problems -join ' ')"
+}

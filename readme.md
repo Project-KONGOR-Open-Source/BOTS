@@ -69,7 +69,7 @@ The report has three parts:
 
 A denied creep counts as a deny only. The game's own statistics count it as a creep kill too, so add the last hits and the denies before you compare the two.
 
-The `servers` folder beside the report holds everything the match servers wrote, including the logs that say why one failed. Delete it when you no longer need it. Ctrl+C stops the run and its match servers, and keeps the report of the matches that were over.
+The `servers` folder beside the report holds everything the match servers wrote, including the logs that say why one failed. Delete it when you no longer need it. Ctrl+C stops the run and its match servers, and keeps the report of the matches that were over. The report is written again after every match, so you can look into it on the way. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
 
 ## Adding Or Improving A Hero
 
