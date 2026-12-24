@@ -9,7 +9,7 @@ local Expect, WaitFor, Replace, GetBots = checking.Expect, checking.WaitFor, che
 local units, alive = 0x01, 0x20
 
 -- Even Ground Away From The Lanes, With Room To The East, Where Nobody Disturbs A Fight
-local arena = Vector3.Create(9600, 3500)
+local arena = Vector3.Create(11700, 6300)
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
 
 -- Who Attacks A Creep, From The Slowest Loss Of Health To The Fastest
@@ -221,9 +221,9 @@ function checks.Own_Creep_Is_Not_Attacked_Before_It_Can_Be_Denied()
     local denies = hero:GetCreepDenies()
     local plannedCount = 0
 
-    -- Both Creeps Lose The Same Health At The Same Time, So One Of Them Has To Be Hit In Advance
-    local first, _, EndFirst = StartFight(arena + east * 300 + north * 250, object:GetTeam(), 'Melee', 330, { 'Melee', 'Melee' }, true)
-    local second, _, EndSecond = StartFight(arena + east * 300 - north * 250, object:GetTeam(), 'Melee', first:GetHealth(), { 'Melee', 'Melee' }, true)
+    -- Both Creeps Lose Health So Fast That The Hero Can Only Take Both If It Hits One In Advance, And The Second One Lives Longer, Which Leaves Time For That Once It Can Be Denied
+    local first, _, EndFirst = StartFight(arena + east * 300 + north * 250, object:GetTeam(), 'Melee', 380, { 'Melee', 'Melee', 'Melee' }, true)
+    local second, _, EndSecond = StartFight(arena + east * 300 - north * 250, object:GetTeam(), 'Melee', first:GetHealth() + 30, { 'Melee', 'Melee', 'Melee' }, true)
 
     WaitFor('the death of both creeps', 30, function()
         for _, swing in ipairs(object.brain.plan) do
