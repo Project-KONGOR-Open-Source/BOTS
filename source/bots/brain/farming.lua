@@ -339,7 +339,8 @@ local function AddSwing(depth, creep, takes, landingStep, startStep, x, y, worth
     searchCount = searchCount + 1
     triedCreeps[depth], triedSteps[depth], triedTakes[depth] = creep, landingStep, takes
 
-    if worth > bestWorth then
+    -- Of Two Plans That Are Worth The Same, The Longer One Has A Hit That Wins Nothing
+    if worth > bestWorth or worth == bestWorth and depth < bestCount then
         bestWorth, bestCount = worth, depth
 
         for index = 1, depth do

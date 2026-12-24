@@ -365,29 +365,48 @@ function checks.Begun_Hit_That_Wins_Nothing_Any_More_Is_Broken_Off()
 
     ControlHealth(healths)
 
-    local creeps, entityIDs = SpawnCreeps {
-        { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 300 + north * 250 },
-        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 300 - north * 250 }
-    }
+    -- The First Case Has Another Creep To Take Instead, And The Second One Has Two Of Them, One After The Other, Which The Hero Can Take With And Without The Hit
+    for _, otherCount in ipairs { 1, 2 } do
+        local damages = {}
 
-    local damage, otherDamage = object.attack.GetDamage(hero, creeps[1]), object.attack.GetDamage(hero, creeps[2])
+        local descriptions = {
+            { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 300 + north * 250 },
+            { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 300 - north * 250 },
+            { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
+        }
 
-    -- The Hero Needs Two Hits For The First Creep, Which Nobody Else Attacks
-    healths[creeps[1]] = function() return damage * 1.5 end
-    healths[creeps[2]] = function() return otherDamage * 10 end
-    WaitFor('the swing at the first creep', 5, function() return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creeps[1] end)
+        descriptions[otherCount + 2] = nil
 
-    local nextLandingTime = object.attack.GetLandingTime(hero, creeps[1]) + hero:GetAdjustedAttackCooldown()
-    local weakTime, deathTime = nextLandingTime + 300, nextLandingTime + 1000
+        local creeps, entityIDs = SpawnCreeps(descriptions)
 
-    -- Now Others Kill Both Creeps At The Same Time, And The Only Swing That The Hero Has Left Before That Is Worth More At The Second One
-    healths[creeps[1]] = function(time) return time < deathTime and damage * 1.5 or 0 end
-    healths[creeps[2]] = function(time) return time < weakTime and otherDamage * 10 or time < deathTime and otherDamage * 0.8 or 0 end
-    WaitFor('the end of the swing', 5, function() return hero:GetAttackTiming().impactTime == nil end)
-    Expect('until when the hero cannot swing after a swing that wins nothing', hero:GetAttackTiming().readyTime, nil)
+        -- The Hero Needs Two Hits For The First Creep, Which Nobody Else Attacks
+        for index, creep in ipairs(creeps) do
+            damages[index] = object.attack.GetDamage(hero, creep)
+            healths[creep] = function() return damages[index] * (index == 1 and 1.5 or 10) end
+        end
 
-    for _, entityID in ipairs(entityIDs) do
-        Testing.Delete(entityID)
+        WaitFor('the swing at the first creep', 5, function() return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creeps[1] end)
+
+        local cooldown = hero:GetAdjustedAttackCooldown()
+        local nextLandingTime = object.attack.GetLandingTime(hero, creeps[1]) + cooldown
+
+        -- Now Others Kill The First Two Creeps At About The Same Time, And The Only Swing That The Hero Has Left Before That Is Worth More At The Second One
+        healths[creeps[1]] = function(time) return time < nextLandingTime + 900 and damages[1] * 1.5 or 0 end
+
+        for index = 2, #creeps do
+            local weakTime = nextLandingTime + 300 + (index - 2) * (cooldown + 100)
+
+            healths[creeps[index]] = function(time) return damages[index] * (time < weakTime and 10 or time < weakTime + 700 and 0.8 or 0) end
+        end
+
+        WaitFor('the end of the swing', 5, function() return hero:GetAttackTiming().impactTime == nil end)
+        Expect('until when the hero cannot swing after a swing that wins nothing, with ' .. otherCount .. ' other creeps', hero:GetAttackTiming().readyTime, nil)
+
+        for _, entityID in ipairs(entityIDs) do
+            Testing.Delete(entityID)
+        end
+
+        coroutine.yield()
     end
 end
 
