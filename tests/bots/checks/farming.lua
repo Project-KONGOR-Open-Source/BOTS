@@ -302,31 +302,28 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Hit_That_Wins_Nothing_Is_Not_Made()
     local hero = SendToArena(object)
+    local kills = hero:GetCreepKills()
 
-    -- Nobody Else Attacks The First Creep, And The Second One Has Far Too Much Health To Die Soon
-    local creeps, entityIDs = SpawnCreeps {
-        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 },
-        { team = object:GetTeam(), kind = 'Melee', position = arena + east * 250 }
-    }
+    -- The Hero Could Take The Creep Early With A Few Hits, But It Loses Its Health Slowly And By Itself
+    local creep, _, End = StartFight(arena + east * 350, GetEnemyTeam(), 'Melee', 300, { 'Melee' }, false)
+    local hitCount, wasReady = 0, true
 
-    Testing.OrderAttack(entityIDs[1], entityIDs[2])
+    WaitFor('the death of the creep', 40, function()
+        local isReady = hero:GetAttackTiming().readyTime == nil
 
-    local health = creeps[1]:GetHealth()
+        if wasReady and not isReady then
+            hitCount = hitCount + 1
+        end
 
-    for _ = 1, 100 do
-        coroutine.yield()
-    end
+        wasReady = isReady
 
-    -- A Creep Heals On Its Own
-    if creeps[1]:GetHealth() < health then
-        error('the hero has hit a creep that nobody else attacks')
-    end
+        return IsDead(creep)
+    end)
 
-    Expect('whom the hero attacks', hero:GetAttackTarget(), nil)
-
-    for _, entityID in ipairs(entityIDs) do
-        Testing.Delete(entityID)
-    end
+    coroutine.yield()
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+    Expect('how many hits the hero needed', hitCount, 1)
+    End()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -445,6 +442,32 @@ function checks.Two_Masters_Do_Not_Hold_Each_Other_In_Broken_Swings()
             error('the two heroes have broken off ' .. count .. ' swings at two creeps with ' .. health .. ' health')
         end
     end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Under_An_Enemy_Tower_Is_Left_Alone()
+    local hero = SendToArena(object)
+    local kills = hero:GetCreepKills()
+
+    -- A Tower Whose Reach Begins Between The Hero And The Place From Where It Would Strike
+    Replace(object.map, 'IsUnderEnemyTower', function(position) return position.x > arena.x + 150 end)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 1000 }
+    }
+
+    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.8)
+
+    for _ = 1, 60 do
+        Expect('how many swings are planned at the creep', #object.brain.plan, 0)
+        coroutine.yield()
+    end
+
+    -- The Hero Strikes From Outside Of The Tower's Reach At A Creep Within It
+    Replace(object.map, 'IsUnderEnemyTower', function(position) return position.x > arena.x + 900 end)
+    WaitFor('the death of the creep', 10, function() return IsDead(creeps[1]) end)
+    coroutine.yield()
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
