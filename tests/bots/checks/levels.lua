@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, Replace = checking.Expect, checking.Replace
+local Expect, Replace, GetBots = checking.Expect, checking.Replace, checking.GetBots
 
 local lowestLevel, highestLevel = 1, 5
 local drawCount = 10000
@@ -167,8 +167,8 @@ function checks.Every_Level_Is_More_Exact_Than_The_One_Below()
         end
 
         if previous ~= nil then
-            for kind, error in pairs(worst) do
-                Expect('whether the worst ' .. kind .. ' error at level ' .. level .. ' is smaller than at the level below', error < previous[kind], true)
+            for kind, size in pairs(worst) do
+                Expect('whether the worst ' .. kind .. ' error at level ' .. level .. ' is smaller than at the level below', size < previous[kind], true)
             end
         end
 
@@ -218,6 +218,26 @@ function checks.Forgotten_Acts_Take_No_Memory()
     Expect('the acts that nobody has asked about for 40 seconds', levels.GetActCount(), 0)
 
     levels.Forget('Nobody Has Asked About This')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Each_Bot_Gets_The_Level_Of_Its_Line_Up()
+    local lineUp = { 5, 4, 3, 2, 1 }
+
+    -- By The Next Frame, Every Bot Has Thought At Least Once
+    coroutine.yield()
+
+    for index, bot in ipairs(GetBots(object:GetTeam())) do
+        local levels = bot.levels
+        local act = MakeAct()
+        local delay = levels.GetDelay(act)
+
+        -- An Act Keeps Its Share Of The Spread When The Level Changes, So Only The Level That The Bot Really Has Gives The Same Delay Again
+        for level = lowestLevel, highestLevel do
+            levels.Set(level)
+            Expect('whether ' .. bot:GetName() .. ' plays at level ' .. level, levels.GetDelay(act) == delay, level == lineUp[index])
+        end
+    end
 end
 
 function checks.A_Level_That_Does_Not_Exist_Leaves_The_Level_As_It_Was()

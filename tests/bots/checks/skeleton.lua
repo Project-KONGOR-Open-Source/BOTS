@@ -5,8 +5,6 @@ local checks = object.checks
 local checking = object.checking
 local Expect, WaitFor, Replace, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.GetBots, checking.ReloadScripts
 
-local parts = { 'Observe', 'Plan', 'Act' }
-
 local function GetEntityID(hero)
     return Testing.GetPlayerHeroIndex(hero:GetOwnerPlayerID())
 end
@@ -15,7 +13,7 @@ local function WaitForHero(bot)
     return WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end)
 end
 
--- Waits Until Each Of These Bots, Which Belong To One Team And Whose Heroes Stand In Their Base, Has Walked Out And Met The Front Of The Team's Creeps
+-- Waits Until Each Of These Bots, Which Belong To One Team And Whose Heroes Stand In Their Base, Has Walked Out And Met The Front Of The Team's Creeps On Its Lane
 local function WaitForLane(bots)
     local starts, arrived = {}, {}
 
@@ -24,13 +22,15 @@ local function WaitForLane(bots)
     end
 
     WaitFor('every hero to walk to its lane', 180, function()
-        local front = HoN.GetTeamBotBrain():GetFrontOfCreepWavePosition('middle')
         local count = 0
 
         for _, bot in ipairs(bots) do
             local position = bot:GetHeroUnit():GetPosition()
 
-            arrived[bot] = arrived[bot] or Vector3.Distance2D(position, starts[bot]) > 4000 and Vector3.Distance2D(position, front) < 1000
+            if bot.brain.lane ~= nil and Vector3.Distance2D(position, starts[bot]) > 4000 then
+                arrived[bot] = arrived[bot] or Vector3.Distance2D(position, HoN.GetTeamBotBrain():GetFrontOfCreepWavePosition(bot.brain.lane)) < 1000
+            end
+
             count = count + (arrived[bot] and 1 or 0)
         end
 
@@ -51,7 +51,7 @@ local function DescribeItems(hero)
     return table.concat(descriptions, ', ')
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainPredatorBot@5|BrainMagmusBot@5|BrainWitchSlayerBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Brain_Loads_For_Every_Test_Hero()
     local bots = GetBots(object:GetTeam())
 
@@ -93,6 +93,14 @@ function checks.Brain_Loads_For_Every_Test_Hero()
 end
 
 function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
+    -- Handing The Level Over Is A Part Of The Frame Too, And Is Replaced Where It Ends
+    local parts = {
+        { owner = object.levels, name = 'Set' },
+        { owner = object.brain, name = 'Observe' },
+        { owner = object.brain, name = 'Plan' },
+        { owner = object.brain, name = 'Act' }
+    }
+
     local echo = Echo
     local run, logged = {}, {}
     local failingPart, mistake
@@ -106,16 +114,16 @@ function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
     end)
 
     for _, part in ipairs(parts) do
-        local Run = object.brain[part]
+        local Run = part.owner[part.name]
 
-        Replace(object.brain, part, function()
-            table.insert(run, part)
+        Replace(part.owner, part.name, function(...)
+            table.insert(run, part.name)
 
             if part == failingPart then
-                error(mistake .. ' in ' .. part .. ' made for this check')
+                error(mistake .. ' in ' .. part.name .. ' made for this check')
             end
 
-            Run()
+            Run(...)
         end)
     end
 
@@ -128,8 +136,8 @@ function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
                 coroutine.yield()
             end
 
-            Expect('what ran in three frames with ' .. kind .. ' in ' .. part, table.concat(run, ' '), 'Observe Plan Act Observe Plan Act Observe Plan Act')
-            Expect('how often ' .. kind .. ' in ' .. part .. ' was logged', #logged, 1)
+            Expect('what ran in three frames with ' .. kind .. ' in ' .. part.name, table.concat(run, ' '), 'Set Observe Plan Act Set Observe Plan Act Set Observe Plan Act')
+            Expect('how often ' .. kind .. ' in ' .. part.name .. ' was logged', #logged, 1)
 
             -- "Test-Bots.ps1" Knows The Brain's Mistakes By These Words
             Expect('where the words "Brain Error: " are in it', logged[1]:find('Brain Error: ', 1, true), 1)

@@ -1,1 +1,54 @@
 -- The Brain Of A Team, Which Thinks Before The Team's Bots, And Which They Reach Through "HoN.GetTeamBotBrain"
+
+local object = getfenv(0).object
+
+runfile '/bots/brain/map.lua'
+
+-- The Bots Of A Team Seldom Change
+local assigningInterval = 1000
+local nextAssigningTime = 0
+
+-- The Lane Of Each Of The Team's Bots, By The Unique ID Of Its Hero, Or Nothing For A Bot On A Map Without Lanes
+object.lanes = {}
+
+-- Goes By Nothing But The Lanes And The Bots There Are, So That A Script That Was Read Again Gives Out The Same Lanes As Before
+local function AssignLanes()
+    local uniqueIDs, order = {}, {}
+    local hasMiddle = false
+
+    for uniqueID, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
+        if hero:IsBotControlled() then
+            table.insert(uniqueIDs, uniqueID)
+        end
+    end
+
+    table.sort(uniqueIDs)
+
+    for _, lane in ipairs(object.map.GetLanes()) do
+        if lane == 'middle' then
+            hasMiddle = true
+        else
+            table.insert(order, lane)
+        end
+    end
+
+    object.lanes = {}
+
+    -- One Bot Goes To The Middle, And The Others Take The Side Lanes In Turn, So That Five Play 2-1-2
+    for index, uniqueID in ipairs(uniqueIDs) do
+        if hasMiddle and (index == 1 or #order == 0) then
+            object.lanes[uniqueID] = 'middle'
+        elseif #order > 0 then
+            object.lanes[uniqueID] = order[index % #order + 1]
+        end
+    end
+end
+
+function object:onthink()
+    if HoN.GetGameTime() < nextAssigningTime then
+        return
+    end
+
+    nextAssigningTime = HoN.GetGameTime() + assigningInterval
+    AssignLanes()
+end

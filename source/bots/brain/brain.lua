@@ -8,6 +8,7 @@ object.brain = {}
 local brain = object.brain
 
 runfile '/bots/brain/levels.lua'
+runfile '/bots/brain/map.lua'
 
 -- The Slots Of The Abilities And The Attribute Bonus, In The Order In Which They Are Learned
 local abilitySlots = { 3, 0, 1, 2, 4 }
@@ -63,7 +64,7 @@ local function BuyStartingItems(hero)
 end
 
 local function WalkToLane(hero)
-    if HoN.GetGameTime() < nextWalkingTime then
+    if brain.destination == nil or HoN.GetGameTime() < nextWalkingTime then
         return
     end
 
@@ -72,8 +73,13 @@ local function WalkToLane(hero)
 end
 
 -----------------------------------------------------------------------------
--- The Three Parts Of A Frame, In Each Of Which The Modules Have Their Say
+-- The Parts Of A Frame, In Each Of Which The Modules Have Their Say
 -----------------------------------------------------------------------------
+
+-- Hands Over The Level That The Game Has Given The Bot
+function brain.TakeLevel(variables)
+    object.levels.Set(variables and variables.nDifficulty)
+end
 
 -- Takes In What The Bot Can See
 function brain.Observe()
@@ -82,7 +88,12 @@ end
 
 -- Decides What The Hero Does Next
 function brain.Plan()
-    brain.destination = HoN.GetTeamBotBrain():GetFrontOfCreepWavePosition('middle')
+    local teamBrain = HoN.GetTeamBotBrain()
+    local lanes = teamBrain ~= nil and teamBrain.lanes or {}
+
+    -- There Is No Lane Before The Team Brain Has Thought For The First Time, Nor On A Map Without Lanes; The Hero Then Stays Where It Is
+    brain.lane = brain.heroUnit ~= nil and lanes[brain.heroUnit:GetUniqueID()] or nil
+    brain.destination = object.map.GetCreepMeeting(brain.lane)
 end
 
 -- Gives The Orders
@@ -99,8 +110,8 @@ function brain.Act()
 end
 
 -- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame, And Each Different One Is Logged Once
-local function Run(part)
-    local succeeded, message = pcall(brain[part])
+local function Run(part, ...)
+    local succeeded, message = pcall(brain[part], ...)
 
     if succeeded then
         return
@@ -115,8 +126,7 @@ local function Run(part)
 end
 
 function object:onthink(variables)
-    object.levels.Set(variables and variables.nDifficulty)
-
+    Run('TakeLevel', variables)
     Run('Observe')
     Run('Plan')
     Run('Act')

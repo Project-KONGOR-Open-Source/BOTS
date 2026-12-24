@@ -116,7 +116,7 @@ Each `Match` comment above a check holds the settings of a match in which the ch
 
 A check may use `Testing`, which moves, kills, and creates units. The brain may not.
 
-One check reads files instead of playing a match: `No_Other_File_Knows_A_Level` fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means. It runs first, and also with `-Check`.
+One check reads files instead of playing a match: `No_Other_File_Knows_A_Level` fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means. It runs before all other checks, and with `-Check` only when you name it.
 
 ## Adding Or Improving A Hero
 

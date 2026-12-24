@@ -1,0 +1,576 @@
+-- Checks Of The Brain's Picture Of The Map, And Of How The Bots Of A Team Share Its Lanes
+
+local object = getfenv(0).object
+local checks = object.checks
+local checking = object.checking
+local Expect, WaitFor, Replace, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.GetBots, checking.ReloadScripts
+
+-- What "HoN.GetUnitsInRadius" Is Asked For
+local units, buildings, alive = 0x01, 0x02, 0x20
+
+-- How Far A Forecast May Be Off
+local tolerance = 300
+
+local function GetEnemyTeam()
+    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
+end
+
+local function GetEverything(mask)
+    return HoN.GetUnitsInRadius(Vector3.Create(), math.huge, mask + alive)
+end
+
+local function ExpectWithin(what, distance, limit)
+    if distance > limit then
+        error(what .. ': expected at most ' .. limit .. ', got ' .. distance, 2)
+    end
+end
+
+-- Takes All Heroes Back To Their Bases And Keeps Them There, So That They Do Not Disturb The Creeps
+local function KeepHeroesAtHome()
+    local entityIDs = {}
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        for _, bot in ipairs(GetBots(team)) do
+            WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end)
+            Replace(bot.brain, 'Act', function() end)
+            table.insert(entityIDs, Testing.GetPlayerHeroIndex(bot:GetPlayerID()))
+        end
+    end
+
+    for _, entityID in ipairs(entityIDs) do
+        Testing.Kill(entityID)
+    end
+
+    coroutine.yield()
+
+    for _, entityID in ipairs(entityIDs) do
+        Testing.RespawnHero(entityID)
+    end
+end
+
+-- Has A Bot Of Each Team Look In Every Frame, As Part Of Its Own Thinking, Where The Creeps Meet; Returns A Table For Each Of The Two, With The Position By Lane
+local function WatchMeetings()
+    local watched = {}
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        local bot = GetBots(team)[1]
+        local Plan = bot.brain.Plan
+        local meetings = {}
+
+        Replace(bot.brain, 'Plan', function()
+            Plan()
+
+            for _, lane in ipairs(bot.map.GetLanes()) do
+                meetings[lane] = bot.map.GetCreepMeeting(lane)
+            end
+        end)
+
+        table.insert(watched, meetings)
+    end
+
+    coroutine.yield()
+    coroutine.yield()
+
+    return watched
+end
+
+-- Returns A Function That Says Where Creeps Of The Two Teams Attack Each Other At The Moment, With A List Of Places For Each Lane; It Has To Be Called In Every Frame, Since It Knows The Lane Of A Creep From The Spawner That It Came From
+local function MakeFightFinder()
+    local lanes = {}
+
+    return function()
+        local fights = {}
+        local creeps = GetEverything(units)
+
+        for uniqueID, creep in pairs(creeps) do
+            if creep:GetTeam() == object:GetTeam() and lanes[uniqueID] == nil then
+                local nearest = math.huge
+
+                for _, spawner in ipairs(HoN.GetCreepSpawners()) do
+                    local distance = Vector3.Distance2D(spawner.position, creep:GetPosition())
+
+                    if spawner.team == object:GetTeam() and distance < nearest then
+                        nearest = distance
+                        lanes[uniqueID] = spawner.lane
+                    end
+                end
+            end
+        end
+
+        for uniqueID, creep in pairs(creeps) do
+            local target = creep:GetAttackTarget()
+
+            if target ~= nil and target:GetTeam() ~= creep:GetTeam() then
+                local lane = lanes[uniqueID] or lanes[target:GetUniqueID()]
+
+                if lane ~= nil and target:GetPosition() ~= nil and not target:IsBuilding() then
+                    fights[lane] = fights[lane] or {}
+                    table.insert(fights[lane], (creep:GetPosition() + target:GetPosition()) / 2)
+                end
+            end
+        end
+
+        return fights
+    end
+end
+
+local function FindBase(team)
+    for _, building in pairs(GetEverything(buildings)) do
+        if building:IsBase() and building:GetTeam() == team then
+            return building:GetPosition()
+        end
+    end
+end
+
+-- Returns The Tower Of A Team That Stands Farthest Out On A Lane, And How Far Along The Lane It Is, Seen From The Bot's Own End
+local function FindOutermostTower(team, lane)
+    local map = object.map
+    local isOwn = team == object:GetTeam()
+    local outermost, outermostDistance
+
+    for _, building in pairs(GetEverything(buildings)) do
+        if building:IsTower() and building:GetTeam() == team then
+            local distance = map.GetLaneDistance(lane, building:GetPosition())
+
+            if Vector3.Distance2D(map.GetLanePosition(lane, distance), building:GetPosition()) < 500 and (outermost == nil or (distance > outermostDistance) == isOwn) then
+                outermost, outermostDistance = building, distance
+            end
+        end
+    end
+
+    return outermost, outermostDistance
+end
+
+-- Returns The Number By Which "Testing" Knows The Unit That Stands At A Position
+local function FindEntityID(position)
+    for _, entity in pairs(Testing.GetWorldEntityList()) do
+        local place = Testing.GetEntityInfo(entity.entityID).position
+
+        if Vector3.Distance2D(Vector3.Create(place.x, place.y), position) < 1 then
+            return entity.entityID
+        end
+    end
+end
+
+-- Returns The Creeps Of A Team That Walk On The Lanes, Whether Or Not The Bot's Team Sees Them, Each With The Number By Which "Testing" Knows It
+local function GetLaneCreeps(team)
+    local typeName = team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne'
+    local creeps = {}
+
+    for _, entity in pairs(Testing.GetWorldEntityList()) do
+        local information = Testing.GetEntityInfo(entity.entityID)
+
+        if information.typeName:find(typeName, 1, true) and information.health.health > 0 then
+            table.insert(creeps, { entityID = entity.entityID, position = Vector3.Create(information.position.x, information.position.y) })
+        end
+    end
+
+    return creeps
+end
+
+-- Returns How Far The Foremost Creep Of A Team Has Come On A Lane, Seen From The Bot's Own End
+local function FindFront(team, lane)
+    local map = object.map
+    local isOwn = team == object:GetTeam()
+    local front
+
+    for _, creep in ipairs(GetLaneCreeps(team)) do
+        local distance = map.GetLaneDistance(lane, creep.position)
+
+        if Vector3.Distance2D(map.GetLanePosition(lane, distance), creep.position) < 500 and (front == nil or (distance > front) == isOwn) then
+            front = distance
+        end
+    end
+
+    return front
+end
+
+-- Waits For As Long As A Bot May Use An Older Look At The Creeps
+local function WaitForNextLook()
+    local deadline = HoN.GetGameTime() + 500
+
+    WaitFor('the bot to look at the creeps again', 5, function() return HoN.GetGameTime() > deadline end)
+end
+
+local function ExpectNoEnemyCreepInSight(lane)
+    local map = object.map
+
+    for _, creep in pairs(GetEverything(units)) do
+        if creep:GetTeam() == GetEnemyTeam() then
+            local position = creep:GetPosition()
+            local offset = Vector3.Distance2D(map.GetLanePosition(lane, map.GetLaneDistance(lane, position)), position)
+
+            Expect('whether a creep of the enemy is in sight on ' .. lane, offset < 500, false)
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar_old mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Lane_Runs_From_Base_To_Base()
+    local bot, enemy = GetBots(object:GetTeam())[1], GetBots(GetEnemyTeam())[1]
+    local laneCount = 0
+
+    for _, spawner in ipairs(HoN.GetCreepSpawners()) do
+        local owner = spawner.team == bot:GetTeam() and bot or enemy
+        local ownBase, otherBase = FindBase(owner:GetTeam()), FindBase(owner == bot and enemy:GetTeam() or bot:GetTeam())
+        local width = Vector3.Distance2D(ownBase, otherBase)
+        local name = 'the lane "' .. spawner.lane .. '" of team ' .. spawner.team
+
+        ExpectWithin('how far ' .. name .. ' begins from its spawner', Vector3.Distance2D(owner.map.GetLanePosition(spawner.lane, 0), spawner.position), 1)
+        Expect('the distance of the spawner on ' .. name, owner.map.GetLaneDistance(spawner.lane, spawner.position), 0)
+        ExpectWithin('how far ' .. name .. ' ends from the other base', Vector3.Distance2D(owner.map.GetLanePosition(spawner.lane, math.huge), otherBase), width / 5)
+        laneCount = laneCount + 1
+    end
+
+    Expect('the number of lanes, counted once for each team', #bot.map.GetLanes() + #enemy.map.GetLanes(), laneCount)
+    Expect('whether there is a lane', laneCount > 0, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar_old mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Distance_And_Position_Agree()
+    local step = 100
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        local map = GetBots(team)[1].map
+
+        for _, lane in ipairs(map.GetLanes()) do
+            local length = map.GetLaneDistance(lane, map.GetLanePosition(lane, math.huge))
+            local previous = map.GetLanePosition(lane, -step)
+
+            Expect('the distance of a position before the beginning of ' .. lane, map.GetLaneDistance(lane, previous), 0)
+            Expect('whether ' .. lane .. ' is longer than a few steps', length > step * 10, true)
+
+            for distance = 0, length, step do
+                local position = map.GetLanePosition(lane, distance)
+                local beside = position + Vector3.Create(step, -step)
+
+                ExpectWithin('how far off the distance is at ' .. distance .. ' on ' .. lane, math.abs(map.GetLaneDistance(lane, position) - distance), 1)
+                ExpectWithin('the step to ' .. distance .. ' on ' .. lane, Vector3.Distance2D(position, previous), step + 1)
+
+                -- The Nearest Point Of The Lane Is At Most As Far Away As The One That The Position Was Made From
+                ExpectWithin('the way back to ' .. lane .. ' at ' .. distance, Vector3.Distance2D(map.GetLanePosition(lane, map.GetLaneDistance(lane, beside)), beside), step * math.sqrt(2) + 1)
+                previous = position
+            end
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar_old mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Creeps_Meet_Where_Forecast()
+    Expect('the time of the match, before the first wave', HoN.GetMatchTime(), 0)
+    KeepHeroesAtHome()
+
+    local watched = WatchMeetings()
+    local FindFights = MakeFightFinder()
+    local lanes = object.map.GetLanes()
+    local forecasts, hasMet = { {}, {} }, {}
+    local metCount = 0
+
+    for index, meetings in ipairs(watched) do
+        for _, lane in ipairs(lanes) do
+            forecasts[index][lane] = meetings[lane]
+        end
+    end
+
+    WaitFor('the first wave to meet on every lane', 180, function()
+        local fights = FindFights()
+
+        for _, lane in ipairs(lanes) do
+            local fight = fights[lane] and fights[lane][1]
+
+            if not hasMet[lane] then
+                for index, meetings in ipairs(watched) do
+                    local name = ' of team ' .. index .. ' on ' .. lane
+
+                    ExpectWithin('how far the meeting' .. name .. ' has moved while the creeps walked', Vector3.Distance2D(meetings[lane], forecasts[index][lane]), tolerance)
+
+                    if fight ~= nil then
+                        ExpectWithin('how far the forecast' .. name .. ' was from the first fight', Vector3.Distance2D(forecasts[index][lane], fight), tolerance)
+                    end
+                end
+            end
+
+            if not hasMet[lane] and fight ~= nil then
+                hasMet[lane] = true
+                metCount = metCount + 1
+            end
+        end
+
+        return metCount == #lanes
+    end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar_old mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Creeps_Meet_Where_They_Fight()
+    KeepHeroesAtHome()
+
+    local watched = WatchMeetings()
+    local FindFights = MakeFightFinder()
+    local lookCount, nearCount = 0, 0
+
+    WaitFor('the creeps to meet', 180, function() return next(FindFights()) end)
+
+    -- Without Creeps Of The Enemy In Their Way, Those Of The Bot's Own Team Walk On, And Meet The Next Wave Far From The Middle Of The Lane
+    for _, creep in ipairs(GetLaneCreeps(GetEnemyTeam())) do
+        Testing.Kill(creep.entityID)
+    end
+
+    WaitFor('the fight to end', 5, function() return next(FindFights()) == nil end)
+    WaitFor('the creeps to meet again', 120, function() return next(FindFights()) end)
+
+    local deadline = HoN.GetGameTime() + 10000
+
+    WaitFor('ten seconds of fighting', 60, function()
+        for lane, places in pairs(FindFights()) do
+            for _, meetings in ipairs(watched) do
+                local nearest = math.huge
+
+                for _, place in ipairs(places) do
+                    nearest = math.min(nearest, Vector3.Distance2D(meetings[lane], place))
+                end
+
+                lookCount = lookCount + 1
+                nearCount = nearCount + (nearest <= tolerance and 1 or 0)
+            end
+        end
+
+        return HoN.GetGameTime() > deadline
+    end)
+
+    -- When The Last Creep Of A Wave Gets Its Last Blow, The Next Meeting Is Somewhere Else Already
+    Expect('whether the meeting was at a fight in nine of ten looks, with ' .. nearCount .. ' of ' .. lookCount, nearCount >= lookCount * 0.9, true)
+end
+
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Lost_From_Sight_Is_Not_Forgotten()
+    local map = object.map
+    local lane = map.GetLanes()[1]
+    local length = map.GetLaneDistance(lane, GetBots(GetEnemyTeam())[1].map.GetLanePosition(lane, 0))
+    local front, back = map.GetLanePosition(lane, length * 0.65), map.GetLanePosition(lane, length * 0.3)
+
+    KeepHeroesAtHome()
+
+    -- Goes By No Creeps But These, Of Which The Enemy's Stands Where No Wave Of This Time Could Be
+    WaitFor('the next wave to be near', 180, function() return HoN.GetTimeUntilCreepWaveSpawn() < 1 end)
+    Testing.KillCreeps()
+    Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), front.x, front.y)
+
+    local scout = Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), front.x, front.y)
+
+    WaitForNextLook()
+    Testing.Kill(scout)
+    Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), back.x, back.y)
+
+    -- A Fallen Creep Still Sees For A Moment
+    WaitFor('the sight of the fallen creep to fade', 10, function() return not HoN.CanSeePosition(front) end)
+    WaitForNextLook()
+    ExpectNoEnemyCreepInSight(lane)
+    ExpectWithin('how far off the forecast is', math.abs(map.GetLaneDistance(lane, map.GetCreepMeeting(lane)) - length * (0.65 + 0.3) / 2), tolerance)
+end
+
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Unseen_Creeps_Are_Met_Where_Forecast()
+    local map = object.map
+    local lane = map.GetLanes()[1]
+    local length = map.GetLaneDistance(lane, GetBots(GetEnemyTeam())[1].map.GetLanePosition(lane, 0))
+
+    KeepHeroesAtHome()
+
+    -- With The Creeps Of The Wave Before Out Of The Way, The Next Wave Of The Enemy Comes Without Being Seen, While A Creep Of The Bot's Own Team Stands Far Out On The Lane
+    WaitFor('the next wave to be near', 180, function() return HoN.GetTimeUntilCreepWaveSpawn() < 1 end)
+    Testing.KillCreeps()
+    WaitFor('the next wave to be under way', 60, function() return HoN.GetTimeUntilCreepWaveSpawn() * 1000 < HoN.GetCreepWaveSpawnInterval() - 3000 and HoN.GetTimeUntilCreepWaveSpawn() > 1 end)
+
+    local outpost = map.GetLanePosition(lane, length * 0.65)
+
+    Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), outpost.x, outpost.y)
+    WaitForNextLook()
+    ExpectNoEnemyCreepInSight(lane)
+
+    local expected = (length * 0.65 + FindFront(GetEnemyTeam(), lane)) / 2
+
+    ExpectWithin('how far off the forecast is', math.abs(map.GetLaneDistance(lane, map.GetCreepMeeting(lane)) - expected), tolerance)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Creeps_Are_Met_No_Farther_Back_Than_The_Own_Tower()
+    local map = object.map
+    local tower, towerDistance = FindOutermostTower(object:GetTeam(), 'middle')
+    local inFront = map.GetLanePosition('middle', towerDistance + 500)
+
+    KeepHeroesAtHome()
+    Testing.KillCreeps()
+    Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), inFront.x, inFront.y)
+    WaitForNextLook()
+    ExpectWithin('how far the meeting is from the tower', Vector3.Distance2D(map.GetCreepMeeting('middle'), tower:GetPosition()), tolerance)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Five_Bots_Play_2_1_2()
+    local counts = {}
+
+    for _, bot in ipairs(GetBots(object:GetTeam())) do
+        local lane = WaitFor('the lane of ' .. bot:GetName(), 30, function() return bot.brain.lane end)
+
+        Expect('the lane that the team has given ' .. bot:GetName(), HoN.GetTeamBotBrain().lanes[bot:GetHeroUnit():GetUniqueID()], lane)
+        counts[lane] = (counts[lane] or 0) + 1
+    end
+
+    Expect('how many play in the middle', counts.middle, 1)
+
+    for _, lane in ipairs(object.map.GetLanes()) do
+        if lane ~= 'middle' then
+            Expect('how many play on ' .. lane, counts[lane], 2)
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.One_Bot_Goes_To_The_Middle()
+    local bots = GetBots(GetEnemyTeam())
+
+    Expect('the number of bots', #bots, 1)
+    Expect('its lane', WaitFor('its lane', 30, function() return bots[1].brain.lane end), 'middle')
+end
+
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Bots_Share_Two_Lanes_Evenly()
+    local counts = {}
+
+    for _, bot in ipairs(GetBots(object:GetTeam())) do
+        local lane = WaitFor('the lane of ' .. bot:GetName(), 30, function() return bot.brain.lane end)
+
+        counts[lane] = (counts[lane] or 0) + 1
+    end
+
+    Expect('the difference between the two lanes', math.abs((counts.top or 0) - (counts.bottom or 0)), 1)
+
+    local enemy = GetBots(GetEnemyTeam())[1]
+    local lane = WaitFor('the lane of the bot that is alone', 30, function() return enemy.brain.lane end)
+
+    Expect('whether the bot that is alone has one of the two', lane == 'top' or lane == 'bottom', true)
+end
+
+-- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.All_Bots_Go_To_The_Only_Lane()
+    for _, bot in ipairs(GetBots(object:GetTeam())) do
+        Expect('the lane of ' .. bot:GetName(), WaitFor('the lane of ' .. bot:GetName(), 30, function() return bot.brain.lane end), 'middle')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Lanes_Stay_The_Same_After_A_Reload()
+    local function DescribeLanes()
+        local descriptions = {}
+
+        for index, bot in ipairs(GetBots(object:GetTeam())) do
+            descriptions[index] = bot:GetName() .. ' ' .. WaitFor('the lane of ' .. bot:GetName(), 30, function() return bot.brain.lane end)
+        end
+
+        return table.concat(descriptions, ', ')
+    end
+
+    local lanes = DescribeLanes()
+
+    ReloadScripts()
+    Expect('the lanes after the scripts were read again', DescribeLanes(), lanes)
+end
+
+function checks.Bot_Without_A_Lane_Stays_Where_It_Is()
+    local teamBrain = HoN.GetTeamBotBrain()
+
+    -- As In The Frame After A Reload, In Which The Team Brain Has Not Thought Yet
+    Replace(teamBrain, 'onthink', function() end)
+    Replace(teamBrain, 'lanes', nil)
+    coroutine.yield()
+    coroutine.yield()
+
+    Expect('its lane', object.brain.lane, nil)
+    Expect('where it goes', object.brain.destination, nil)
+end
+
+function checks.Enemy_Tower_Reaches_As_Far_As_It_Attacks()
+    local map = object.map
+    local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
+    local heroID = Testing.GetPlayerHeroIndex(object:GetPlayerID())
+    local tower, towerDistance = FindOutermostTower(GetEnemyTeam(), 'middle')
+    local direction = Vector3.Normalize(map.GetLanePosition('middle', towerDistance - 1000) - tower:GetPosition())
+    local start = tower:GetPosition() + direction * 1200
+
+    Replace(object.brain, 'Act', function() end)
+    Expect('whether the own tower counts', map.IsUnderEnemyTower(FindOutermostTower(object:GetTeam(), 'middle'):GetPosition()), false)
+
+    -- Walks The Hero Towards The Tower Until The Brain Says That It Reaches A Place This Far Ahead, And Returns Whether The Tower Attacks The Hero There
+    local function StopBefore(ahead)
+        object:OrderPosition(hero, 'Move', tower:GetPosition())
+        WaitFor('the hero to come to the tower', 20, function() return map.IsUnderEnemyTower(hero:GetPosition() - direction * ahead) end)
+        Testing.OrderHold(heroID)
+
+        local deadline = HoN.GetGameTime() + 2000
+
+        return WaitFor('the tower', 5, function()
+            if tower:GetAttackTarget() == hero then
+                return 'attacked'
+            end
+
+            return HoN.GetGameTime() > deadline and 'left alone'
+        end)
+    end
+
+    -- The Tower Finds A Hero That Was Put Somewhere Only Once It Has Walked
+    Testing.SetPosition(heroID, start.x, start.y)
+
+    Expect('what happens to the hero just outside of the reach', StopBefore(45), 'left alone')
+    Expect('whether the tower reaches the hero there', map.IsUnderEnemyTower(hero:GetPosition()), false)
+    Expect('what happens to the hero just inside of the reach', StopBefore(0), 'attacked')
+    Expect('whether the tower reaches a place a little farther away', map.IsUnderEnemyTower(hero:GetPosition() + direction * 45), false)
+
+    Testing.Kill(FindEntityID(tower:GetPosition()))
+    coroutine.yield()
+    Expect('whether a fallen tower counts', map.IsUnderEnemyTower(hero:GetPosition()), false)
+
+    -- Takes The Hero Home Again
+    Testing.Kill(heroID)
+    coroutine.yield()
+    Testing.RespawnHero(heroID)
+end
+
+-- Match: map:soccer mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:devowars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Map_Without_Lanes_Is_Harmless()
+    local bots = GetBots(object:GetTeam())
+    local places = {}
+
+    for index, bot in ipairs(bots) do
+        places[index] = WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end):GetPosition()
+    end
+
+    -- Any Mistake Of The Brain On The Way Fails The Match, So It Has To Get Past The Beginning
+    WaitFor('the match to be under way', 180, function() return HoN.GetMatchTime() > 10000 end)
+
+    Expect('the number of lanes', #object.map.GetLanes(), 0)
+
+    for index, bot in ipairs(bots) do
+        Expect('the lane of ' .. bot:GetName(), bot.brain.lane, nil)
+        Expect('where ' .. bot:GetName() .. ' goes', bot.brain.destination, nil)
+        ExpectWithin('how far ' .. bot:GetName() .. ' has gone', Vector3.Distance2D(bot:GetHeroUnit():GetPosition(), places[index]), 1)
+    end
+
+    -- A Lane That Does Not Exist, As In A Hero File That Names One
+    Expect('a position on a lane that does not exist', object.map.GetLanePosition('middle', 1000), nil)
+    Expect('a distance on a lane that does not exist', object.map.GetLaneDistance('middle', places[1]), nil)
+    Expect('where the creeps meet on a lane that does not exist', object.map.GetCreepMeeting('middle'), nil)
+    Expect('whether an enemy tower reaches the hero', object.map.IsUnderEnemyTower(places[1]), false)
+end
