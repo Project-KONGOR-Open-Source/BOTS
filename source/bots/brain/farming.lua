@@ -32,7 +32,7 @@ local preparingCost = 0.1
 -- Which Share Of A Creep's Worth Another Plan Has To Be Better To Break Off A Swing At It; The Forecast Changes A Little Whenever An Enemy Hero Begins A Swing Or Breaks One Off, Which Must Not Turn The Plan Over
 local stayingShare = 0.2
 
--- How Many Swings Are Planned, How Many Hits Can Prepare One Creep, And How Many Orders Of Swings Are Tried In A Frame At Most
+-- How Many Swings Are Planned, How Many Hits Can Prepare One Creep, And How Many Orders Of Swings At All Creeps Are Tried In A Frame At Most
 local swingLimit, preparingLimit, searchLimit = 4, 3, 150
 
 local ceil, floor, max, min, sqrt = math.ceil, math.floor, math.max, math.min, math.sqrt
@@ -322,13 +322,13 @@ end
 -- In Which Order The Hero Takes The Most
 -----------------------------------------------------------------------------
 
--- The Creeps That The Hero Could Take, From The One That Others Kill First To The One That They Kill Last
-local creeps = {}
+-- The Creeps That The Hero Could Take, From The One That Others Kill First To The One That They Kill Last, And The One That Is Planned For Alone, If Any
+local creeps, onlyCreep = {}, nil
 
 -- The Swings That Are Being Tried, And The Best Ones So Far
 local triedCreeps, triedSteps, triedTakes = {}, {}, {}
 local bestCreeps, bestSteps, bestTakes = {}, {}, {}
-local bestWorth, bestCount, searchCount, depthLimit
+local bestWorth, bestCount, searchCount
 
 local Search
 
@@ -385,11 +385,11 @@ local function TryCreep(depth, creep, x, y, walkingStep, swingStep, worth, worth
     end
 
     -- A Hit In Advance Is Of Use When It Does Not Take The Creep Yet, But Lets The Hero Take It Later; A Creep That Can Wait Is Left Alone, Unless The Swing At It Has Begun Already
-    if depth == depthLimit or preparingCount == preparingLimit or creep.canWait and not isSwungAt or (takingStep == landingStep and share == 1) then
+    if depth == swingLimit or preparingCount == preparingLimit or creep.canWait and not isSwungAt or (takingStep == landingStep and share == 1) then
         return
     end
 
-    if IsPreparing(creep, preparingCount, landingStep, depthLimit - depth) then
+    if IsPreparing(creep, preparingCount, landingStep, swingLimit - depth) then
         -- The Margin For A Swing That Has Begun Makes Up For The Cost, But The Hit Is No Gain By Itself
         local cost = max(0, preparingCost * creep.judgedWorth - stayingWorth)
 
@@ -401,7 +401,7 @@ end
 
 -- Tries Every Order Of Swings That Can Follow The Ones Before It, From Where The Hero Is Then, Once It Can Walk And Once It Can Swing Again
 function Search(depth, x, y, walkingStep, swingStep, worth, worthLeft)
-    if depth > depthLimit or worth + worthLeft <= bestWorth then
+    if depth > swingLimit or worth + worthLeft <= bestWorth then
         return
     end
 
@@ -410,7 +410,7 @@ function Search(depth, x, y, walkingStep, swingStep, worth, worthLeft)
             return
         end
 
-        if not creep.isTaken then
+        if not creep.isTaken and (onlyCreep == nil or creep == onlyCreep) then
             TryCreep(depth, creep, x, y, walkingStep, swingStep, worth, worthLeft)
         end
     end
@@ -468,11 +468,15 @@ function farming.Plan()
 
     bestWorth, bestCount, searchCount = 0, 0, 0
 
-    -- Tries Each First Swing On Its Own Before What Can Follow It, So That None Is Left Out If The Search Has To Stop Early
-    for _, limit in ipairs { 1, swingLimit } do
-        depthLimit = limit
-        Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, worthLeft)
+    -- Plans For Each Creep Alone Before It Plans For All Of Them, With The Hits In Advance That The Creep Needs, So That The Best One Is Not Left Out If The Search Has To Stop Early
+    for _, creep in ipairs(creeps) do
+        -- With The Margin For A Swing That Has Begun, A Creep Can Count For More Than Its Worth
+        onlyCreep = creep
+        Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, (1 + stayingShare) * creep.judgedWorth)
     end
+
+    onlyCreep, searchCount = nil, 0
+    Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, worthLeft)
 
     for index = 1, bestCount do
         local creep, step = bestCreeps[index], bestSteps[index]

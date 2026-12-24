@@ -395,6 +395,47 @@ function checks.Creep_That_Nobody_Else_Would_Kill_Is_Taken()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hit_In_Advance_Is_Found_In_A_Crowd()
+    local hero = SendToArena(object)
+    local healths, descriptions = {}, {}
+
+    ControlHealth(healths)
+    Replace(object.brain, 'Act', function() end)
+
+    for index = 0, 15 do
+        table.insert(descriptions, { team = object:GetTeam(), kind = 'Ranged', position = arena + east * (200 + index % 4 * 80) + north * (math.floor(index / 4) * 80 - 240) })
+    end
+
+    table.insert(descriptions, { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 300 + north * 200 })
+
+    local creeps, entityIDs = SpawnCreeps(descriptions)
+    local preparedCreep = table.remove(creeps)
+    local damage = object.attack.GetDamage(hero, preparedCreep)
+
+    -- Returns A Health That Stays The Same Until The Creep Dies, Always As Far Ahead
+    local function DieIn(delay, health)
+        return function(time) return time < HoN.GetGameTime() + delay and health or 0 end
+    end
+
+    -- The Hero Has Two Swings Before All Creeps Die: Either For Two Of The Many Own Ones, Or For The Enemy's One, Which Is Worth More Than Both, And Takes Two Hits
+    for _, creep in ipairs(creeps) do
+        healths[creep] = DieIn(3000, object.attack.GetDamage(hero, creep) * 0.8)
+    end
+
+    healths[preparedCreep] = DieIn(3200, damage * 1.5)
+    coroutine.yield()
+
+    local swing = object.brain.plan[1]
+
+    Expect('whether the hero swings at the creep that is worth the most', swing.target == preparedCreep, true)
+    Expect('whether the first hit takes it', swing.takes, false)
+
+    for _, entityID in ipairs(entityIDs) do
+        Testing.Delete(entityID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_Is_Not_Prepared_For_An_Enemy_Hero()
     local hero = SendToArena(object)
     local enemy, enemyID = BringEnemy(arena + east * 700)
