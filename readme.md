@@ -24,6 +24,8 @@ A new brain, which all heroes will share, is being built in `source/bots/brain/`
 - **Special bots** (`source/bots/specialized_bots/`) were made for the tutorial and for testing.
 - **The unit helper** (`source/bots/aiunitcontrol/`) controls the extra units of a human player who asks for it.
 
+The documentation on CODEX explains [how bots fit together](https://codex.kongor.net/docs/modding/bots/overview), [how to write one](https://codex.kongor.net/docs/modding/bots/writing-a-bot), and [how to test it](https://codex.kongor.net/docs/modding/bots/testing-bots). Its [API reference](https://codex.kongor.net/docs/modding/bots/api/conventions) describes every call that a script can use.
+
 ## Trying A Change
 
 This needs a match server and [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell). Whatever lies in a match server's `KONGOR/extensions` folder takes the place of the released file with the same path, and COMPEL leaves this folder alone when it synchronises. So a change can be tried without packing anything:
