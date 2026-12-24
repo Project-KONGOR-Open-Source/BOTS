@@ -16,6 +16,9 @@ local nextLookingTime = 0
 -- Creeps That Are Farther Than They Walk In This Time Behind The Foremost One Of The Other Team Have Passed It, And Do Not Fight It Any More
 local passingSeconds = 2
 
+-- Creeps Can Come Into Sight This Much Later Than Forecast
+local delaySeconds = 2
+
 -- How Long The Team Remembers The Lane Of A Creep That It Does Not See
 local rememberingDuration = 60000
 
@@ -272,6 +275,14 @@ local function LookAtCreeps()
     end
 end
 
+-- Returns In How Many Seconds The Next Wave Leaves; While A Wave Is Due That Has Not Left Yet, The Game May Answer A Number Far Above The Time Between Two Waves
+local function GetTimeUntilNextWave()
+    local untilNextWave = HoN.GetTimeUntilCreepWaveSpawn()
+
+    -- A Whole Interval Can Come Out A Little Longer Than It Is, Since The Game Rounds
+    return math.floor(untilNextWave * 1000) <= HoN.GetCreepWaveSpawnInterval() and untilNextWave or 0
+end
+
 -- Returns How Far Along The Lane The Foremost Creeps Of The Enemy Should Be While The Team Sees None Of Them
 local function GuessEnemyFront(lane, own, untilNextWave)
     local waveDistance = creepSpeed * HoN.GetCreepWaveSpawnInterval() / 1000
@@ -279,15 +290,19 @@ local function GuessEnemyFront(lane, own, untilNextWave)
     -- The First Wave Has Left When The Match Began, And Nothing Has Come Farther
     local farthest = math.max(own, lane.enemyStart - creepSpeed * (HoN.GetMatchTime() / 1000 + 1))
 
-    -- Creeps That Would Be In Sight Even After Being Held Up For A Second Are Gone
+    -- Creeps That Would Be In Sight In Spite Of A Delay Are Gone
     local function CanBeAt(distance)
-        return distance > farthest and not HoN.CanSeePosition(GetPoint(lane.ownLine, distance + creepSpeed))
+        return distance > farthest and not HoN.CanSeePosition(GetPoint(lane.ownLine, distance + creepSpeed * delaySeconds))
     end
 
     -- The Next Wave Is Yet To Come, And Each Wave Before It Has Walked For Longer
     local front = lane.enemyStart + creepSpeed * untilNextWave
 
-    while CanBeAt(front - waveDistance) do
+    for _ = 1, math.ceil(front / waveDistance) do
+        if not CanBeAt(front - waveDistance) then
+            break
+        end
+
         front = front - waveDistance
     end
 
@@ -319,7 +334,7 @@ local function ForecastMeeting(lane)
         return lane.ownFrontPosition
     end
 
-    local untilNextWave = HoN.GetTimeUntilCreepWaveSpawn()
+    local untilNextWave = GetTimeUntilNextWave()
     local own = lane.ownFrontToMeet or -creepSpeed * untilNextWave
     local enemy = lane.enemyFront or GuessEnemyFront(lane, own, untilNextWave)
     local meeting = (own + enemy) / 2
@@ -370,6 +385,18 @@ end
 
 -- Returns Where The Creeps Of Both Teams Fight On A Lane, Or Where They Will Meet Next, As Far As The Team Can Know; Once Creeps Of The Enemy Have Come Into The Bot's Own Base, That Is Beside The Lane, Where They Stand
 function map.GetCreepMeeting(laneName)
+    local teamBrain = HoN.GetTeamBotBrain()
+
+    -- The Team Looks At The Creeps Once For All Its Bots; In A Frame In Which It Has Not Read Its Scripts Yet, Nobody Knows Where They Meet
+    if teamBrain == nil or teamBrain.map == nil then
+        return nil
+    end
+
+    return teamBrain.map.FindCreepMeeting(laneName)
+end
+
+-- Works Out What "GetCreepMeeting" Answers, Which Is For The Team Brain Only
+function map.FindCreepMeeting(laneName)
     local lane = GetLaneTable()[laneName]
 
     if lane == nil then
@@ -389,13 +416,12 @@ function map.GetCreepMeeting(laneName)
     return Vector3.Create(lane.meeting.x, lane.meeting.y, lane.meeting.z)
 end
 
--- Returns Whether An Enemy Tower Would Reach The Bot's Hero At A Position
-function map.IsUnderEnemyTower(position)
-    local hero = object:GetHeroUnit()
-    local heroReach = hero ~= nil and hero:GetBoundsRadius() * math.sqrt(2) or 0
+-- Returns Whether An Enemy Tower Would Reach A Unit At A Position
+function map.IsUnderEnemyTower(position, unit)
+    local unitReach = unit:GetBoundsRadius() * math.sqrt(2)
 
     for _, tower in ipairs(GetTowers()) do
-        if not tower.isOwn and Vector3.Distance2D(tower.position, position) <= tower.reach + heroReach and IsStanding(tower) then
+        if not tower.isOwn and Vector3.Distance2D(tower.position, position) <= tower.reach + unitReach and IsStanding(tower) then
             return true
         end
     end
