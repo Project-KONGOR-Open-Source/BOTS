@@ -26,7 +26,7 @@ local drawShare = 0.35
 -- How Much Less A Creep Counts At The End Of The Forecast Than Now, Since The Forecast Grows Less Certain And Somebody Else Can Come First
 local doubt = 0.05
 
--- Which Share Of A Creep's Worth A Hit Costs That Only Prepares It; This Is More Than What Is Gained By Taking The Creep Earlier, So A Hit That Wins Nothing Else Is Never Made
+-- Which Share Of A Creep's Worth A Hit Costs That Only Prepares It; This Is More Than What Is Gained By Taking The Creep Earlier, So A Hit That Wins Nothing Else Is Never Begun
 local preparingCost = 0.1
 
 -- Which Share Of A Creep's Worth Another Plan Has To Be Better To Break Off A Swing At It; The Forecast Changes A Little Whenever An Enemy Hero Begins A Swing Or Breaks One Off, Which Must Not Turn The Plan Over
@@ -390,8 +390,11 @@ local function TryCreep(depth, creep, x, y, walkingStep, swingStep, worth, worth
     end
 
     if IsPreparing(creep, preparingCount, landingStep, depthLimit - depth) then
+        -- The Margin For A Swing That Has Begun Makes Up For The Cost, But The Hit Is No Gain By Itself
+        local cost = max(0, preparingCost * creep.judgedWorth - stayingWorth)
+
         creep.preparingCount = preparingCount + 1
-        AddSwing(depth, creep, false, landingStep, landingStep - swingSteps, x, y, worth - preparingCost * creep.judgedWorth + stayingWorth, worthLeft)
+        AddSwing(depth, creep, false, landingStep, landingStep - swingSteps, x, y, worth - cost, worthLeft)
         creep.preparingCount = preparingCount
     end
 end

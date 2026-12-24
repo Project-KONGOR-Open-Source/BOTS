@@ -153,6 +153,21 @@ local function StartFight(place, team, kind, health, attackerKinds, isTogether)
     end
 end
 
+-- Has This Bot Plan With Healths That The Check Chooses: "healths" Has A Function For Each Creep, Which Takes A Time, And Returns The Lowest And The Highest Health, Or One For Both
+local function ControlHealth(healths)
+    local GetHealth = object.forecast.GetHealth
+
+    Replace(object.forecast, 'GetHealth', function(creep, time)
+        if healths[creep] == nil then
+            return GetHealth(creep, time)
+        end
+
+        local lowest, highest = healths[creep](time)
+
+        return lowest, highest or lowest
+    end)
+end
+
 local function IsDead(creep)
     return not creep:IsValid() or creep:IsAlive() == false
 end
@@ -325,6 +340,39 @@ function checks.Hit_That_Wins_Nothing_Is_Not_Made()
     Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
     Expect('how many hits the hero needed', hitCount, 1)
     End()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Begun_Hit_That_Wins_Nothing_Any_More_Is_Broken_Off()
+    local hero = SendToArena(object)
+    local healths = {}
+
+    ControlHealth(healths)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 300 + north * 250 },
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 300 - north * 250 }
+    }
+
+    local damage, otherDamage = object.attack.GetDamage(hero, creeps[1]), object.attack.GetDamage(hero, creeps[2])
+
+    -- The Hero Needs Two Hits For The First Creep, Which Nobody Else Attacks
+    healths[creeps[1]] = function() return damage * 1.5 end
+    healths[creeps[2]] = function() return otherDamage * 10 end
+    WaitFor('the swing at the first creep', 5, function() return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creeps[1] end)
+
+    local nextLandingTime = object.attack.GetLandingTime(hero, creeps[1]) + hero:GetAdjustedAttackCooldown()
+    local weakTime, deathTime = nextLandingTime + 300, nextLandingTime + 1000
+
+    -- Now Others Kill Both Creeps At The Same Time, And The Only Swing That The Hero Has Left Before That Is Worth More At The Second One
+    healths[creeps[1]] = function(time) return time < deathTime and damage * 1.5 or 0 end
+    healths[creeps[2]] = function(time) return time < weakTime and otherDamage * 10 or time < deathTime and otherDamage * 0.8 or 0 end
+    WaitFor('the end of the swing', 5, function() return hero:GetAttackTiming().impactTime == nil end)
+    Expect('until when the hero cannot swing after a swing that wins nothing', hero:GetAttackTiming().readyTime, nil)
+
+    for _, entityID in ipairs(entityIDs) do
+        Testing.Delete(entityID)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
