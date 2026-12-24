@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.GetBots, checking.ReloadScripts
+local Expect, WaitFor, Replace, ReplaceSetting, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.GetBots, checking.ReloadScripts
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, alive = 0x01, 0x02, 0x20
@@ -968,7 +968,7 @@ function checks.Match_Without_Creeps_Has_No_Next_Wave()
     local ownTeam, enemyTeam = object:GetTeam(), GetEnemyTeam()
 
     Expect('the time of the match, before the first wave', HoN.GetMatchTime(), 0)
-    Cvar.GetCvar('sv_spawnCreeps'):Set('false')
+    ReplaceSetting('sv_spawnCreeps', 'false')
     KeepHeroesAtHome()
     WaitFor('the match to begin', 180, function() return HoN.GetMatchTime() > 0 end)
     Expect('the time until the next wave', HoN.GetTimeUntilCreepWaveSpawn(), nil)

@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceSetting, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.GetBots
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, alive = 0x01, 0x02, 0x20
@@ -284,13 +284,10 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Siege_Waves_Go_As_Forecast()
-    local siegeInterval = Cvar.GetCvar('g_creepSiegeInterval')
-    local formerInterval = siegeInterval:GetNumber()
-
     KeepHeroesAtHome()
 
     -- A Siege Creep Comes With One Wave In Several, And With Every Wave But The First From Here On
-    siegeInterval:Set('1')
+    ReplaceSetting('g_creepSiegeInterval', '1')
     Testing.KillCreeps()
 
     WaitFor('a wave with siege creeps', 200, function()
@@ -302,7 +299,6 @@ function checks.Siege_Waves_Go_As_Forecast()
     end)
 
     ExpectForecastToMatch(150000)
-    siegeInterval:Set(tostring(formerInterval))
 end
 
 function checks.Shots_Uphill_Can_Leave_A_Creep_Alive()
