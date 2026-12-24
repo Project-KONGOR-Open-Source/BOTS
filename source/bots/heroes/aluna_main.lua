@@ -299,7 +299,7 @@ local function snipeUtility(botBrain)
 					if (nHealth + 40 < nDamage and (Vector3.Distance2DSq(vecSelfPos, vecPosition) < 1500 * 1500 or 
 						unitSelf:HasState("State_Aluna_Ability4") or (abilEmeraldRed:CanActivate() and unitSelf:GetMana() > 200))) then
 						local nSpeed = unitEnemy:GetMoveSpeed()
-						local nTimePassed = HoN:GetGameTime() - unitEnemy.lastStoredTime
+						local nTimePassed = HoN:GetGameTime() - (unitEnemy.lastStoredTime or unitEnemy.storedTime)
 						object.vecEstimatedSnipePosition, object.unitSnipeEstimatedTime = core.GetSnipeLocation(vecPosition, core.enemyWell:GetPosition(), nSpeed, nTimePassed + 800, vecSelfPos, 3000)
 						object.unitSnipeTarget = unitEnemy
 						return 90
