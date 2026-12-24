@@ -261,6 +261,19 @@ function checks.Distance_And_Position_Agree()
     end
 end
 
+-- Returns How Far Along A Lane The Fights At Positions Are On Average; The Order Of The Fights Is Arbitrary, And Creeps Come Into Contact Anywhere Within A Stretch Of The Lane
+local function GetAverageDistance(map, lane, positions)
+    local sum = 0
+
+    for _, position in ipairs(positions) do
+        sum = sum + map.GetLaneDistance(lane, position)
+    end
+
+    return sum / #positions
+end
+
+-- The Forecast Is Compared Along The Lane, Where A Bot Walks, And Not Sideways: The Two Teams' Creeps Walk Lines That Are Some Way Apart On Some Maps
+-- The Tolerance Is Made Of How Far A Team's Forecast Is Off Before Any Sighting On Such A Map, How Far The Place Of The First Contact Varies, And A Margin
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 -- Match: map:caldavar_old mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 -- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
@@ -273,6 +286,7 @@ function checks.Creeps_Meet_Where_Forecast()
     local FindFights = MakeFightFinder()
     local lanes = object.map.GetLanes()
     local forecasts, hasMet = { {}, {} }, {}
+    local maps = { GetBots(object:GetTeam())[1].map, GetBots(GetEnemyTeam())[1].map }
     local metCount = 0
 
     for index, meetings in ipairs(watched) do
@@ -285,7 +299,7 @@ function checks.Creeps_Meet_Where_Forecast()
         local fights = FindFights()
 
         for _, lane in ipairs(lanes) do
-            local fight = fights[lane] and fights[lane][1]
+            local fight = fights[lane]
 
             if not hasMet[lane] then
                 for index, meetings in ipairs(watched) do
@@ -294,7 +308,7 @@ function checks.Creeps_Meet_Where_Forecast()
                     ExpectWithin('how far the meeting' .. name .. ' has moved while the creeps walked', Vector3.Distance2D(meetings[lane], forecasts[index][lane]), tolerance)
 
                     if fight ~= nil then
-                        ExpectWithin('how far the forecast' .. name .. ' was from the first fight', Vector3.Distance2D(forecasts[index][lane], fight), tolerance)
+                        ExpectWithin('how far along the lane the forecast' .. name .. ' was from the first fight', math.abs(maps[index].GetLaneDistance(lane, forecasts[index][lane]) - GetAverageDistance(maps[index], lane, fight)), tolerance)
                     end
                 end
             end
@@ -437,6 +451,13 @@ function checks.Wave_That_Is_Due_Leaves_The_Forecast_As_It_Is()
     local untilNextWave
 
     KeepHeroesAtHome()
+
+    -- A Wave That Leaves Between Two Looks At The Creeps Moves The Meeting, So The Check Begins Just After One Has Left, With A Whole Interval In Hand; While A Wave Is Due But Has Not Left, The Game Answers Far More Than An Interval
+    WaitFor('a wave to have just left', 180, function()
+        local untilNextWave = HoN.GetTimeUntilCreepWaveSpawn() * 1000
+
+        return HoN.GetMatchTime() > 0 and untilNextWave > HoN.GetCreepWaveSpawnInterval() - 1000 and untilNextWave < HoN.GetCreepWaveSpawnInterval() + 1000
+    end)
 
     -- The Next Wave Counts Only Once The Team Has Seen How Fast Creeps Walk
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), spawner.x, spawner.y)
