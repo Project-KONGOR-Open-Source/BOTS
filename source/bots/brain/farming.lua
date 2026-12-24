@@ -104,9 +104,9 @@ local function CountFlight(shooter, distance)
     return max(1, ceil(math.abs(distance - shooter.forwardOffset) / shooter.projectileDistance))
 end
 
--- Returns Which Enemy Heroes Can Strike A Creep Within The Forecast, Each With The First "step" In Which Its Hit Can Land, And With The Highest "damage" Of It
+-- Returns Which Enemy Heroes Can Strike A Creep Within The Forecast, Each With The First "step" In Which Its Hit Can Land, And With The Highest "damage" Of It, As The Bot Misjudges It
 -- A Hero That Stands Ready May Have Begun Its Swing Or Not, And May Break It Off Or Not, So It Counts As One That Can Strike At Once In Either Case
-local function FindThreats(unit, position)
+local function FindThreats(unit, position, misjudgement)
     local threats = {}
 
     for _, rival in ipairs(rivals) do
@@ -119,7 +119,7 @@ local function FindThreats(unit, position)
             local _, highest = attack.GetDamage(rival.unit, unit)
 
             -- A Hero Whose Damage Is Not Known Could Do Any
-            table.insert(threats, { step = step, damage = highest or math.huge })
+            table.insert(threats, { step = step, damage = (highest or math.huge) / misjudgement })
         end
     end
 
@@ -150,7 +150,7 @@ local function LookAtCreep(creep, isOwn)
         return false
     end
 
-    -- Taking The Damage For Smaller Is The Same As Taking The Health For Higher
+    -- Taking The Damage For Smaller Is The Same As Taking The Health For Higher, So The Hits Of Enemy Heroes Are Misjudged Like The Own Ones
     local misjudgement = 1 + levels.GetDamageError(unit)
 
     creep.x, creep.y, creep.reach, creep.isInReach = position.x, position.y, reach, distance <= reach
@@ -158,7 +158,7 @@ local function LookAtCreep(creep, isOwn)
     creep.landingStep = floor((landingTime - now) / stepLength + 0.5)
     creep.lowestHealths, creep.highestHealths, creep.openings = {}, {}, {}
     creep.preparingCount, creep.isTaken = 0, false
-    creep.threats = FindThreats(unit, position)
+    creep.threats = FindThreats(unit, position, misjudgement)
 
     if creep.worth == nil then
         local gold, experience = attack.GetBounty(unit)

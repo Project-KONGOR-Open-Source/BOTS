@@ -490,6 +490,37 @@ function checks.Creep_Is_Not_Prepared_For_An_Enemy_Hero()
     Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hit_Of_An_Enemy_Hero_Is_Misjudged_As_The_Own_One()
+    local hero = SendToArena(object)
+    local healths = {}
+
+    ControlHealth(healths)
+    Replace(object.brain, 'Act', function() end)
+    BringEnemy(arena + east * 700)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
+    }
+
+    local damage = WeakenEnemies(hero, creeps[1])
+
+    -- How Many Hits Of The Hero The Creep Withstands, And Whether The Hero Thinks That It Can Hit The Creep Once Without Leaving It To The Enemy Hero
+    for _, case in ipairs {
+        { error = 0, hitCount = 1.5, isPrepared = false },
+        { error = 0, hitCount = 1.7, isPrepared = true },
+        { error = 0.25, hitCount = 1.34, isPrepared = true },
+        { error = -0.2, hitCount = 1.92, isPrepared = false }
+    } do
+        Replace(object.levels, 'GetDamageError', function() return case.error end)
+        healths[creeps[1]] = function() return damage * case.hitCount end
+        coroutine.yield()
+        Expect('whether a creep that withstands ' .. case.hitCount .. ' hits is prepared with an error of ' .. case.error, #object.brain.plan > 0, case.isPrepared)
+    end
+
+    Testing.Delete(entityIDs[1])
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainGlaciusBot@5
 function checks.Creep_Is_Not_Prepared_For_Two_Enemy_Heroes_Together()
     local hero = SendToArena(object)
