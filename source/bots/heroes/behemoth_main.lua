@@ -130,7 +130,7 @@ local function AbilitiesUpUtilityFn()
 	local unitSelf = core.unitSelf
 	local val = 0
 	
-	if skills.fissure:CanActivate() then
+	if skills.fissure:CanActivate() and not skills.fissure:HasModifierKey("behemoth_ability1_Self") then
 		val = val + object.fissusreUpBonus
 	end
 	
