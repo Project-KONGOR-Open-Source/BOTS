@@ -921,10 +921,10 @@ end
 ----------------------------------
 local function funcFindItemsOverride(botBrain)
 
+	funcRemoveInvalidItems()
+
 	--Alternate item wasn't checked, so you don't need to look for new items.
 	if core.bCheckForAlternateItems then return end
-
-	funcRemoveInvalidItems()
 
 	--We only need to know about our current inventory. Stash items are not important.
 	local inventory = core.unitSelf:GetInventory(true)
