@@ -117,7 +117,7 @@ function object:SkillBuild()
 
 	local nLevel = unitSelf:GetLevel()
 	local nLevelPoints = unitSelf:GetAbilityPointsAvailable()
-	for i = nLevel, nLevel + nLevelPoints do
+	for i = nLevel, math.min(nLevel + nLevelPoints, #object.tSkills) do
 		unitSelf:GetAbility( object.tSkills[i] ):LevelUp()
 	end
 end
@@ -139,8 +139,21 @@ function illusionLib.updateIllusions(botBrain)
 	end
 end
 
+-- While She Is Mesmerized Herself, Mesmerize Wakes Her Up Instead Of Putting An Enemy To Sleep
+local function WakeUp(botBrain)
+	if core.unitSelf:HasState("State_Succubis_Ability3") and skills.mesmerize:CanActivate() then
+		return core.OrderAbility(botBrain, skills.mesmerize)
+	end
+
+	return false
+end
+
 object.retreatCastThreshold = 55
 function behaviorLib.CustomRetreatExecute(botBrain)
+	if WakeUp(botBrain) then
+		return true
+	end
+
 	local unitSelf = core.unitSelf
 	local mypos = unitSelf:GetPosition()
 
@@ -257,6 +270,10 @@ local function HarassHeroExecuteOverride(botBrain)
 
 	--Cant trust to dontbreakchanneling
 	if unitSelf:IsChanneling() then
+		return true
+	end
+
+	if WakeUp(botBrain) then
 		return true
 	end
 
@@ -517,6 +534,10 @@ end
 behaviorLib.PickRuneBehavior["Utility"] = behaviorLib.newPickRuneUtility
 
 function behaviorLib.newPickRuneExecute(botBrain)
+	if WakeUp(botBrain) then
+		return true
+	end
+
 	bActionTaken = false
 	if core.NumberElements(core.localUnits["EnemyHeroes"]) > 0 then
 		local nMesmerizeRange = skills.mesmerize:GetRange()

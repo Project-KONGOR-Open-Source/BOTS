@@ -29,16 +29,27 @@ function Get-NextPort {
 }
 
 # Starts A Match Server That Plays One Match By Itself, With Its Own Folder For Everything It Writes, And Puts Its Process And The Folder Of Its Logs Into "Server"
+# "LimitSeconds" Is How Long The Match May Take; Some Time After That, The Server Ends By Itself, Because Nothing Else Ends It When The Tool Is Gone
 function Start-MatchServer {
-    param([object] $Server, [string] $ExecutablePath, [string] $UserPath, [string] $Settings, [string[]] $Commands)
+    param([object] $Server, [string] $ExecutablePath, [string] $UserPath, [string] $Settings, [long] $LimitSeconds, [string[]] $Commands)
 
     # The Folder May Hold Files Already That The Tool Has Put There For The Match
     $configurationFolder = New-Item -ItemType Directory -Path (Join-Path $UserPath 'server') -Force
     $Server.LogsPath = Join-Path $configurationFolder 'logs'
+    $timeScale = 20
+
+    # "Sleep" Counts The Clock's Time Multiplied By The Time Scale, However Fast The Match Really Runs, And The Tool Has To Be The First To End A Server
+    $lifetime = ($LimitSeconds + 300) * 1000 * $timeScale
+
+    Set-Content -LiteralPath (Join-Path $configurationFolder 'end.cfg') -Value @(
+        # A Higher Number Is More Than "Sleep" Can Take
+        "Sleep $([Math]::Min($lifetime, [int]::MaxValue))"
+        'Quit'
+    )
 
     # The Server Otherwise Writes Its Logs To The Disk Only When Its Buffers Are Full
     Set-Content -LiteralPath (Join-Path $configurationFolder 'bot_matches.cfg') -Value @(
-        'set host_timeScale 20'
+        "set host_timeScale $timeScale"
         'set svr_maxFramesPerHostFrame 5'
         'set host_sleepMS 0'
         'set svr_showLongServerFrames false'
@@ -47,8 +58,10 @@ function Start-MatchServer {
         'set sv_botAutoMatchBots ""'
         $Commands
         'set sv_botAutoMatchDelay 2000'
+        # This Script Goes On At Once, While The Other One Sleeps
+        'exec ~/end.cfg'
         '@flush'
-        'Sleep 20000'
+        "Sleep $(1000 * $timeScale)"
         'FlushServerLogs'
         'Goto flush'
     )
@@ -115,4 +128,14 @@ function Read-ServerLog {
     }
 
     return $text.Substring(0, $text.LastIndexOf("`n") + 1)
+}
+
+# Returns Each Mistake Of A Script That A Match Server's Console Log Holds, In The Order In Which They Happened
+function Get-ScriptError {
+    param([string] $Console)
+
+    # The New Brain's Own Mistakes Count With Or Without A File And A Line, But The Match Server Logs Errors Without Them That Have Nothing To Do With Scripts
+    foreach ($match in [regex]::Matches($Console, '(?:\] Brain Error: (?<problem>.*?)|Error: (?:\[[\d:]+\] )?(?<problem>.*\.lua:\d+: .*?)|File "(?<missing>/bots/.*?)" not found.*?)\r?\n')) {
+        $match.Groups['missing'].Success ? "The Script ""$($match.Groups['missing'].Value)"" Is Missing" : $match.Groups['problem'].Value
+    }
 }

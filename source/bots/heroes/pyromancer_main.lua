@@ -229,7 +229,7 @@ function object:SkillBuild()
    
     local nlev = unitSelf:GetLevel()
     local nlevpts = unitSelf:GetAbilityPointsAvailable()
-    for i = nlev, nlev+nlevpts do
+    for i = nlev, math.min(nlev+nlevpts, #object.tSkills) do
         unitSelf:GetAbility( object.tSkills[i] ):LevelUp()
     end
 end
@@ -336,7 +336,6 @@ local function PredictPosition(unitTarget, nSkillDelay)
 	local vecStoredPosition = unitTarget.storedPosition
 	local vecLastStoredPosition = unitTarget.lastStoredPosition 
 	if unitTarget.bIsMemoryUnit and vecStoredPosition and vecLastStoredPosition then
-		local unitTarget = behaviorLib.heroTarget
 		local nTargetSpeed = unitTarget:GetMoveSpeed()
 		--Don't predict for stationary targets
 		if unitTarget:IsStunned() or unitTarget:IsImmobilized() then

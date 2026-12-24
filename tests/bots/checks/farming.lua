@@ -306,16 +306,17 @@ function checks.Hit_That_Wins_Nothing_Is_Not_Made()
 
     -- The Hero Could Take The Creep Early With A Few Hits, But It Loses Its Health Slowly And By Itself
     local creep, _, End = StartFight(arena + east * 350, GetEnemyTeam(), 'Melee', 300, { 'Melee' }, false)
-    local hitCount, wasReady = 0, true
+    local hitCount, hadStruck = 0, false
 
     WaitFor('the death of the creep', 40, function()
-        local isReady = hero:GetAttackTiming().readyTime == nil
+        local timing = hero:GetAttackTiming()
+        local hasStruck = timing.impactTime == nil and timing.readyTime ~= nil
 
-        if wasReady and not isReady then
+        if hasStruck and not hadStruck then
             hitCount = hitCount + 1
         end
 
-        wasReady = isReady
+        hadStruck = hasStruck
 
         return IsDead(creep)
     end)
@@ -588,14 +589,11 @@ function checks.Delay_Goes_On_While_The_Plan_Wavers()
     -- The Hero Has To Swing Twice
     LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 1.8)
 
-    -- Returns How Long After The Given Time The Hero Attacks The Creep
-    local function WaitForAttack(time)
-        WaitFor('the attack', 5, function() return hero:GetBehavior():GetType() == 'Attack' end)
+    local startTime = HoN.GetGameTime()
 
-        return HoN.GetGameTime() - time
-    end
+    WaitFor('the attack', 5, function() return hero:GetBehavior():GetType() == 'Attack' end)
 
-    local lateness = WaitForAttack(HoN.GetGameTime())
+    local lateness = HoN.GetGameTime() - startTime
 
     if lateness > delay + 200 then
         error('the hero attacks after ' .. lateness .. ' milliseconds')
@@ -603,7 +601,7 @@ function checks.Delay_Goes_On_While_The_Plan_Wavers()
 
     -- Once The Plan Holds Still, Only The Delay Of The Second Swing Is Left
     Replace(object.farming, 'Plan', Plan)
-    WaitFor('the first hit', 5, function() return hero:GetAttackTiming().readyTime ~= nil end)
+    WaitFor('the first swing', 5, function() return hero:GetAttackTiming().readyTime ~= nil end)
     WaitFor('the hero to be ready again', 5, function() return hero:GetAttackTiming().readyTime == nil end)
 
     local readyTime = HoN.GetGameTime()

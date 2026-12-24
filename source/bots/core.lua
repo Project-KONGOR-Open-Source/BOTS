@@ -1179,6 +1179,9 @@ end
 -- Your position, and the projectile speed of your global snipe, guess the point and time of impact.
 function core.GetSnipeLocation(vecPosition, vecDestination, nSpeed, nTimeElapsed, myPosition, projectileSpeed)
 	vecPosition = core.GetEstimatedLocation(vecPosition, vecDestination, nSpeed, nTimeElapsed)
+	if vecPosition == nil then
+		return nil -- They Have No Path, Or Have Reached Their Destination By Now
+	end
 	-- Get a path from current position back to well
 	local tPath = BotMetaData.FindPath(vecPosition, vecDestination)
 	if tPath and #tPath > 0 then

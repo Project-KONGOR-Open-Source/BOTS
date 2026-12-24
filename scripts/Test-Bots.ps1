@@ -9,7 +9,7 @@ param(
     [string] $Check,
     # A Match Server Keeps One Processor Core Busy
     [ValidateRange('Positive')] [int] $Parallel = [Math]::Clamp([Environment]::ProcessorCount -shr 1, 1, 4),
-    # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice
+    # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice, So Two Runs At The Same Time Need Different Ones
     [ValidateRange(1024, 65534)] [int] $StartPort = 25000,
     # The Longest Time That A Match May Take, By The Clock Of This Computer
     [ValidateRange('Positive')] [int] $TimeLimitSeconds = 300
@@ -111,9 +111,7 @@ function Get-MatchResult {
     }
 
     $problems = @(
-        # The Brain's Own Mistakes Count With Or Without A File And A Line, But The Match Server Logs Errors Without Them That Have Nothing To Do With Scripts
-        [regex]::Matches($console, '(?:\] Brain Error: (?<problem>.*?)|Error: (?:\[[\d:]+\] )?(?<problem>.*\.lua:\d+: .*?))\r?\n') | ForEach-Object { $_.Groups['problem'].Value }
-        [regex]::Matches($console, 'File "(/bots/.*?)" not found') | ForEach-Object { "The Script ""$($_.Groups[1].Value)"" Is Missing" }
+        Get-ScriptError -Console $console
         [regex]::Matches($console, 'Invalid bot name: (.*?)\r?\n') | ForEach-Object { "This Match Server Has No Bot Named ""$($_.Groups[1].Value)""" }
     )
 
@@ -199,7 +197,7 @@ try {
             )
 
             $servers.Add($server)
-            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath $userPath -Settings $server.Settings -Commands 'set bot_checkScript ~/chosen_checks.lua'
+            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath $userPath -Settings $server.Settings -LimitSeconds $TimeLimitSeconds -Commands 'set bot_checkScript ~/chosen_checks.lua'
             $nextMatch++
         }
 

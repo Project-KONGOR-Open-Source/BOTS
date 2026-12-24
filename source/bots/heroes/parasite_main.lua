@@ -157,7 +157,7 @@ function object:SkillBuild()
 	end
 
 	local nLevel = unitSelf:GetLevel()
-	for i = nLevel, (nLevel + nPoints) do
+	for i = nLevel, math.min(nLevel + nPoints, #self.tSkills) do
 		unitSelf:GetAbility(self.tSkills[i]):LevelUp()
 	end
 	
@@ -176,6 +176,18 @@ function HealAtWellUtilityOverride(botBrain)
 end
 object.HealAtWellUtilityOld = behaviorLib.HealAtWellBehavior["Utility"]
 behaviorLib.HealAtWellBehavior["Utility"] = HealAtWellUtilityOverride
+
+----------------------------------------
+--         FindItems Override         --
+----------------------------------------
+local function funcFindItemsOverride(botBrain)
+	object.FindItemsOld(botBrain)
+
+	core.itemNuke = core.ValidateItem(core.itemNuke)
+	core.itemSymbolOfRage = core.ValidateItem(core.itemSymbolOfRage)
+end
+object.FindItemsOld = core.FindItems
+core.FindItems = funcFindItemsOverride
 
 ----------------------------------------------
 --          OnCombatEvent Override          --

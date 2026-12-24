@@ -141,7 +141,7 @@ function object:SkillBuild()
 	end
 	
 	local nLevel = unitSelf:GetLevel()
-	for i = nLevel, (nLevel + nPoints) do
+	for i = nLevel, math.min(nLevel + nPoints, #self.tSkills) do
 		unitSelf:GetAbility( self.tSkills[i] ):LevelUp()
 	end
 end
@@ -253,7 +253,7 @@ local function getBestPushDirectionFromTable(unitPushTarget, vecPushTargetPositi
 
 	if unitBestTarget and vecBestTargetPosition then
 		-- Reserve full prediction for hard mode bots
-		if core.nDifficulty ~= core.nHARD_DIFFICULTY or not unitBestTarget.bIsMemoryUnit then
+		if core.nDifficulty ~= core.nHARD_DIFFICULTY or not unitBestTarget.bIsMemoryUnit or not unitBestTarget.lastStoredPosition then
 			return Vector3.Normalize(vecBestTargetPosition - vecPushTargetPosition)
 		else
 			local vecBestTargetHeading = Vector3.Normalize(unitBestTarget.storedPosition - unitBestTarget.lastStoredPosition)

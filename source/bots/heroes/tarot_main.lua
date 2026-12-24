@@ -119,7 +119,7 @@ function object:SkillBuild()
     
 	local nlev = unitSelf:GetLevel()
 	local nlevpts = unitSelf:GetAbilityPointsAvailable()
-	for i = nlev, nlev+nlevpts do
+	for i = nlev, math.min(nlev+nlevpts, #object.tSkills) do
 		unitSelf:GetAbility( object.tSkills[i] ):LevelUp()
 	end
 end
@@ -427,7 +427,7 @@ function behaviorLib.customPushExecute(botBrain)
 
 	local vecCreepCenter, nCreeps = core.GetGroupCenter(core.localUnits["EnemyCreeps"])
 	
-	local unitTarget = behaviorLib.creepTarget
+	local unitTarget = core.unitEnemyCreepTarget
 	
 	--Not enough creeps to bother casting
 	if nCreeps < nMinimumCreeps then 
@@ -435,7 +435,7 @@ function behaviorLib.customPushExecute(botBrain)
 	end
 	
 	--don't use bounce if low on health and mana, it is assumed all creeps are bunched close enough to cause bounces
-	if abilBounce:CanActivate() and (unitSelf:GetManaPercent() > 0.15) and (unitSelf:GetHealthPercent() > 0.20) then 
+	if unitTarget and abilBounce:CanActivate() and (unitSelf:GetManaPercent() > 0.15) and (unitSelf:GetHealthPercent() > 0.20) then 
 		bSuccess = core.OrderAbilityEntity(botBrain, abilBounce, unitTarget)	--Execute, Target
 	end
 	

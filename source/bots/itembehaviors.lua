@@ -455,7 +455,8 @@ function behaviorLib.UseRunesOfTheBlightExecute(botBrain)
 			end
 		end
 	end
-	if unitClosestTree ~= nil then
+	-- After The Last One Is Used, This Runs Again Before The Next Look Into The Inventory
+	if unitClosestTree ~= nil and behaviorLib.itemBlights and behaviorLib.itemBlights:IsValid() then
 		bActionTaken = core.OrderItemEntityClamp(botBrain, unitSelf,  behaviorLib.itemBlights, unitClosestTree)
 		if bActionTaken then
 			usedRunes = true

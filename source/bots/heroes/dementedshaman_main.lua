@@ -74,9 +74,9 @@ function object:SkillBuild()
 
 	if not bSkillsValid then
 		skills.abilEntangle			= unitSelf:GetAbility(0)
-		skills.abilStormCloud		= unitSelf:GetAbility(1)
-		skills.abilHealingWave		= unitSelf:GetAbility(2)
-		skills.abilUnbreakable		= unitSelf:GetAbility(3)
+		skills.abilHealingWave		= unitSelf:GetAbility(1)
+		skills.abilUnbreakable		= unitSelf:GetAbility(2)
+		skills.abilStormCloud		= unitSelf:GetAbility(3)
 		skills.abilAttributeBoost	= unitSelf:GetAbility(4)
 		
 		if skills.abilEntangle and skills.abilUnbreakable and skills.abilHealingWave and skills.abilStormCloud and skills.abilAttributeBoost then
@@ -98,10 +98,10 @@ function object:SkillBuild()
 		skills.abilHealingWave:LevelUp()
 	elseif skills.abilEntangle:CanLevelUp() then
 		skills.abilEntangle:LevelUp()
-	elseif skills.abilUnbreakable:CanLevelUp() then
-		skills.abilUnbreakable:LevelUp()
 	elseif skills.abilStormCloud:CanLevelUp() then
 		skills.abilStormCloud:LevelUp()
+	elseif skills.abilUnbreakable:CanLevelUp() then
+		skills.abilUnbreakable:LevelUp()
 	else
 		skills.abilAttributeBoost:LevelUp()
 	end
@@ -218,7 +218,7 @@ local function AbilitiesUpUtilityFn()
 	end
 
 	if skills.abilStormCloud:CanActivate() then
-		nUtility = nUtility + object.nUltUpBonus
+		nUtility = nUtility + object.nStormCloudBonus
 	end
 
 	if object.itemSheepstick and object.itemSheepstick:CanActivate() then
@@ -238,7 +238,7 @@ function object:oncombateventOverride(EventData)
 		--BotEcho("ABILILTY EVENT!  InflictorName: "..EventData.InflictorName)
 		if EventData.InflictorName == "Ability_Shaman1" then
 			nAddBonus = nAddBonus + object.nEntangleUseBonus
-		elseif EventData.InflictorName == "Ability_Shaman2" then
+		elseif EventData.InflictorName == "Ability_Shaman4" then
 			nAddBonus = nAddBonus + object.nStormCloudBonus
 		end
 	elseif EventData.Type == "Item" then
@@ -312,7 +312,7 @@ local function HarassHeroExecuteOverride(botBrain)
 
 				if bStormCloudUsable then
 					if bDebugEchos then BotEcho(format("  Casting entangle on %s!", unitTarget:GetTypeName())) end
-					bActionTaken = core.OrderAbilityEntity(botBrain, abilStormCloud, unitTarget)
+					bActionTaken = core.OrderAbilityPosition(botBrain, abilStormCloud, vecTargetPosition)
 				end
 			end
 		end
@@ -368,7 +368,7 @@ behaviorLib.HarassHeroBehavior["Execute"] = HarassHeroExecuteOverride
 local function funcFindItemsOverride(botBrain)
 	object.FindItemsOld(botBrain)
 
-	core.ValidateItem(core.itemSheepstick)
+	core.itemSheepstick = core.ValidateItem(core.itemSheepstick)
 
 	--only update if we need to
 	if core.itemSheepstick then
@@ -572,7 +572,7 @@ function behaviorLib.HealExecute(botBrain)
 		elseif abilHealingWave:CanActivate() then
 			core.OrderAbilityEntity(botBrain, abilHealingWave, unitHealTarget)
 		elseif abilStormCloud:CanActivate() then
-			core.OrderAbilityEntity(botBrain, abilStormCloud, unitHealTarget)
+			core.OrderAbilityPosition(botBrain, abilStormCloud, unitHealTarget:GetPosition())
 		else
 			return false
 		end

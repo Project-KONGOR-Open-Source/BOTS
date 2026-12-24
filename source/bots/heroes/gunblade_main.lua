@@ -121,6 +121,17 @@ function object:SkillBuild()
 end
 
 ----------------------------------
+--	FindItems Override
+----------------------------------
+local function funcFindItemsOverride(botBrain)
+	object.FindItemsOld(botBrain)
+
+	core.itemEnergizer = core.ValidateItem(core.itemEnergizer)
+end
+object.FindItemsOld = core.FindItems
+core.FindItems = funcFindItemsOverride
+
+----------------------------------
 --	Harass Bonuses
 ----------------------------------
 

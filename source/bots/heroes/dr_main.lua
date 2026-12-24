@@ -132,7 +132,7 @@ function object:SkillBuild()
 
 	local nlev = unitSelf:GetLevel()
 	local nlevpts = unitSelf:GetAbilityPointsAvailable()
-	for i = nlev, nlev+nlevpts do
+	for i = nlev, math.min(nlev+nlevpts, #object.tSkills) do
 		unitSelf:GetAbility( object.tSkills[i] ):LevelUp()
 	end
 end
@@ -256,7 +256,6 @@ local function HarassHeroExecuteOverride(botBrain)
 	local bTargetVulnerable = unitTarget:IsStunned() or unitTarget:IsImmobilized() or unitTarget:IsPerplexed()
 	if bCanSee and not bTargetVulnerable then
 		local bNeedRange = false
-		local nRangeNeeded = 0
 
 		local itemMorph = core.GetItem("Item_Morph")
 		if itemMorph ~= nil and itemMorph:CanActivate() then
@@ -277,7 +276,6 @@ local function HarassHeroExecuteOverride(botBrain)
 					bActionTaken = core.OrderItemEntityClamp(botBrain, unitSelf, itemSilence, unitTarget)
 				else
 					bNeedRange = true
-					nRangeNeeded = (range * range) - nTargetDistanceSq
 				end
 			elseif skills.abilW:CanActivate() and nLastHarassUtility > botBrain.nOpposingThreshold then
 				local range = skills.abilW:GetRange()
@@ -285,7 +283,6 @@ local function HarassHeroExecuteOverride(botBrain)
 					bActionTaken = core.OrderAbilityEntity(botBrain, skills.abilW, unitTarget)
 				else
 					bNeedRange = true
-					nRangeNeeded = (range * range) - nTargetDistanceSq
 				end
 			end
 		end
@@ -305,7 +302,7 @@ local function HarassHeroExecuteOverride(botBrain)
 					object.bToggleUltimateFrenzy = false
 				end
 			else
-				vecTmp = vecTmp / nRangeNeeded
+				bUse = false
 			end
 
 			if bUse then

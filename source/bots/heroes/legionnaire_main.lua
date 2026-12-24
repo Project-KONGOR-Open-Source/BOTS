@@ -223,7 +223,7 @@ function object:SkillBuild()
 	end
 
 	local nLevel = unitSelf:GetLevel()
-	for i = nLevel, (nLevel + nPoints) do
+	for i = nLevel, math.min(nLevel + nPoints, #self.tSkills) do
 		unitSelf:GetAbility( self.tSkills[i] ):LevelUp()
 	end
 
@@ -244,6 +244,18 @@ function object:SkillBuild()
 	behaviorLib.pushingCap = 13 + nLevel
 	behaviorLib.nTeamDefendUtilityVal = 13 + nLevel
 end
+
+----------------------------------------
+--         FindItems Override         --
+----------------------------------------
+local function funcFindItemsOverride(botBrain)
+	object.FindItemsOld(botBrain)
+
+	core.itemPortalKey = core.ValidateItem(core.itemPortalKey)
+	core.itemBarbedArmor = core.ValidateItem(core.itemBarbedArmor)
+end
+object.FindItemsOld = core.FindItems
+core.FindItems = funcFindItemsOverride
 
 ----------------------------------------------
 --          OnCombatEvent Override          --

@@ -95,7 +95,7 @@ function object:SkillBuild()
     
     local nlev = unitSelf:GetLevel()
     local nlevpts = unitSelf:GetAbilityPointsAvailable()
-    for i = nlev, nlev+nlevpts do
+    for i = nlev, math.min(nlev+nlevpts, #object.tSkills) do
         unitSelf:GetAbility( object.tSkills[i] ):LevelUp()
     end
 end
@@ -307,24 +307,15 @@ function behaviorLib.CustomRetreatExecute(botBrain)
 		local abilFeint = skills.abilFeint
 		-- BACK OFF!
 		-- Use Gargantuan THEN Essence on SELF
-		if bCanSeeUnit and abilGargantuan:CanActivate() and abilEssence:CanActivate() then
+		if bCanSeeUnit and abilGargantuan:CanActivate() then
 			bActionTaken = core.OrderAbility(botBrain, abilGargantuan)
 			
 			if bActionTaken then
 				object.bDefensiveGargantuan = true	-- Don't get aggressive if we're blinking away
-				bActionTaken = core.OrderAbility(botBrain, abilEssence, unitSelf)
 			end
-		-- If Essence is on Cooldown, use only Gargantuan
-			elseif bCanSeeUnit and abilGargantuan:CanActivate() then
-			
-				bActionTaken = core.OrderAbility(botBrain, abilGargantuan)
-				
-				if bActionTaken then
-					object.bDefensiveGargantuan = true	-- Don't get aggressive if we're blinking away
-				end	
-
-			
-			
+		-- Essence Raises The Attribute Of The Form He Is In, And Only Gargantuan's Form Raises Strength
+		elseif abilEssence:CanActivate() and unitSelf:HasState("State_ShadowBlade_Ability1_Morph") then
+			bActionTaken = core.OrderAbilityEntity(botBrain, abilEssence, unitSelf)
 		end
 		if abilFeint:CanActivate() and bCanSeeAlly then
 			bActionTaken = core.OrderAbility(botBrain, abilFeint, unitAlly)

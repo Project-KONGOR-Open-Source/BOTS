@@ -5,8 +5,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $MatchServerPath,
-    [Parameter(Mandatory)] [ValidatePattern("^[\w'-]+(@\d+)?(\|[\w'-]+(@\d+)?)*$", ErrorMessage = 'A Line-Up Is Written As "Bot@Level|Bot@Level", Without Spaces')] [string] $Legion,
-    [Parameter(Mandatory)] [ValidatePattern("^[\w'-]+(@\d+)?(\|[\w'-]+(@\d+)?)*$", ErrorMessage = 'A Line-Up Is Written As "Bot@Level|Bot@Level", Without Spaces')] [string] $Hellbourne,
+    [Parameter(Mandatory)] [string] $Legion,
+    [Parameter(Mandatory)] [string] $Hellbourne,
     [ValidatePattern('^\w+$')] [string] $Map = 'caldavar',
     [switch] $Casual,
     # PowerShell Keeps A Variable Named "Matches" For Itself
@@ -14,7 +14,7 @@ param(
     # A Match Server Keeps One Processor Core Busy, So By Default Half Of Them Stay Free
     [ValidateRange('Positive')] [int] $Parallel = [Math]::Max(1, [Environment]::ProcessorCount -shr 1),
     [ValidateRange('Positive')] [int] $MinuteLimit = 90,
-    # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice
+    # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice, So Two Runs At The Same Time Need Different Ones
     [ValidateRange(1024, 65534)] [int] $StartPort = 24000,
     [string] $ReportPath = (Join-Path ([System.IO.Path]::GetTempPath()) "bot-matches-$(Get-Date -Format 'yyyyMMdd-HHmmss')")
 )
@@ -179,6 +179,12 @@ function Get-Percentage {
     return $Whole -gt 0 ? [Math]::Round($Part / $Whole * 100, 1) : $null
 }
 
+# Returns The Files In The Folder Whose Scripts Take The Place Of The Match Server's Own, With The Time Of Their Last Change, Or Nothing When There Are None
+function Get-ExtensionState {
+    # Without "Force", The File That Marks A Copy, Which Is New In Every Copy, Would Be Left Out On Linux
+    return (Get-ChildItem -LiteralPath $extensionPath -File -Recurse -Force -ErrorAction Ignore | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n"
+}
+
 # Returns How A Match Ended, Or Nothing While It Is Still Being Played, And Stops The Whole Run When A Bot Is Missing From It
 function Get-MatchResult {
     param([object] $Server)
@@ -195,6 +201,10 @@ function Get-MatchResult {
             throw "This Match Server Has No Bot Named ""$($Matches[1])"""
         }
 
+        if ($console -match 'Failed to find hero definition for "(.+?)"') {
+            throw "This Match Server Has No Hero Named ""$($Matches[1])"", Which The ""heroname"" In A Bot's Definition Names"
+        }
+
         if ($Server.Log -match '(?m)^GAME_START') {
             $players = (Read-GameLog -Log $Server.Log).Players.Values
 
@@ -203,7 +213,9 @@ function Get-MatchResult {
                 $joined = @($players | Where-Object Team -eq $team).Count
 
                 if ($joined -ne $bots.Count) {
-                    throw "Only $joined Of The $($bots.Count) Bots Of ""$($bots -join '|')"" Joined The Match"
+                    $refused = [regex]::Match($console, 'Unable to add (.+?)\r?\n').Groups[1].Value
+                    $hint = $refused ? ". ""$refused"" Was Refused, Most Likely Because The ""rootlua"" In Its Definition Names No File" : $joined -eq 0 ? '. This Match Server May Be Too Old To Know Line-Ups' : ''
+                    throw "Only $joined Of The $($bots.Count) Bots Of ""$($bots -join '|')"" Joined The Match$hint"
                 }
             }
 
@@ -245,6 +257,7 @@ function Add-MatchToReport {
 
     $log = Read-GameLog -Log $Server.Log
     $players = @($log.Players.Values)
+    $scriptErrors = @(Get-ScriptError -Console (Read-ServerLog -LogsPath $Server.LogsPath -Filter 'Slave*.log'))
 
     $matchRows.Add([pscustomobject] @{
         Match                     = $Server.Match
@@ -257,6 +270,8 @@ function Add-MatchToReport {
         LaneCreepsTaken           = [int] ($players | Measure-Object { $_.LastHits + $_.Denies } -Sum).Sum
         LaneCreepsInFirstTen      = $log.LaneCreepsInFirstTen
         LaneCreepsTakenInFirstTen = [int] ($players | Measure-Object { $_.LastHitsInFirstTen + $_.DeniesInFirstTen } -Sum).Sum
+        ScriptErrors              = $scriptErrors.Count
+        FirstScriptError          = $scriptErrors[0]
     })
 
     if ($log.Minutes -eq 0) {
@@ -340,8 +355,14 @@ function Get-LaneLine {
 # Returns The Readable Part Of The Report, As Lines
 function Get-Summary {
     "Bot Matches On ""$Map"" With $($Casual ? 'Casual' : 'Normal') Rules"
+    $extensionState ? 'The Bots Came From "KONGOR/extensions/bots", And From The Match Server''s Own Files For Whatever Is Not There' : 'The Bots Came From The Match Server''s Own Files, Because There Were None In "KONGOR/extensions/bots"'
     ''
     "Matches: $(('Finished', 'Conceded', 'Crashed', 'Hung', 'Unfinished' | ForEach-Object { "$(@($matchRows | Where-Object Result -eq $_).Count) $_" }) -join ', ')"
+
+    $brokenMatches = @($matchRows | Where-Object ScriptErrors -gt 0 | Sort-Object Match)
+    $scriptErrorCount = ($matchRows | Measure-Object ScriptErrors -Sum).Sum
+    "Script Errors: $($brokenMatches ? "$scriptErrorCount, In $($brokenMatches.Count) Of $($matchRows.Count) Matches. The First, In Match $($brokenMatches[0].Match): $($brokenMatches[0].FirstScriptError)" : 'None')"
+
     'Crashed And Hung Matches Are Left Out Of All Figures Below, And Unfinished Ones Count For The Farm But Not For The Wins'
 
     # A Server That Failed Says Nothing About The Bots, But A Match That Reached The Limit Shows How They Farm
@@ -356,7 +377,13 @@ function Get-Summary {
         if ($wonMatches) {
             $wins = @($wonMatches | Where-Object Winner -eq $lineUp.Name).Count
             $low, $high = Get-WilsonInterval -Wins $wins -Total $wonMatches.Count | ForEach-Object { [Math]::Round($_ * 100) }
-            "    Won $wins Of $($wonMatches.Count) Matches, Which Is $([Math]::Round($wins / $wonMatches.Count * 100))%, With A 95% Interval From $low% To $high%"
+
+            $sides = foreach ($side in 'Legion', 'Hellbourne') {
+                $sideMatches = @($wonMatches | Where-Object $side -eq $lineUp.Name)
+                "$(@($sideMatches | Where-Object Winner -eq $lineUp.Name).Count) Of $($sideMatches.Count) As $side"
+            }
+
+            "    Won $wins Of $($wonMatches.Count) Matches ($($sides -join ' And ')), Which Is $([Math]::Round($wins / $wonMatches.Count * 100))%, With A 95% Interval From $low% To $high%"
         }
 
         $rows = @($botRows | Where-Object { $_.LineUp -eq $lineUp.Name -and $_.Match -in $playedMatches.Match })
@@ -376,6 +403,11 @@ function Get-Summary {
         ''
         "Lane Creeps That Were Last Hit Or Denied: $([Math]::Round($sums[1].Sum / $sums[0].Sum * 100, 1))% In The Whole Match, And $([Math]::Round($sums[3].Sum / $sums[2].Sum * 100, 1))% In The $firstTenTitle"
         $playedLaneRows = @($laneRows | Where-Object Match -in $playedMatches.Match)
+
+        if (-not $playedLaneRows) {
+            '    Warning: The Logs Name No Lane For Any Of These Creeps, So All Figures For Single Lanes Are Missing. This Match Server May Be Too Old To Write Them'
+        }
+
         Get-LaneLine -Rows $playedLaneRows -Suffix '' -Title 'Whole Match'
         Get-LaneLine -Rows $playedLaneRows -Suffix 'InFirstTen' -Title $firstTenTitle
     }
@@ -401,7 +433,14 @@ function Write-Report {
     }
 }
 
+foreach ($lineUp in $Legion, $Hellbourne) {
+    if ($lineUp -notmatch "^[\w'-]+(@[1-5])?(\|[\w'-]+(@[1-5])?)*$") {
+        throw "The Line-Up ""$lineUp"" Is Not Written As ""Bot@Level|Bot@Level"", Without Spaces, And With Levels From 1 To 5"
+    }
+}
+
 $executablePath = Find-MatchServer -MatchServerPath $MatchServerPath
+$extensionPath = Join-Path $MatchServerPath 'KONGOR' 'extensions' 'bots'
 
 # A Folder That Exists Already Is Refused Here, So That No Old Log Is Taken For A New One
 $reportFolder = (New-Item -ItemType Directory -Path $ReportPath).FullName
@@ -424,6 +463,8 @@ Write-Output "The Report And The Servers' Files Go To ""$reportFolder"""
 try {
     # Otherwise A Decimal Comma Would Get Into The Report On Computers Set To Some Regions
     [System.Globalization.CultureInfo]::CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
+    # The Region Also Decides The Order Of The Files, So Every State Has To Be Taken In The Same One
+    $extensionState = Get-ExtensionState
 
     while ($nextMatch -le $MatchCount -or $servers.Count -gt 0) {
         while ($nextMatch -le $MatchCount -and $servers.Count -lt $Parallel) {
@@ -447,11 +488,18 @@ try {
             }
 
             $servers.Add($server)
-            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath (Join-Path $reportFolder 'servers' "match-$nextMatch") -Settings $settings
+            # A Match Runs Faster Than The Clock Even On A Slow Computer, So It Never Takes Longer Than Its Minutes
+            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath (Join-Path $reportFolder 'servers' "match-$nextMatch") -Settings $settings -LimitSeconds ($MinuteLimit * 60)
             $nextMatch++
         }
 
         Start-Sleep -Seconds 1
+        $currentState = Get-ExtensionState
+
+        # Every Match Loads The Scripts Anew, So From Here On The Matches Would Be Played By Other Bots
+        if ($currentState -cne $extensionState) {
+            throw "The Bots In ""$extensionPath"" $(-not $extensionState ? 'Appeared' : -not $currentState ? 'Disappeared' : 'Changed') During The Run, So The Run Has Ended. The Report In ""$reportFolder"" Holds The Matches That Were Over Before"
+        }
 
         foreach ($server in @($servers)) {
             $result = Get-MatchResult -Server $server
@@ -488,6 +536,10 @@ finally {
 }
 
 Write-Output '' (Get-Summary)
+
+if (-not ($matchRows | Where-Object Result -notin 'Crashed', 'Hung')) {
+    throw "No Match Could Be Counted, Because Every Match Server Exited Or Stopped Writing Its Logs. The Logs In ""$(Join-Path $reportFolder 'servers')"" May Say Why"
+}
 
 if ($problems) {
     throw "The Report Is Not Complete: $($problems -join ' ')"

@@ -24,9 +24,13 @@ A new brain, which all heroes will share, is being built in `source/bots/brain/`
 - **Special bots** (`source/bots/specialized_bots/`) were made for the tutorial and for testing.
 - **The unit helper** (`source/bots/aiunitcontrol/`) controls the extra units of a human player who asks for it.
 
+The documentation on CODEX explains [how bots fit together](https://codex.kongor.net/docs/modding/bots/overview), [how to write one](https://codex.kongor.net/docs/modding/bots/writing-a-bot), and [how to test it](https://codex.kongor.net/docs/modding/bots/testing-bots). Its [API reference](https://codex.kongor.net/docs/modding/bots/api/conventions) describes every call that a script can use.
+
 ## Trying A Change
 
-This needs a match server and [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell). Whatever lies in a match server's `KONGOR/extensions` folder takes the place of the released file with the same path, and COMPEL leaves this folder alone when it synchronises. So a change can be tried without packing anything:
+This needs [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) and a match server, which is one of the distributions of the game. [COMPEL](https://codex.kongor.net/docs/utilities/compel), the launcher for match servers, downloads it. Whatever lies in a match server's `KONGOR/extensions` folder takes the place of the released file with the same path, and COMPEL leaves this folder alone when it synchronises. So a change can be tried without packing anything.
+
+The command below deletes the `KONGOR/extensions/bots` folder that it created each time before it copies, and `-Remove` deletes it too. Keep your own scripts in the checkout, under `source/bots`, and change them only there. As long as a folder is there that the command did not create, it changes nothing and ends with an error: move your files from there into the checkout, and then delete the empty folder.
 
 ```powershell
 # In The Context Of The Repository Root
@@ -52,26 +56,32 @@ A single match says little about which bots are better. This tool plays many mat
 pwsh ./scripts/Play-Bot-Matches.ps1 -MatchServerPath <folder> -Legion 'GlaciusBot@3|MagmusBot@3' -Hellbourne 'GlaciusBot@1|MagmusBot@1' -Matches 20
 ```
 
-A line-up is a list of bots with `|` between them. Each is named as in its definition, and an `@` with a level after it is optional. The line-ups swap sides after every match, so that neither profits from the better side. To measure your own scripts, copy them to the match server first, as described above. Windows may ask once whether the match server may use the network.
+A line-up is a list of bots with `|` between them. Each is named as in its definition, and an `@` with a level after it is optional. The levels go from 1, the easiest, to 5, the hardest, and a bot without one plays at 1. The scripts that are being replaced know only 1 to 3, and play at 4 and 5 about as they do at 3.
+
+The line-ups swap sides after every match, so play an even number of matches. Otherwise one of them profits from the better side. Windows may ask once whether the match server may use the network.
+
+To measure your own scripts, copy them to the match server first, as described above. Copy them again after `Test-Bots.ps1`, which takes the copy away, and change nothing there during a run, or the run ends with an error. Both line-ups play the same scripts, so a changed bot can meet the released one only under another name, with a definition and a hero script of its own.
 
 The match server must be recent enough to know line-ups. Such a server has the setting `sv_botAutoMatchSettings`.
 
 - **`-Map` and `-Casual`** choose another map, and Casual rules instead of Normal ones.
-- **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority. The default leaves room for other work on the computer.
+- **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority, and needs its own share of memory. The default leaves room for other work on the computer, but it goes by the cores alone.
 - **`-MinuteLimit`** ends a match that takes longer, in minutes of the match. A low limit is a quick way to look at the lanes only.
-- **`-StartPort`** is the first of the ports that the match servers use, two for each match that runs at the same time.
+- **`-StartPort`** is the first of the ports that the match servers use, two for each match that runs at the same time. Two runs at the same time need different ones.
 - **`-ReportPath`** is the folder for the report, which must not exist yet. Without it, the tool makes a new one in the temporary folder, and says where.
 
 The report has four parts:
 
-- **`Summary.txt`**, which is also printed at the end, says how often each line-up won, with the 95% interval in which its true share of wins most likely lies. It also says how well the bots farmed, and which share of the lane creeps were last hit or denied, for each lane, for each line-up on it, and for both together. The rest were killed by creeps or towers. All of this leaves out the matches that crashed or hung. The unfinished ones count for the farm, but not for the wins.
-- **`Matches.csv`** has a row for each match. One that ended early counts for neither side: its result is `Crashed` when the match server exited, `Hung` when it stopped writing to its logs, and `Unfinished` when the match reached the limit.
+- **`Summary.txt`** is also printed at the end. Read its first lines before any figure: they say whether the bots came from `KONGOR/extensions/bots` or from the match server's own files, and how many errors the scripts raised. A bot does nothing at the moment of an error, and nothing at all when its script cannot be loaded, so mend these first. The lines after them say how often each line-up won, on each side and in all, with the 95% interval in which its true share of wins most likely lies. They also say how well the bots farmed, and which share of the lane creeps were last hit or denied, for each lane, for each line-up on it, and for both together. The rest were killed by creeps or towers. All of this leaves out the matches that crashed or hung. The unfinished ones count for the farm, but not for the wins.
+- **`Matches.csv`** has a row for each match. One that ended early counts for neither side: its result is `Crashed` when the match server exited, `Hung` when it stopped writing to its logs, and `Unfinished` when the match reached the limit. `ScriptErrors` counts the errors that scripts raised, and `FirstScriptError` is the first, with the file and the line.
 - **`Bots.csv`** has a row for each bot in each match, whatever its result. The columns that end in `InFirstTen` cover the first ten minutes, or all of a match that was shorter. The gold is left out when a match has no winner, because the match server writes part of it only at the end.
 - **`Lanes.csv`** has a row for each side on each lane of each match. It says how many creeps of both sides died on the lane, and how many of them the side last hit and denied. The percentage is both of these together. Creeps that belong to no lane are left out.
 
 A denied creep counts as a deny only. The game's own statistics count it as a creep kill too, so add the last hits and the denies before you compare the two.
 
-The `servers` folder beside the report holds everything the match servers wrote, including the logs that say why one failed. Delete it when you no longer need it. Ctrl+C stops the run and its match servers, and keeps the report of the matches that were over. The report is written again after every match, so you can look into it on the way. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
+The `servers` folder beside the report holds everything the match servers wrote, including the logs that explain why one failed. Delete it when you no longer need it. The report is written again after every match, so you can look into it on the way. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
+
+Stop a run with Ctrl+C, which ends its match servers too, and keeps the report of the matches that were over. If you close the window instead, the match servers go on unseen. Each ends by itself once it has run for some minutes longer than `-MinuteLimit` says, by the clock of the computer. To be rid of them sooner, end the processes named `hon`, except those of a game or a match server of your own.
 
 ## Checking The New Brain
 
@@ -82,7 +92,7 @@ The new brain comes with checks, which run inside short matches between bots of 
 pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder>
 ```
 
-It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server.
+It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server, and not while the tool above uses the same one. If you close its window, its match servers end by themselves too, but the copy stays until you take it away as described above.
 
 - **`-Check`** runs a single check, by its name.
 - **`-Parallel`** and **`-StartPort`** work as in the tool above.
