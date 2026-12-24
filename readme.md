@@ -77,7 +77,9 @@ The report has four parts:
 
 A denied creep counts as a deny only. The game's own statistics count it as a creep kill too, so add the last hits and the denies before you compare the two.
 
-The `servers` folder beside the report holds everything the match servers wrote, including the logs that say why one failed. Delete it when you no longer need it. Ctrl+C stops the run and its match servers, and keeps the report of the matches that were over. The report is written again after every match, so you can look into it on the way. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
+The `servers` folder beside the report holds everything the match servers wrote, including the logs that say why one failed. Delete it when you no longer need it. The report is written again after every match, so you can look into it on the way. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
+
+Stop a run with Ctrl+C, which ends its match servers too, and keeps the report of the matches that were over. If you close the window instead, the match servers go on unseen. Each ends by itself once it has run for some minutes longer than `-MinuteLimit` says, by the clock of the computer. To be rid of them sooner, end the processes named `hon`, except those of a game or a match server of your own.
 
 ## Checking The New Brain
 
@@ -88,7 +90,7 @@ The new brain comes with checks, which run inside short matches between bots of 
 pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder>
 ```
 
-It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server, and not while the tool above uses the same one.
+It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server, and not while the tool above uses the same one. If you close its window, its match servers end by themselves too, but the copy stays until you take it away as described above.
 
 - **`-Check`** runs a single check, by its name.
 - **`-Parallel`** and **`-StartPort`** work as in the tool above.

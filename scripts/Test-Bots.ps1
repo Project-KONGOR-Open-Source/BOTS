@@ -196,7 +196,7 @@ try {
             )
 
             $servers.Add($server)
-            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath $userPath -Settings $server.Settings -Commands 'set bot_checkScript ~/chosen_checks.lua'
+            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath $userPath -Settings $server.Settings -LimitSeconds $TimeLimitSeconds -Commands 'set bot_checkScript ~/chosen_checks.lua'
             $nextMatch++
         }
 

@@ -464,7 +464,8 @@ try {
             }
 
             $servers.Add($server)
-            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath (Join-Path $reportFolder 'servers' "match-$nextMatch") -Settings $settings
+            # A Match Runs Faster Than The Clock Even On A Slow Computer, So It Never Takes Longer Than Its Minutes
+            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath (Join-Path $reportFolder 'servers' "match-$nextMatch") -Settings $settings -LimitSeconds ($MinuteLimit * 60)
             $nextMatch++
         }
 
