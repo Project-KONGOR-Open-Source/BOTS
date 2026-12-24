@@ -106,6 +106,7 @@ local function LookAt(actor, time)
 
     if timing.impactTime ~= nil then
         CountFromSwing(actor, timing.impactTime - actor.actionTime, time, true)
+        actor.nextUnit = nil
     elseif timing.readyTime ~= nil then
         CountFromSwing(actor, timing.readyTime - actor.cooldown, time, false)
     else
@@ -156,6 +157,53 @@ function sight.GetHit(actor, foe)
     return damage[1], damage[2]
 end
 
+-- Returns Where A Unit Is Once The Units Have Walked In A Step
+function sight.GetPlace(actor, step)
+    local walkStep = actor.walkStep
+
+    if walkStep == nil or walkStep > step then
+        return actor.x, actor.y
+    end
+
+    local count = step - walkStep + 1
+
+    return actor.x + actor.strideX * count, actor.y + actor.strideY * count
+end
+
+-- Returns Whom A Unit Attacks By Itself, Which Is The Nearest Enemy Creep Or Else A Tower, And How Far Away That Is, Or Nothing And How Many Steps It Takes Until Somebody Can Be Near Enough
+function sight.FindFoe(actors, actor, x, y, step)
+    local team = actor.team
+    local limit = actor.isBuilding and actor.reach or actor.aggroRange + actor.corner
+    local creep, creepDistance = nil, math.huge
+    local tower, towerDistance = nil, math.huge
+
+    for index = 1, #actors do
+        local other = actors[index]
+
+        -- Nobody Attacks What Is Out Of The Sight Of Its Team
+        if other.team ~= team and other.deathStep == nil and not other.isPlayers and (other.isInSight or not actor.isOwn) then
+            local otherX, otherY = sight.GetPlace(other, step)
+            local distance = sqrt((otherX - x) * (otherX - x) + (otherY - y) * (otherY - y)) - other.corner
+
+            if other.isBuilding then
+                if distance < towerDistance then
+                    tower, towerDistance = other, distance
+                end
+            elseif distance < creepDistance then
+                creep, creepDistance = other, distance
+            end
+        end
+    end
+
+    if creepDistance <= limit then
+        return creep, creepDistance
+    elseif towerDistance <= limit and actor.isCreep then
+        return tower, towerDistance
+    end
+
+    return nil, creep ~= nil and ceil((creepDistance - limit) / (actor.stride + creep.stride)) or math.huge
+end
+
 -- Returns How Many Steps A Projectile Needs That Follows Its Target
 function sight.CountFlight(fromX, fromY, toX, toY, movementX, movementY, forwardOffset, speed)
     local width = sqrt((toX - fromX) * (toX - fromX) + (toY - fromY) * (toY - fromY))
@@ -182,12 +230,20 @@ local function Fly(flight, target, distance)
     return distance < width
 end
 
+-- Returns How Far A Projectile Is From Where It Would Be If It Were This Flight, Or Nothing If That Is Too Far
+local function GetDeviation(flight, projectile)
+    local deltaX, deltaY = projectile.position.x - flight.x, projectile.position.y - flight.y
+    local deviation = sqrt(deltaX * deltaX + deltaY * deltaY)
+
+    -- Where Exactly A Projectile Starts, And How Its Target Has Walked Meanwhile, Is Known Only Roughly
+    return deviation <= 2 * flight.distance and deviation or nil
+end
+
 -- Notes A Projectile That A Unit Has Launched In The Last Step, In Which Neither Of The Two Has Moved Since
-local function Launch(actor, target, time)
+local function Launch(actor, target, projectiles, time)
     local lowest, highest = sight.GetHit(actor, target)
     local flight = {
         source = actor,
-        typeName = actor.projectileName,
         isOwn = actor.isOwn,
         x = actor.startX,
         y = actor.startY,
@@ -201,20 +257,38 @@ local function Launch(actor, target, time)
     }
 
     Fly(flight, target, actor.forwardOffset)
+
+    -- The Look Of A Hero Can Change Its Projectile, Which Then Has Another Name
+    local launchedName
+
+    for _, projectile in ipairs(projectiles or {}) do
+        if projectile.source == actor.unit and launchedName ~= actor.projectileName and GetDeviation(flight, projectile) ~= nil then
+            launchedName = projectile.typeName
+        end
+    end
+
+    actor.projectileName = launchedName or actor.projectileName
+    flight.typeName = actor.projectileName
     table.insert(target.flights, flight)
 end
 
--- Takes The Flight Of A Projectile Out Of Those Before, The Newest First, Because The Oldest Can Have Landed Meanwhile
-local function TakeFlight(flights, projectile)
-    for index = #flights, 1, -1 do
-        local flight = flights[index]
-        local isSameSource = flight.source ~= nil and projectile.source == flight.source.unit
+-- Takes The Flight Of A Projectile Out Of Those Before, Which Is The Nearest One With Its Name And Source, Either Among Those That Were Listed Already Or Among Those That Were Not
+local function TakeFlight(flights, projectile, isListed)
+    local nearestIndex, nearestDeviation = nil, math.huge
 
-        -- The Look Of A Hero Can Change Its Projectile, Which Then Has Another Name
-        if isSameSource and not flight.isListed or (isSameSource or projectile.source == nil) and projectile.typeName == flight.typeName then
-            return table.remove(flights, index)
+    for index, flight in ipairs(flights) do
+        local isSameSource = projectile.source == nil or flight.source ~= nil and projectile.source == flight.source.unit
+
+        if flight.isListed == isListed and flight.typeName == projectile.typeName and isSameSource then
+            local deviation = GetDeviation(flight, projectile)
+
+            if deviation ~= nil and deviation < nearestDeviation then
+                nearestIndex, nearestDeviation = index, deviation
+            end
         end
     end
+
+    return nearestIndex ~= nil and table.remove(flights, nearestIndex) or nil
 end
 
 -- Returns What A Projectile Does Whose Launch The Bot Has Not Seen
@@ -241,8 +315,13 @@ end
 local function FollowFlights(known, target, projectiles, time)
     local former, flights = target.flights, {}
 
+    for _, flight in ipairs(former) do
+        flight.isFlying = flight.time == time or Fly(flight, target, flight.distance * (time - flight.time) / stepLength)
+        flight.time = time
+    end
+
     for _, projectile in ipairs(projectiles or {}) do
-        local flight = TakeFlight(former, projectile) or Identify(known, projectile, target, time)
+        local flight = TakeFlight(former, projectile, true) or TakeFlight(former, projectile, false) or Identify(known, projectile, target, time)
 
         -- The Launch Was Only Supposed Until Now
         if flight.isSeen == false then
@@ -256,12 +335,8 @@ local function FollowFlights(known, target, projectiles, time)
     end
 
     for _, flight in ipairs(former) do
-        local isFlying = flight.time == time or Fly(flight, target, flight.distance * (time - flight.time) / stepLength)
-
-        flight.time = time
-
         -- What The Bot Would See If It Were Still There Has Landed
-        if isFlying and (flight.isSeen and not flight.isListed or not HoN.CanSeePosition(Vector3.Create(flight.x, flight.y))) then
+        if flight.isFlying and (flight.isSeen and not flight.isListed or not HoN.CanSeePosition(Vector3.Create(flight.x, flight.y))) then
             table.insert(flights, flight)
         end
     end
@@ -319,6 +394,8 @@ local function LookAround(shared, centre, radius)
         end
     end
 
+    shared.projectiles = shared.projectiles or GetProjectiles()
+
     for _, actor in ipairs(scene.actors) do
         local target, struck = scene.byUnit[actor.targetUnit], scene.byUnit[actor.struckUnit]
 
@@ -330,16 +407,25 @@ local function LookAround(shared, centre, radius)
         -- What Is In The Air Lands, Whatever Happens To Whoever Has Launched It
         if struck ~= nil then
             if struck.isCreep and struck.followedTime ~= time and actor.projectileDistance ~= nil then
-                Launch(actor, struck, time)
+                Launch(actor, struck, shared.projectiles[struck.unit], time)
             end
 
             actor.struckUnit = nil
         end
+
+        -- From Here On, The Fight Is Played Forward
+        actor.x, actor.y, actor.walkStep, actor.deathStep = actor.startX, actor.startY, nil, nil
+        actor.isInSight = actor.time == time
     end
 
-    shared.projectiles = shared.projectiles or GetProjectiles()
-
     for _, actor in ipairs(scene.actors) do
+        -- A Unit That Has No Target Any More Chooses Another One As Soon As Its Swing Is Over, And Goes On With That Until It Can Swing Again, But Names It Only Then
+        if actor.targetUnit ~= nil and scene.byUnit[actor.targetUnit] == nil and scene.byUnit[actor.nextUnit] == nil and actor.freeStep == 0 and actor.firstReadyStep > 0 and not actor.isPlayers then
+            local foe = sight.FindFoe(scene.actors, actor, actor.x, actor.y, 0)
+
+            actor.nextUnit = foe ~= nil and foe.unit or nil
+        end
+
         if actor.isCreep and actor.followedTime ~= time then
             FollowFlights(known, actor, shared.projectiles[actor.unit], time)
         end

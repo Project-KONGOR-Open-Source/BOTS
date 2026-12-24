@@ -18,7 +18,7 @@ local lookingSteps = 11
 
 local ceil, max, min, sqrt = math.ceil, math.max, math.min, math.sqrt
 
-local CountFlight, GetHit, GetScene = object.sight.CountFlight, object.sight.GetHit, object.sight.GetScene
+local CountFlight, FindFoe, GetHit, GetPlace, GetScene = object.sight.CountFlight, object.sight.FindFoe, object.sight.GetHit, object.sight.GetPlace, object.sight.GetScene
 
 -- What This Bot Works Out While It Has No Team Brain
 local ownForecasts = {}
@@ -67,53 +67,6 @@ local function Land(step, target, damage)
     end
 end
 
--- Returns Where A Unit Is Once The Units Have Walked In A Step
-local function GetPlace(actor, step)
-    local walkStep = actor.walkStep
-
-    if walkStep == nil or walkStep > step then
-        return actor.x, actor.y
-    end
-
-    local count = step - walkStep + 1
-
-    return actor.x + actor.strideX * count, actor.y + actor.strideY * count
-end
-
--- Returns Whom A Unit Attacks By Itself, Which Is The Nearest Enemy Creep Or Else A Tower, And How Far Away That Is, Or Nothing And How Many Steps It Takes Until Somebody Can Be Near Enough
-local function FindFoe(actor, x, y, step)
-    local team = actor.team
-    local limit = actor.isBuilding and actor.reach or actor.aggroRange + actor.corner
-    local creep, creepDistance = nil, math.huge
-    local tower, towerDistance = nil, math.huge
-
-    for index = 1, #actors do
-        local other = actors[index]
-
-        -- Nobody Attacks What Is Out Of The Sight Of Its Team
-        if other.team ~= team and other.deathStep == nil and not other.isPlayers and (other.isInSight or not actor.isOwn) then
-            local otherX, otherY = GetPlace(other, step)
-            local distance = sqrt((otherX - x) * (otherX - x) + (otherY - y) * (otherY - y)) - other.corner
-
-            if other.isBuilding then
-                if distance < towerDistance then
-                    tower, towerDistance = other, distance
-                end
-            elseif distance < creepDistance then
-                creep, creepDistance = other, distance
-            end
-        end
-    end
-
-    if creepDistance <= limit then
-        return creep, creepDistance
-    elseif towerDistance <= limit and actor.isCreep then
-        return tower, towerDistance
-    end
-
-    return nil, creep ~= nil and ceil((creepDistance - limit) / (actor.stride + creep.stride)) or stepCount
-end
-
 local function Stand(actor, x, y)
     actor.x, actor.y, actor.strideX, actor.strideY, actor.walkStep = x, y, 0, 0, nil
 end
@@ -158,7 +111,7 @@ local function Decide(actor, step)
 
         local former = foe
 
-        foe, distance = FindFoe(actor, x, y, step)
+        foe, distance = FindFoe(actors, actor, x, y, step)
 
         if foe == nil then
             actor.foe = nil
@@ -268,11 +221,18 @@ local function Die(creep, step)
                 -- A Swing That Is Broken Off Costs Nothing, But It Takes A Step To Notice
                 actor.isSwinging, actor.readyStep = false, step
                 Schedule(actor, step + (actor.isBuilding and 1 or 2))
-            elseif actor.isBuilding or not actor.isResting then
+            elseif not actor.isResting then
                 Schedule(actor, step + 1)
             end
         end
     end
+end
+
+-- Returns Whether A Unit Attacks A Creep Whose Health Is Forecast, Since What Heroes Do To Each Other Changes None
+local function IsAttackingCreep(actor, scene)
+    local target = scene.byUnit[actor.targetUnit]
+
+    return target ~= nil and target.isCreep
 end
 
 -- Has A Unit Go On With What It Is Doing At Present
@@ -282,7 +242,7 @@ local function Begin(actor, scene)
 
     actor.x, actor.y, actor.strideX, actor.strideY, actor.walkStep = actor.startX, actor.startY, 0, 0, nil
     actor.foe, actor.turnStep, actor.deathStep = foe, nil, nil
-    actor.isInSight, actor.isStrongest = actor.time == scene.time, IsStrongest(actor.isOwn)
+    actor.isStrongest = IsStrongest(actor.isOwn)
     actor.isSwinging, actor.isResting, actor.isIdle = false, false, actor.isBuilding and targetUnit == nil
     actor.readyStep = actor.firstReadyStep
 
@@ -308,8 +268,6 @@ local function Begin(actor, scene)
         -- The Target Has Just Died, Which Breaks Off The Swing
         actor.readyStep = 0
         Schedule(actor, 1)
-    elseif actor.isBuilding then
-        Schedule(actor, 0)
     else
         actor.isResting = targetUnit ~= nil
         Schedule(actor, actor.freeStep)
@@ -359,23 +317,17 @@ local function PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUn
 
         -- Nobody Knows How Long A Player Goes On Attacking
         if actor.isPlayers and actor.turnStep ~= nil then
-            playedCourse.isCertain = playedCourse.isCertain and actor.foe == nil
+            local isAttacking = IsAttackingCreep(actor, scene)
 
-            if actor.foe == nil or not actor.isStrongest or actor.unit == exceptUnit then
+            playedCourse.isCertain = playedCourse.isCertain and not isAttacking
+
+            if not isAttacking or not actor.isStrongest or actor.unit == exceptUnit then
                 actor.turnStep = nil
             end
         end
 
         if actor.isCreep and actor.time == scene.time then
             playedCourse.records[actor.unit] = actor.record
-        end
-    end
-
-    -- A Unit That Has Lost Its Target Between Two Swings Turns To The Nearest One At That Moment, And Not When It Can Swing Again
-    for _, actor in ipairs(actors) do
-        if actor.targetUnit ~= nil and actor.foe == nil and actor.firstReadyStep > 0 and not actor.isPlayers and (actor.isBuilding or actor.freeStep == 0) then
-            actor.foe = FindFoe(actor, actor.x, actor.y, 0)
-            actor.nextUnit = actor.foe ~= nil and actor.foe.unit or nil
         end
     end
 
@@ -429,7 +381,7 @@ local function AreBothSidesOpen(future, weakest)
     local scene = future.scene
 
     for _, actor in ipairs(scene.actors) do
-        if actor.isPlayers and actor.canStrike and actor.unit ~= future.attackingHero and scene.byUnit[actor.targetUnit] ~= nil then
+        if actor.isPlayers and actor.canStrike and actor.unit ~= future.attackingHero and IsAttackingCreep(actor, scene) then
             isOwnSideOpen, isOtherSideOpen = isOwnSideOpen or actor.isOwn, isOtherSideOpen or not actor.isOwn
         end
     end
@@ -455,7 +407,7 @@ local function GetCourse(future, isOwnSideStrongest, isOtherSideStrongest)
     return courses[name]
 end
 
--- Returns The Courses Between Which The Truth Lies, Which Are Worked Out At The First Question About Them
+-- Returns The Courses That Are Played, Which Are Worked Out At The First Question About Them
 local function GetCourses(future)
     if future.courses == nil then
         local weakest = GetCourse(future, false, false)
@@ -465,7 +417,7 @@ local function GetCourses(future)
         if not weakest.isCertain then
             table.insert(future.courses, GetCourse(future, true, true))
 
-            -- A Creep Lives Longest If Only Its Own Side Goes On, And Dies First If Only The Other One Does
+            -- A Creep Tends To Live Longest If Only Its Own Side Goes On, And To Die First If Only The Other One Does
             if AreBothSidesOpen(future, weakest) then
                 table.insert(future.courses, GetCourse(future, true, false))
                 table.insert(future.courses, GetCourse(future, false, true))
@@ -518,22 +470,23 @@ function forecast.Update()
         local scene = GetScene(teamBrain ~= nil and teamBrain.forecasts or ownForecasts, hero:GetPosition(), radius)
         local actor = scene.byUnit[hero]
 
-        present = { time = scene.time, scene = scene, attackingHero = actor ~= nil and scene.byUnit[actor.targetUnit] ~= nil and hero or nil }
+        present = { time = scene.time, scene = scene, attackingHero = actor ~= nil and IsAttackingCreep(actor, scene) and hero or nil }
     end
 end
 
--- Returns What Would Come Of Hits Of The Bot's Own, Each With "target", "time", "lowest", And "highest", To Be Handed To The Questions Below In The Same Step, Or Nothing If It Cannot Tell About One Of The Targets
+-- Returns What Would Come Of Hits Of The Bot's Own, Each With "target", "time", "lowest", And "highest", To Be Handed To The Questions Below In The Same Step
+-- If It Cannot Tell About One Of The Targets, The Questions Answer Nothing For What This Returns, Which Is Never Nothing Itself, Since They Take That For No Hits At All
 -- A Swing Of The Bot's Own That Is In Progress Is In No Forecast, So It Has To Be One Of The Hits To Count
 function forecast.TryHits(hits)
     if present == nil or present.time ~= HoN.GetGameTime() then
-        return nil
+        return {}
     end
 
     local tried = {}
 
     for _, hit in ipairs(hits) do
         if not CanTell(present, hit.target) then
-            return nil
+            return {}
         end
 
         table.insert(tried, { target = GetCreep(present.scene, hit.target), step = CountSteps(hit.time - present.time), lowest = hit.lowest, highest = hit.highest })
@@ -542,7 +495,8 @@ function forecast.TryHits(hits)
     return { time = present.time, scene = present.scene, attackingHero = present.attackingHero, hits = tried }
 end
 
--- Returns The Lowest And The Highest Health That The Bot Would See A Creep Have At A Time, Before Whatever Lands At That Very Time, Or Nothing If It Cannot Tell, As With A Future Of An Earlier Step
+-- Returns The Lowest And The Highest Health That The Bot Would See A Creep Have At A Time In The Courses That Are Played, Before Whatever Lands At That Very Time, Or Nothing If It Cannot Tell, As With A Future Of An Earlier Step
+-- What Happens Can Lie Outside Of Them, If A Unit Turns To A Creep That It Did Not Attack, If Units Arrive Late, Or If A Shot Misses
 function forecast.GetHealth(creep, time, future)
     future = future or present
 
@@ -562,7 +516,8 @@ function forecast.GetHealth(creep, time, future)
     return lowest, highest
 end
 
--- Returns When Others Kill A Creep At The Earliest And At The Latest, Without The Latter If They May Not Do So Within The Forecast, And Nothing If They Do Not At All, Or If The Bot Cannot Tell, As With A Future Of An Earlier Step
+-- Returns When Others Kill A Creep At The Earliest And At The Latest In The Courses That Are Played, Without The Latter If They May Not Do So Within The Forecast, And Nothing If They Do Not At All, Or If The Bot Cannot Tell, As With A Future Of An Earlier Step
+-- What Happens Can Lie Outside Of Them, As With The Health
 function forecast.GetDeathTime(creep, future)
     future = future or present
 
