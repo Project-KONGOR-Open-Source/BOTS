@@ -448,6 +448,62 @@ function checks.Two_Masters_Do_Not_Hold_Each_Other_In_Broken_Swings()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Delay_Goes_On_While_The_Plan_Wavers()
+    local hero = SendToArena(object)
+    local delay = 400
+    local Plan = object.farming.Plan
+    local frameCount = 0
+
+    Replace(object.levels, 'GetDelay', function() return delay end)
+
+    -- The Plan Forgets The Creep In Every Fourth Frame
+    Replace(object.farming, 'Plan', function()
+        local plan = Plan()
+
+        frameCount = frameCount + 1
+
+        return frameCount % 4 == 0 and {} or plan
+    end)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
+    }
+
+    -- The Hero Has To Swing Twice
+    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 1.8)
+
+    -- Returns How Long After The Given Time The Hero Attacks The Creep
+    local function WaitForAttack(time)
+        WaitFor('the attack', 5, function() return hero:GetBehavior():GetType() == 'Attack' end)
+
+        return HoN.GetGameTime() - time
+    end
+
+    local lateness = WaitForAttack(HoN.GetGameTime())
+
+    if lateness > delay + 200 then
+        error('the hero attacks after ' .. lateness .. ' milliseconds')
+    end
+
+    -- Once The Plan Holds Still, Only The Delay Of The Second Swing Is Left
+    Replace(object.farming, 'Plan', Plan)
+    WaitFor('the first hit', 5, function() return hero:GetAttackTiming().readyTime ~= nil end)
+    WaitFor('the hero to be ready again', 5, function() return hero:GetAttackTiming().readyTime == nil end)
+
+    local readyTime = HoN.GetGameTime()
+
+    WaitFor('the second swing', 5, function() return hero:GetAttackTiming().impactTime ~= nil end)
+
+    lateness = HoN.GetGameTime() - readyTime
+
+    if lateness < delay or lateness > delay + 200 then
+        error('the second swing begins after ' .. lateness .. ' milliseconds')
+    end
+
+    WaitFor('the death of the creep', 5, function() return IsDead(creeps[1]) end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_Out_Of_Reach_Is_Walked_To_In_Time()
     local hero = SendToArena(object)
     local kills = hero:GetCreepKills()

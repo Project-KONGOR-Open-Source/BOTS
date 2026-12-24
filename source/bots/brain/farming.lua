@@ -486,13 +486,17 @@ end
 -- The Orders For It
 -----------------------------------------------------------------------------
 
--- Whom The Hero Swung At In The Frame Before, Whom It Is To Attack Now, And Since When
-local formerSwungAtUnit, dueUnit, dueTime
+-- Whom The Hero Swung At In The Frame Before
+local formerSwungAtUnit
 
--- Has The Hero Make A New Error With Its Next Swing At A Creep, Once A Swing At It Has Struck
+-- Has The Hero Notice A Creep Anew, And Make A New Error With Its Next Swing At It, Once A Swing At It Has Struck
 local function EndSwing()
     if formerSwungAtUnit ~= nil and swungAtUnit == nil and fighter.readyStep > 0 then
         levels.Forget(formerSwungAtUnit)
+
+        if known[formerSwungAtUnit] ~= nil then
+            known[formerSwungAtUnit].noticedTime = nil
+        end
     end
 
     formerSwungAtUnit = swungAtUnit
@@ -509,16 +513,13 @@ local function IsDue(swing)
 
     -- A Hero That Cannot Swing Again Yet Has Nothing To Begin, Unless It Has To Walk
     if not isWanted or fighter.readyStep > 0 and creep.isInReach then
-        dueUnit = nil
-
         return false
     end
 
-    if swing.target ~= dueUnit then
-        dueUnit, dueTime = swing.target, now
-    end
+    -- The Hero Notices A Creep Only Once, Even If The Plan Wants Something Else In Between
+    creep.noticedTime = creep.noticedTime or now
 
-    return now >= dueTime + levels.GetDelay(swing.target)
+    return now >= creep.noticedTime + levels.GetDelay(swing.target)
 end
 
 -- Gives The Order For The First Swing Of The Plan, If One Is Needed, And Returns Whether The Hero Is Busy With It; An Order To Attack Also Has The Hero Walk Up To The Creep
