@@ -18,7 +18,7 @@ local swingingAngle, walkingAngle = 90, 120
 -- An Attack Reaches From The Corner Of The Square Around One Unit To That Of The Other
 local cornerDistance = math.sqrt(2)
 
--- What This Bot Has Read From Definitions While It Had No Team Brain
+-- What This Bot Has Read From Definitions While It Had No Team Brain, With FALSE For What Could Not Be Read
 local ownReadings = {}
 
 -- Returns What Is Known From The Definitions Of Units And Projectiles, By Their Names; The Match Server Reads A File For Each Definition, So The Bots Of A Team Keep What They Have Read For Each Other
@@ -68,44 +68,98 @@ local function FindChild(node, name, attribute, value)
     end
 end
 
--- Returns What The Definition Of A Unit Says About Its Attacks
+-- Reads An Action Of A Script, Whose Two Values Can Be Numbers, Each With One For Each Level, Or Names Of Variables
+local function ReadAction(node)
+    return {
+        name = node.name,
+        operation = node.attributes.op,
+        first = ReadLevels(node.attributes.a, ReadName),
+        second = ReadLevels(node.attributes.b, ReadName)
+    }
+end
+
+local function ReadUnitAttack(definition)
+    local attributes = definition.attributes
+    local piercing = FindChild(FindChild(definition, 'onattackingdamageevent'), 'setvalue', 'name', 'damage_armorpiercepercent')
+    local againstHeroes = FindChild(FindChild(definition, 'onattackpreimpact'), 'cantarget', 'targetscheme', 'enemy_heroes')
+    local actionsAgainstHeroes = {}
+
+    -- A Modifier Can Give Back The Turning That The Definition Takes Away, And No Call Tells Whether It Is In Force, But The Only Hero With One Rides Nearly All The Time
+    local turns = attributes.canrotate ~= 'false' or FindChild(definition, 'modifier', 'canrotate', 'true') ~= nil
+
+    for _, action in ipairs(againstHeroes ~= nil and againstHeroes.children or {}) do
+        table.insert(actionsAgainstHeroes, ReadAction(action))
+    end
+
+    return {
+        projectiles = ReadLevels(attributes.attackprojectile, ReadName),
+        forwardOffsets = ReadLevels(attributes.attackoffset, ReadForwardOffset),
+        turningPerStep = turns and (tonumber(attributes.turnrate) or 0) * stepLength / 1000 or 0,
+        canWalk = attributes.movespeed ~= nil and attributes.ismobile ~= 'false',
+        aggroRange = tonumber(attributes.aggrorange),
+        piercing = piercing ~= nil and ReadAction(piercing) or nil,
+        actionsAgainstHeroes = actionsAgainstHeroes
+    }
+end
+
+-- Returns What The Definition Of A Unit Says About Its Attacks, Or Nothing If It Cannot Be Read
 local function GetUnitAttack(unit)
     local readings, typeName = GetReadings(), unit:GetTypeName()
 
     if readings[typeName] == nil then
         local definition = HoN.GetDefinition(typeName)
-        local attributes = definition.attributes
-        local piercing = FindChild(FindChild(definition, 'onattackingdamageevent'), 'setvalue', 'name', 'damage_armorpiercepercent')
-        local againstHeroes = FindChild(FindChild(definition, 'onattackpreimpact'), 'cantarget', 'targetscheme', 'enemy_heroes')
 
-        readings[typeName] = {
-            projectiles = ReadLevels(attributes.attackprojectile, ReadName),
-            forwardOffsets = ReadLevels(attributes.attackoffset, ReadForwardOffset),
-            turningPerStep = (tonumber(attributes.turnrate) or 0) * stepLength / 1000,
-            canWalk = attributes.movespeed ~= nil,
-            aggroRange = tonumber(attributes.aggrorange),
-            ignoredArmour = ReadLevels(piercing ~= nil and piercing.attributes.b or nil, tonumber),
-            actionsAgainstHeroes = againstHeroes ~= nil and againstHeroes.children or {}
-        }
+        readings[typeName] = definition ~= nil and ReadUnitAttack(definition)
     end
 
-    return readings[typeName]
+    return readings[typeName] or nil
 end
 
--- Works Out What The Script Of A Unit, Such As A Tower, Adds To Its Hits On Enemy Heroes
-local function GetDamageAgainstHeroes(unitAttack)
+-- Works Out An Action Of A Unit's Script, Or Returns Nothing If It Has An Operation Or A Variable That Is Not Known Here
+local function WorkOut(action, unit, variables)
+    local first, second = GetForLevel(action.first, unit), GetForLevel(action.second, unit)
+
+    first, second = variables[first] or tonumber(first), variables[second] or tonumber(second)
+
+    if action.operation == nil then
+        return first
+    elseif first == nil or second == nil then
+        return nil
+    elseif action.operation == 'add' then
+        return first + second
+    elseif action.operation == 'mult' then
+        return first * second
+    end
+end
+
+-- Returns The Share Of The Target's Armour That A Unit, Such As A Tower, Ignores, Or Nothing If It Cannot Be Worked Out
+local function GetIgnoredArmour(unit, unitAttack)
+    if unitAttack.piercing == nil then
+        return 0
+    end
+
+    return WorkOut(unitAttack.piercing, unit, { damage_armorpiercepercent = 0 })
+end
+
+-- Returns What The Script Of A Unit, Such As A Tower, Adds To Its Hits On Enemy Heroes, Or Nothing If It Cannot Be Worked Out
+local function GetDamageAgainstHeroes(unit, unitAttack)
     local variables = { time = HoN.GetMatchTime(), result = 0 }
     local damage = 0
 
     for _, action in ipairs(unitAttack.actionsAgainstHeroes) do
-        local first = variables[action.attributes.a] or tonumber(action.attributes.a)
-        local second = variables[action.attributes.b] or tonumber(action.attributes.b)
-        local value = action.attributes.op == 'mult' and first * second or first + second
+        if action.name == 'evaluate' or action.name == 'bonusdamageadd' then
+            variables.result = WorkOut(action, unit, variables)
+        else
+            -- Every Action Leaves A Result, But That Of Any Other One Is Not Known Here
+            variables.result = nil
+        end
 
-        if action.name == 'evaluate' then
-            variables.result = value
-        elseif action.name == 'bonusdamageadd' then
-            damage = damage + value
+        if action.name == 'bonusdamageadd' then
+            if variables.result == nil then
+                return nil
+            end
+
+            damage = damage + variables.result
         end
     end
 
@@ -134,17 +188,22 @@ local function GetAngle(unit, position, targetPosition)
     return math.deg(math.abs(math.atan2(heading.x * direction.y - heading.y * direction.x, heading.x * direction.x + heading.y * direction.y)))
 end
 
--- Returns The Speed Of A Unit's Projectile, In Game Units Per Second, Or Nothing For A Unit Without One
+-- Returns The Speed Of A Unit's Projectile, In Game Units Per Second, Or Nothing For A Unit Without One And If The Bot Cannot Know It
 function attack.GetProjectileSpeed(unit)
-    local readings, projectile = GetReadings(), GetForLevel(GetUnitAttack(unit).projectiles, unit)
+    local readings, unitAttack = GetReadings(), GetUnitAttack(unit)
+    local projectile = unitAttack ~= nil and GetForLevel(unitAttack.projectiles, unit) or nil
 
     if projectile == nil then
         return nil
     end
 
-    readings[projectile] = readings[projectile] or tonumber(HoN.GetDefinition(projectile).attributes.speed)
+    if readings[projectile] == nil then
+        local definition = HoN.GetDefinition(projectile)
 
-    return readings[projectile]
+        readings[projectile] = definition ~= nil and tonumber(definition.attributes.speed) or false
+    end
+
+    return readings[projectile] or nil
 end
 
 -- Returns The Lowest And The Highest Damage Of A Hit After The Multiplier And The Armour, Or Nothing If The Bot Cannot Know It
@@ -157,15 +216,28 @@ function attack.GetDamage(attacker, target)
     end
 
     local unitAttack = GetUnitAttack(attacker)
-    local ignoredArmour = GetForLevel(unitAttack.ignoredArmour, attacker)
+
+    if unitAttack == nil then
+        return nil
+    end
+
+    local ignoredArmour = GetIgnoredArmour(attacker, unitAttack)
+    local bonus = 0
+
+    if target:IsHero() and target:GetTeam() ~= attacker:GetTeam() then
+        bonus = GetDamageAgainstHeroes(attacker, unitAttack)
+    end
+
+    if ignoredArmour == nil or bonus == nil then
+        return nil
+    end
 
     -- Armour Below Zero Helps The Attacker, So It Is Never Ignored
-    if ignoredArmour ~= nil and resistance > 0 then
+    if resistance > 0 then
         resistance = resistance * (1 - ignoredArmour) / (1 - resistance * ignoredArmour)
     end
 
     local share = multiplier * (1 - resistance)
-    local bonus = target:IsHero() and target:GetTeam() ~= attacker:GetTeam() and GetDamageAgainstHeroes(unitAttack) or 0
 
     return (lowest + bonus) * share, (highest + bonus) * share
 end
@@ -178,9 +250,15 @@ function attack.GetLandingTime(attacker, target)
         return nil
     end
 
+    local unitAttack, projectileSpeed = GetUnitAttack(attacker), attack.GetProjectileSpeed(attacker)
+
+    -- Without The Speed Of Its Projectile, A Unit Would Seem To Strike From Nearby
+    if unitAttack == nil or #unitAttack.projectiles > 0 and projectileSpeed == nil then
+        return nil
+    end
+
     local now = HoN.GetGameTime()
     local position = attacker:GetPosition()
-    local unitAttack = GetUnitAttack(attacker)
     local angle = GetAngle(attacker, position, targetPosition)
     local distance = Vector3.Distance2D(position, targetPosition)
     local turningPerStep = attacker:IsImmobilized() and 0 or unitAttack.turningPerStep
@@ -214,13 +292,11 @@ function attack.GetLandingTime(attacker, target)
         steps = CountSteps(waitingSteps * stepLength + attacker:GetAdjustedAttackActionTime())
     end
 
-    local projectileSpeed = attack.GetProjectileSpeed(attacker)
-
     if projectileSpeed ~= nil then
-        -- Nearly Every Unit Has Turned To The Target By The Time Its Projectile Starts In Front Of It
+        -- Nearly Every Unit Has Turned To The Target By The Time Its Projectile Starts In Front Of It, From Where It Flies Back To A Closer Target
         local forwardOffset = GetForLevel(unitAttack.forwardOffsets, attacker) or 0
 
-        steps = steps + math.max(1, CountSteps((distance - forwardOffset) / projectileSpeed * 1000))
+        steps = steps + math.max(1, CountSteps(math.abs(distance - forwardOffset) / projectileSpeed * 1000))
     end
 
     return now + steps * stepLength
