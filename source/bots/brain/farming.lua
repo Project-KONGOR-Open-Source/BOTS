@@ -63,7 +63,8 @@ local function GetFighter(unit, timing)
         projectileDistance = projectileSpeed ~= nil and projectileSpeed * stepLength / 1000 or nil,
         actionSteps = CountSteps(unit:GetAdjustedAttackActionTime()),
         cooldownSteps = CountSteps(unit:GetAdjustedAttackCooldown()),
-        readyStep = timing.readyTime ~= nil and CountSteps(timing.readyTime - now) or 0
+        -- A Swing Costs Nothing Until It Strikes, So A Hero That Is In One Can Begin Another At Once
+        readyStep = timing.impactTime == nil and timing.readyTime ~= nil and CountSteps(timing.readyTime - now) or 0
     }
 end
 

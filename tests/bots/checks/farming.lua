@@ -375,6 +375,48 @@ function checks.Creep_Is_Not_Prepared_For_An_Enemy_Hero()
     Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5 bots2:BrainGlaciusBot@5
+function checks.Enemy_Hero_In_A_Swing_Counts_As_One_That_Is_Ready()
+    local hero = SendToArena(object)
+    local enemy, enemyID = BringEnemy(arena + east * 700)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
+    }
+
+    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 1.8)
+
+    local health, swingCount, wasSwinging = creeps[1]:GetHealth(), 0, false
+
+    -- The Enemy Hero Swings At The Creep Again And Again, And Breaks Off Each Swing Before It Strikes
+    for _ = 1, 100 do
+        local impactTime = enemy:GetHeroUnit():GetAttackTiming().impactTime
+
+        if impactTime == nil then
+            Testing.OrderAttack(enemyID, entityIDs[1])
+        elseif impactTime - HoN.GetGameTime() <= 2 * object.attack.stepLength then
+            Testing.OrderHold(enemyID)
+        end
+
+        if impactTime ~= nil and not wasSwinging then
+            swingCount = swingCount + 1
+        end
+
+        wasSwinging = impactTime ~= nil
+        coroutine.yield()
+
+        if creeps[1]:GetHealth() < health then
+            error('the hero has left the creep to the enemy hero during its swing ' .. swingCount)
+        end
+    end
+
+    if swingCount < 5 then
+        error('the enemy hero has only swung ' .. swingCount .. ' times')
+    end
+
+    Testing.Delete(entityIDs[1])
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Two_Masters_Do_Not_Hold_Each_Other_In_Broken_Swings()
     local enemy = GetBots(GetEnemyTeam())[1]
