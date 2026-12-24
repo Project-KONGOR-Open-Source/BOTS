@@ -173,7 +173,8 @@ object.oncombatevent = object.oncombateventOverride
 ----------------------------------
 -- Use Shield
 ----------------------------------
-local function UseShield(botBrain, bCheckNearAllies)
+-- The "Shield" Bursts At A Position Today, And Then Holds And Weakens The Enemies Around It
+local function UseShield(botBrain, bCheckNearAllies, tTargets)
 	local nManaThresholdAlone = 0.90
 	local nManaThresholdNearAllies = 0.50
 	local nNumAlliesRequired = 2
@@ -184,8 +185,12 @@ local function UseShield(botBrain, bCheckNearAllies)
 		-- Assess if shield is worth casting
 		if ( unitSelf:GetManaPercent() > nManaThresholdAlone) or ( bCheckNearAllies and
 				unitSelf:GetManaPercent() > nManaThresholdNearAllies and core.NumberElements(tLocalAllyHeroes) > nNumAlliesRequired )  then
-			-- Order shield cast
-			return core.OrderAbilityEntity(botBrain, abilShield, unitSelf)
+			for nUID,unitEnemy in pairs(tTargets) do
+				if core.CanSeeUnit(botBrain, unitEnemy) and core.IsUnitInRange(unitSelf, unitEnemy, abilShield:GetRange()) then
+					-- Order shield cast
+					return core.OrderAbilityPosition(botBrain, abilShield, unitEnemy:GetPosition())
+				end
+			end
 		end
 	end
 	return false
@@ -261,6 +266,11 @@ local function HarassHeroExecuteOverride(botBrain)
 		end
 	end
 	
+	--Shield
+	if not bActionTaken then
+		bActionTaken = UseShield(botBrain, true, {unitTarget})
+	end
+	
 	if not bActionTaken then
 		return object.harassExecuteOld(botBrain)
 	end
@@ -282,7 +292,7 @@ local function AttackCreepsExecuteOverride(botBrain)
 	--Shield
 	if not bActionTaken then
 		-- Don't bother checking support utility if we're just hitting creeps
-		bActionTaken = UseShield(botBrain, false)
+		bActionTaken = UseShield(botBrain, false, core.localUnits["EnemyHeroes"])
 	end
 	
 	if not bActionTaken then
@@ -301,7 +311,7 @@ function behaviorLib.customPushExecute(botBrain)
 	local bSuccess = false
 	
 	--Shield
-	bSuccess = UseShield(botBrain, true)
+	bSuccess = UseShield(botBrain, true, core.localUnits["EnemyCreeps"])
 	
 	--Extinguish
 	if not bSuccess then
@@ -340,7 +350,7 @@ function behaviorLib.CustomRetreatExecute(botBrain)
 	--Shield
 	if not bSuccess then
 		-- Might as well throw up a defensive shield if we have high mana or teammates nearby
-		bSuccess = UseShield(botBrain, true)
+		bSuccess = UseShield(botBrain, true, tLocalEnemyHeroes)
 	end
 	
 	return bSuccess
