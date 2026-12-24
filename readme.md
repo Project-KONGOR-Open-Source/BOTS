@@ -79,7 +79,7 @@ The report has four parts:
 
 A denied creep counts as a deny only. The game's own statistics count it as a creep kill too, so add the last hits and the denies before you compare the two.
 
-The `servers` folder beside the report holds everything the match servers wrote, including the logs that say why one failed. Delete it when you no longer need it. The report is written again after every match, so you can look into it on the way. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
+The `servers` folder beside the report holds everything the match servers wrote, including the logs that explain why one failed. Delete it when you no longer need it. The report is written again after every match, so you can look into it on the way. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
 
 Stop a run with Ctrl+C, which ends its match servers too, and keeps the report of the matches that were over. If you close the window instead, the match servers go on unseen. Each ends by itself once it has run for some minutes longer than `-MinuteLimit` says, by the clock of the computer. To be rid of them sooner, end the processes named `hon`, except those of a game or a match server of your own.
 
