@@ -198,9 +198,13 @@ local function FindFall(creep, isHighest, health)
     local healths = isHighest and creep.highestHealths or creep.lowestHealths
     local first, last = 0, stepCount
 
+    GetHealth(creep, first)
     GetHealth(creep, last)
 
-    if healths[last] > health then
+    -- A Creep That Nobody Attacks Can Have Healed Above This By The End
+    if healths[first] <= health then
+        return first
+    elseif healths[last] > health then
         return math.huge
     end
 

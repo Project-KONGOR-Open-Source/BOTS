@@ -348,26 +348,35 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_Is_Not_Prepared_For_An_Enemy_Hero()
     local hero = SendToArena(object)
-    local _, enemyID = BringEnemy(arena + east * 700)
+    local enemy, enemyID = BringEnemy(arena + east * 700)
     local kills = hero:GetCreepKills()
 
     local creeps, entityIDs = SpawnCreeps {
         { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
     }
 
-    -- More Than One Hit Of Either Hero Does, And Less Than Two
-    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 1.8)
+    -- Makes Sure That The Hero Leaves The Creep Alone
+    local function ExpectNoHit(what)
+        local health = creeps[1]:GetHealth()
 
-    local health = creeps[1]:GetHealth()
+        for _ = 1, 60 do
+            coroutine.yield()
 
-    for _ = 1, 100 do
-        coroutine.yield()
-
-        -- A Creep Heals On Its Own
-        if creeps[1]:GetHealth() < health then
-            error('the hero has left the creep to the enemy hero, who does the rest with one hit')
+            -- A Creep Heals On Its Own
+            if creeps[1]:GetHealth() < health then
+                error('the hero has left the creep to the enemy hero, who does the rest with one hit, ' .. what)
+            end
         end
     end
+
+    local lowest, highest = object.attack.GetDamage(hero, creeps[1])
+    local _, enemyHighest = object.attack.GetDamage(enemy:GetHeroUnit(), creeps[1])
+
+    -- The Two Heroes Together Can Kill The Creep, But Not Any More Once It Has Healed For Some Seconds
+    LowerHealth(creeps[1], entityIDs[1], highest + enemyHighest - 2)
+    ExpectNoHit('although it can still heal')
+    LowerHealth(creeps[1], entityIDs[1], lowest * 1.8)
+    ExpectNoHit('whether or not it heals')
 
     Testing.Kill(enemyID)
     WaitFor('the death of the creep once the enemy hero is gone', 10, function() return IsDead(creeps[1]) end)
