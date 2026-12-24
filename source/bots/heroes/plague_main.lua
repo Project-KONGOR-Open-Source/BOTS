@@ -266,11 +266,6 @@ local function HarassHeroExecuteOverride(botBrain)
 		end
 	end
 	
-	--Shield
-	if not bActionTaken then
-		bActionTaken = UseShield(botBrain, true, {unitTarget})
-	end
-	
 	if not bActionTaken then
 		return object.harassExecuteOld(botBrain)
 	end
