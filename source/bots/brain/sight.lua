@@ -191,6 +191,7 @@ local function Remember(actor, time)
 end
 
 -- Returns Whether A Hit Can Miss, As A Shot Does Now And Then That Goes Uphill; Creeps Of A Lane Never Miss Each Other
+-- The Chance Is That From Where Both Stand Now, Even For A Hit That Lands Much Later
 local function CanMiss(actor, foe)
     local missChance = not (actor.isOfLane and foe.isOfLane) and actor.unit:GetMissChance(foe.unit) or 0
 
