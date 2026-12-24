@@ -11,7 +11,7 @@ local attack, forecast, levels, map = object.attack, object.forecast, object.lev
 local units, alive = 0x01, 0x20
 
 -- The Match Goes On In Steps, And All Times Here Are Counted In Them, From The Present One, Which Is The Step 0
-local stepLength = attack.stepLength
+local stepLength, CountSteps = attack.stepLength, attack.CountSteps
 
 -- How Far Ahead The Hero Plans, Which Is As Far As The Forecast Reaches
 local horizon = 6000
@@ -19,9 +19,6 @@ local stepCount = horizon / stepLength
 
 -- An Own Creep Can Be Denied Once Its Health Is Below This Share, Which No Call Tells
 local deniableShare = 0.5
-
--- An Attack Reaches From The Corner Of The Square Around One Unit To That Of The Other
-local cornerDistance = math.sqrt(2)
 
 -- How Likely The Hero Is To Take A Creep When It Strikes Together With Those Who Would Kill It
 local drawShare = 0.35
@@ -47,10 +44,6 @@ local known = {}
 -- What Holds For The Hero In This Frame
 local now, hero, heroX, heroY, stride, forwardOffset, projectileDistance
 local actionSteps, cooldownSteps, readyStep, swungAtUnit
-
-local function CountSteps(duration)
-    return max(0, ceil(duration / stepLength))
-end
 
 -- Notes How The Hero Is At Present, And Returns Whether It Can Attack
 local function LookAtHero()
@@ -90,7 +83,7 @@ local function LookAtCreep(creep, isOwn)
     end
 
     local landingTime = attack.GetLandingTime(hero, unit)
-    local position, reach = unit:GetPosition(), hero:GetAttackRange() + (hero:GetBoundsRadius() + unit:GetBoundsRadius()) * cornerDistance
+    local position, reach = unit:GetPosition(), hero:GetAttackRange() + (hero:GetBoundsRadius() + unit:GetBoundsRadius()) * attack.cornerDistance
     local distance = sqrt((position.x - heroX) ^ 2 + (position.y - heroY) ^ 2)
 
     if landingTime == nil or distance > reach and IsBehindTower(position, 1 - reach / distance) then
