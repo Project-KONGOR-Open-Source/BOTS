@@ -448,6 +448,48 @@ function checks.Two_Masters_Do_Not_Hold_Each_Other_In_Broken_Swings()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Only_An_Attack_On_A_Creep_Is_Broken_Off()
+    local hero = SendToArena(object)
+    local enemy = BringEnemy(arena + east * 400)
+
+    local creeps = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + north * 350 }
+    }
+
+    Replace(object.brain, 'Act', function() end)
+
+    -- Returns What The Hero Does After It Has Been Told To Take No Creep, And Whether That Has Kept It Busy
+    local function ActWithoutPlan()
+        local isBusy = object.farming.Act({})
+
+        coroutine.yield()
+        coroutine.yield()
+
+        return hero:GetBehavior():GetType(), isBusy
+    end
+
+    object:OrderEntity(hero, 'Attack', enemy:GetHeroUnit())
+    WaitFor('the swing at the enemy hero', 5, function() return hero:GetAttackTiming().impactTime ~= nil end)
+
+    local behaviour, isBusy = ActWithoutPlan()
+
+    Expect('what the hero does that attacks a hero', behaviour, 'Attack')
+    Expect('whether the creeps have kept it busy', isBusy, false)
+
+    object:OrderEntity(hero, 'Attack', creeps[1])
+    WaitFor('the swing at the creep', 5, function() return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creeps[1] end)
+    Expect('what the hero does that attacks a creep', ActWithoutPlan(), 'Hold')
+
+    object:Order(hero, 'Stop')
+    WaitFor('the hero to do something by itself', 5, function()
+        local behaviour = hero:GetBehavior()
+
+        return behaviour ~= nil and behaviour:GetType() ~= 'Hold' and behaviour:GetType() ~= 'Stop'
+    end)
+    Expect('what the hero does that has no order', ActWithoutPlan(), 'Hold')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Delay_Goes_On_While_The_Plan_Wavers()
     local hero = SendToArena(object)
     local delay = 400

@@ -522,23 +522,33 @@ local function IsDue(swing)
     return now >= creep.noticedTime + levels.GetDelay(swing.target)
 end
 
+-- Returns Whether The Hero Attacks A Creep, Or Can Attack Whatever It Likes, As One Without Orders Does
+local function IsAttackingCreep(behaviour)
+    if behaviour == nil then
+        return false
+    end
+
+    local orderType = behaviour:GetType()
+
+    return orderType == 'Aggro' or orderType == 'Attack' and known[behaviour:GetTarget()] ~= nil
+end
+
 -- Gives The Order For The First Swing Of The Plan, If One Is Needed, And Returns Whether The Hero Is Busy With It; An Order To Attack Also Has The Hero Walk Up To The Creep
 function farming.Act(plan)
     local behaviour, swing = hero:GetBehavior(), plan[1]
-    local orderType = behaviour ~= nil and behaviour:GetType() or nil
 
     EndSwing()
 
     if IsDue(swing) then
-        if orderType ~= 'Attack' or behaviour:GetTarget() ~= swing.target then
+        if behaviour == nil or behaviour:GetType() ~= 'Attack' or behaviour:GetTarget() ~= swing.target then
             object:OrderEntity(hero, 'Attack', swing.target)
         end
 
         return true
     end
 
-    -- A Swing That Is Of No Use Any More Is Broken Off, And A Hero Without Orders After An Attack Would Attack By Itself
-    if orderType ~= nil and orderType ~= 'Hold' and orderType ~= 'Move' then
+    -- A Swing That Is Of No Use Any More Is Broken Off
+    if IsAttackingCreep(behaviour) then
         object:Order(hero, 'Hold')
 
         return true
