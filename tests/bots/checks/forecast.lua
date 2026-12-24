@@ -135,6 +135,40 @@ local function WaitUntil(time)
     WaitFor('the time to pass', 10, function() return HoN.GetGameTime() >= time end)
 end
 
+local function DeleteAll(uniqueIDs)
+    for _, uniqueID in ipairs(uniqueIDs) do
+        Testing.Delete(uniqueID)
+    end
+end
+
+-- Has An Enemy Siege Creep On The Hill Attack A Creep In The Riverbed, And Returns The Creep, The Attacker's ID, And The IDs Of All That Has To Be Deleted Afterwards
+local function AttackFromTheFog(place)
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', riverbed)
+
+    -- The Enemy Sees Down Through A Courier, And Nobody On The Bot's Team Sees Up The Hill, But Whoever Strikes Comes Into Sight For A Moment
+    local courierID = Testing.SpawnUnit('Pet_FlyngCourier', -1, GetEnemyTeam(), riverbed.x, riverbed.y)
+    local attackerID = Testing.SpawnUnit(GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionSiege' or 'Creep_HellbourneSiege', -1, GetEnemyTeam(), place.x, place.y)
+
+    Testing.Stun(creepID, 60000)
+
+    -- An Order To Attack What The Enemy Does Not See Yet Is Lost
+    WaitUntil(HoN.GetGameTime() + 500)
+    Testing.OrderAttack(attackerID, creepID)
+
+    return creep, attackerID, { attackerID, courierID, creepID }
+end
+
+-- Waits Until The Bot Sees An Enemy Siege Creep At The Place, And Returns It
+local function WaitForSiegeCreep(place)
+    return WaitFor('the attacker to strike', 10, function()
+        for _, unit in pairs(HoN.GetUnitsInRadius(place, 100, units + alive)) do
+            if unit:GetTypeName():find('Siege') then
+                return unit
+            end
+        end
+    end)
+end
+
 -- Returns The Health Of A Creep That Was In Sight Before, Or Nothing If The Bot Cannot See Any More How It Is
 local function GetTrueHealth(creep)
     if not creep:IsValid() or creep:IsAlive() == false then
@@ -530,27 +564,8 @@ function checks.Attacker_That_Strikes_From_The_Fog_Is_Not_Ready_Again()
     KeepHeroesAtHome()
     PutHero(object, riverbed - Vector3.Create(0, 600))
 
-    local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', riverbed)
-
-    -- The Enemy Sees Down Through A Courier, And Nobody On The Bot's Team Sees Up The Hill, But Whoever Strikes Comes Into Sight For A Moment
-    local courierID = Testing.SpawnUnit('Pet_FlyngCourier', -1, GetEnemyTeam(), riverbed.x, riverbed.y)
-    local attackerName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionSiege' or 'Creep_HellbourneSiege'
-    local attackerID = Testing.SpawnUnit(attackerName, -1, GetEnemyTeam(), hilltop.x, hilltop.y)
-
-    Testing.Stun(creepID, 60000)
-
-    -- An Order To Attack What The Enemy Does Not See Yet Is Lost
-    WaitUntil(HoN.GetGameTime() + 500)
-    Testing.OrderAttack(attackerID, creepID)
-
-    local attacker = WaitFor('the attacker to strike', 10, function()
-        for _, unit in pairs(HoN.GetUnitsInRadius(hilltop, 100, units + alive)) do
-            if unit:GetTypeName() == attackerName then
-                return unit
-            end
-        end
-    end)
-
+    local creep, _, created = AttackFromTheFog(hilltop)
+    local attacker = WaitForSiegeCreep(hilltop)
     local damage, health, time = object.attack.GetDamage(attacker, creep), creep:GetHealth(), HoN.GetGameTime()
 
     Expect('whether the game tells that the attacker is not ready', attacker:GetAttackTiming().readyTime, nil)
@@ -580,9 +595,7 @@ function checks.Attacker_That_Strikes_From_The_Fog_Is_Not_Ready_Again()
     WaitUntil(later)
     ExpectHealthBetween('the health after the second shot', creep, health - 2.5 * damage, health - 1.5 * damage)
 
-    Testing.Delete(attackerID)
-    Testing.Delete(courierID)
-    Testing.Delete(creepID)
+    DeleteAll(created)
 end
 
 function checks.Shot_That_Is_Seen_Before_Its_Attacker_Counts_Once()
@@ -590,16 +603,8 @@ function checks.Shot_That_Is_Seen_Before_Its_Attacker_Counts_Once()
     PutHero(object, riverbed - Vector3.Create(0, 600))
 
     -- The Attacker Stands Right Behind The Edge Of What The Bot's Team Sees, So Its Shot Leaves The Fog At Once
-    local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', riverbed)
-    local courierID = Testing.SpawnUnit('Pet_FlyngCourier', -1, GetEnemyTeam(), riverbed.x, riverbed.y)
-    local attackerID = Testing.SpawnUnit(GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionSiege' or 'Creep_HellbourneSiege', -1, GetEnemyTeam(), hillEdge.x, hillEdge.y)
+    local creep, _, created = AttackFromTheFog(hillEdge)
     local damage, count = nil, 0
-
-    Testing.Stun(creepID, 60000)
-
-    -- An Order To Attack What The Enemy Does Not See Yet Is Lost
-    WaitUntil(HoN.GetGameTime() + 500)
-    Testing.OrderAttack(attackerID, creepID)
 
     WaitFor('three shots that are seen before their attacker', 20, function()
         for _, projectile in ipairs(HoN.GetProjectiles(riverbed, 1000)) do
@@ -626,9 +631,30 @@ function checks.Shot_That_Is_Seen_Before_Its_Attacker_Counts_Once()
         return count == 4
     end)
 
-    Testing.Delete(attackerID)
-    Testing.Delete(courierID)
-    Testing.Delete(creepID)
+    DeleteAll(created)
+end
+
+function checks.Attacker_That_Is_Out_Of_Sight_For_A_Moment_Has_Not_Struck_Again()
+    KeepHeroesAtHome()
+    PutHero(object, riverbed - Vector3.Create(0, 600))
+
+    local creep, attackerID, created = AttackFromTheFog(hillEdge)
+    local attacker = WaitForSiegeCreep(hillEdge)
+    local damage, health = object.attack.GetDamage(attacker, creep), creep:GetHealth()
+
+    -- After The Hit, The Attacker Still Rests For A While
+    WaitFor('the hit', 5, function() return creep:GetHealth() < health - damage / 2 end)
+    Testing.ApplyState(attackerID, 'State_Pet_Stealth', 2 * object.attack.stepLength)
+    WaitFor('the attacker to go out of sight', 1, function() return attacker:GetPosition() == nil end)
+    WaitFor('the attacker to be seen again', 1, function() return attacker:GetPosition() ~= nil end)
+    Expect('whom the attacker still attacks', attacker:GetAttackTarget(), creep)
+    Expect('whether the game tells that the attacker is not ready', attacker:GetAttackTiming().readyTime, nil)
+    object.forecast.Update()
+
+    -- The Attacker Is Not Ready Again Until Long After That
+    ExpectAtLeast('the lowest health soon after', object.forecast.GetHealth(creep, HoN.GetGameTime() + 1000), creep:GetHealth() - rounding)
+
+    DeleteAll(created)
 end
 
 function checks.Attacker_Out_Of_Sight_Goes_On()

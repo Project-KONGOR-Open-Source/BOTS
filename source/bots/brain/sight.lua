@@ -125,7 +125,9 @@ local function LookAt(actor, time)
     end
 
     -- Whoever Can Swing Does So At Once, So An Enemy That Comes Into Sight Without A Swing Has Just Struck From The Fog, And The Game Does Not Tell When It Is Ready Again
-    local hasStruckUnseen = turningSteps == 0 and not isKnown and not actor.isOwn and actor.canStrike
+    -- One That Was Out Of Sight Only For A Moment Is Still Not Ready After The Same Strike
+    local isStillWaiting = actor.hiddenReadyTime ~= nil and actor.hiddenReadyTime > time
+    local hasStruckUnseen = turningSteps == 0 and not isKnown and not isStillWaiting and not actor.isOwn and actor.canStrike
 
     if hasStruckUnseen then
         -- The Game Shows Whoever Has Struck Only In The Step After Its Shot
