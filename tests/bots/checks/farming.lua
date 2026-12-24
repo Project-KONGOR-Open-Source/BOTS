@@ -332,17 +332,20 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_That_Nobody_Else_Would_Kill_Is_Taken()
     local hero = SendToArena(object)
-    local kills = hero:GetCreepKills()
 
-    local creeps, entityIDs = SpawnCreeps {
-        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
-    }
+    -- How Many Hits Of The Hero Each Creep Withstands
+    for _, hitCount in ipairs { 1.8, 2.8 } do
+        local kills = hero:GetCreepKills()
 
-    -- More Than One Hit Of The Hero Does, And Less Than Two
-    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 1.8)
-    WaitFor('the death of the creep', 10, function() return IsDead(creeps[1]) end)
-    coroutine.yield()
-    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+        local creeps, entityIDs = SpawnCreeps {
+            { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
+        }
+
+        LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * hitCount)
+        WaitFor('the death of a creep that withstands ' .. hitCount .. ' hits', 10, function() return IsDead(creeps[1]) end)
+        coroutine.yield()
+        Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

@@ -296,11 +296,21 @@ local function IsLostToRival(creep, hitCount, firstStep, lastStep)
     return false
 end
 
--- Returns Whether A Hit That Lands In A Step And Only Prepares A Creep, As The Last One Of This Many, Lets The Hero Take It With The Next One
-local function IsPreparing(creep, hitCount, landingStep)
-    local nextStep = landingStep + fighter.cooldownSteps
+-- Returns Whether A Hit That Lands In A Step And Only Prepares A Creep Lets The Hero Take It With One Of The Swings That Are Left After It, Either The Next One Or One After More Such Hits
+local function IsPreparing(creep, preparingCount, landingStep, swingsLeft)
+    for hitCount = preparingCount + 1, min(preparingLimit, preparingCount + swingsLeft) do
+        local nextStep = landingStep + fighter.cooldownSteps
 
-    return not IsLostToRival(creep, hitCount, landingStep, nextStep) and FindTakingStep(creep, hitCount, nextStep) ~= nil
+        if IsLostToRival(creep, hitCount, landingStep, nextStep) then
+            return false
+        elseif FindTakingStep(creep, hitCount, nextStep) ~= nil then
+            return true
+        end
+
+        landingStep = nextStep
+    end
+
+    return false
 end
 
 -----------------------------------------------------------------------------
@@ -313,7 +323,7 @@ local creeps = {}
 -- The Swings That Are Being Tried, And The Best Ones So Far
 local triedCreeps, triedSteps, triedTakes = {}, {}, {}
 local bestCreeps, bestSteps, bestTakes = {}, {}, {}
-local bestWorth, bestCount, searchCount
+local bestWorth, bestCount, searchCount, depthLimit
 
 local Search
 
@@ -370,11 +380,11 @@ local function TryCreep(depth, creep, x, y, walkingStep, swingStep, worth, worth
     end
 
     -- A Hit In Advance Is Of Use When It Does Not Take The Creep Yet, But Lets The Hero Take It Later; A Creep That Can Wait Is Left Alone, Unless The Swing At It Has Begun Already
-    if depth == swingLimit or preparingCount == preparingLimit or creep.canWait and not isSwungAt or (takingStep == landingStep and share == 1) then
+    if depth == depthLimit or preparingCount == preparingLimit or creep.canWait and not isSwungAt or (takingStep == landingStep and share == 1) then
         return
     end
 
-    if IsPreparing(creep, preparingCount + 1, landingStep) then
+    if IsPreparing(creep, preparingCount, landingStep, depthLimit - depth) then
         creep.preparingCount = preparingCount + 1
         AddSwing(depth, creep, false, landingStep, landingStep - swingSteps, x, y, worth - preparingCost * creep.judgedWorth + stayingWorth, worthLeft)
         creep.preparingCount = preparingCount
@@ -383,7 +393,7 @@ end
 
 -- Tries Every Order Of Swings That Can Follow The Ones Before It, From Where The Hero Is Then, Once It Can Walk And Once It Can Swing Again
 function Search(depth, x, y, walkingStep, swingStep, worth, worthLeft)
-    if depth > swingLimit or worth + worthLeft <= bestWorth then
+    if depth > depthLimit or worth + worthLeft <= bestWorth then
         return
     end
 
@@ -449,7 +459,12 @@ function farming.Plan()
     end
 
     bestWorth, bestCount, searchCount = 0, 0, 0
-    Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, worthLeft)
+
+    -- Tries Each First Swing On Its Own Before What Can Follow It, So That None Is Left Out If The Search Has To Stop Early
+    for _, limit in ipairs { 1, swingLimit } do
+        depthLimit = limit
+        Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, worthLeft)
+    end
 
     for index = 1, bestCount do
         local creep, step = bestCreeps[index], bestSteps[index]
