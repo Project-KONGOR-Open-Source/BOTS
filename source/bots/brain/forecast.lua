@@ -10,7 +10,7 @@ local forecast = object.forecast
 local units, buildings, heroes, alive = 0x01, 0x02, 0x04, 0x20
 
 -- The Match Goes On In Steps, And Everything Here Is Counted In Them, From The Present One, Which Is The Step 0
-local stepLength = object.attack.stepLength
+local stepLength, CountSteps = object.attack.stepLength, object.attack.CountSteps
 
 -- How Far Ahead The Forecast Reaches
 local horizon = 6000
@@ -22,24 +22,17 @@ local lookingSteps = 11
 -- Bots Whose Heroes Are No Farther Apart Than This Share A Forecast, In Game Units
 local sharedDistance = 500
 
--- An Attack Reaches From The Corner Of The Square Around One Unit To That Of The Other
-local cornerDistance = math.sqrt(2)
-
 local ceil, floor, max, min, sqrt = math.ceil, math.floor, math.max, math.min, math.sqrt
 
 -- What This Bot Works Out While It Has No Team Brain
 local ownForecasts = {}
 
--- What Is Known At Present, Or Nothing While The Hero Is Dead
+-- What Can Happen If The Hero Does Not Help, Or Nothing While It Is Dead
 local present
 
 -----------------------------------------------------------------------------
 -- What The Bot Sees
 -----------------------------------------------------------------------------
-
-local function CountSteps(duration)
-    return max(0, ceil(duration / stepLength))
-end
 
 -- Returns What Is Known About A Unit, With What Never Changes About It
 local function GetActor(known, unit)
@@ -49,44 +42,31 @@ local function GetActor(known, unit)
         return known[uniqueID]
     end
 
-    local isBuilding = unit:IsBuilding()
-    local isPlayers = not isBuilding and (unit:IsHero() or unit:GetOwnerPlayerID() ~= nil)
     local projectileSpeed = object.attack.GetProjectileSpeed(unit)
     local projectileName, forwardOffset = object.attack.GetProjectile(unit)
 
     known[uniqueID] = {
         unit = unit,
-        team = unit:GetTeam(),
-        isBuilding = isBuilding,
-        -- What A Player Controls Does What The Player Wants
-        isPlayers = isPlayers,
-        isCreep = not isBuilding and not isPlayers,
-        corner = unit:GetBoundsRadius() * cornerDistance,
+        isBuilding = unit:IsBuilding(),
+        corner = unit:GetBoundsRadius() * object.attack.cornerDistance,
         aggroRange = object.attack.GetAggroRange(unit) or 0,
         projectileDistance = projectileSpeed ~= nil and projectileSpeed * stepLength / 1000 or nil,
         forwardOffset = forwardOffset,
         projectileName = projectileName,
-        damages = {}
+        damages = {},
+        -- What Is In The Air On Its Way To The Unit
+        flights = {}
     }
 
     return known[uniqueID]
 end
 
--- Counts From The Beginning Of A Unit's Last Swing When It Strikes, When It Can Do Something Else, And When It Can Swing Again
-local function CountFromSwing(actor, swingTime, time)
-    local impactTime = swingTime + actor.actionTime
-
+-- Counts From The Beginning Of A Unit's Last Swing When It Strikes, If It Has Not Done So Yet, When It Can Do Something Else, And When It Can Swing Again
+local function CountFromSwing(actor, swingTime, time, isSwinging)
+    actor.countedTime = time
     actor.swingTime = swingTime
     actor.firstSwingStep = floor((swingTime - time) / stepLength + 0.5)
-
-    -- What Is Due Between Two Steps Happens In The Later One
-    if impactTime > time - stepLength then
-        actor.hitStep = CountSteps(impactTime - time)
-    else
-        actor.hitStep = nil
-        actor.launchTime, actor.launchTargetUnit = impactTime, actor.targetUnit
-    end
-
+    actor.hitStep = isSwinging and CountSteps(swingTime + actor.actionTime - time) or nil
     actor.freeStep = CountSteps(swingTime + actor.duration - time)
     actor.firstReadyStep = CountSteps(swingTime + actor.cooldown - time)
 end
@@ -108,6 +88,13 @@ local function LookAt(actor, time)
 
     actor.movementX, actor.movementY = isKnown and position.x - actor.startX or 0, isKnown and position.y - actor.startY or 0
     actor.time = time
+
+    -- A Player Can Take Over A Creep, And What A Player Controls Does What The Player Wants
+    actor.team = unit:GetTeam()
+    actor.isOwn = actor.team == object:GetTeam()
+    actor.isPlayers = not actor.isBuilding and (unit:IsHero() or unit:GetOwnerPlayerID() ~= nil)
+    actor.isCreep = not actor.isBuilding and not actor.isPlayers
+
     actor.startX, actor.startY = position.x, position.y
     actor.headingX, actor.headingY = heading.x, heading.y
     actor.stride = (actor.isBuilding or unit:IsImmobilized()) and 0 or unit:GetMoveSpeed() * stepLength / 1000
@@ -119,36 +106,69 @@ local function LookAt(actor, time)
     actor.canStrike = not unit:IsStunned() and not unit:IsDisarmed()
     actor.damages = {}
 
+    -- Only A Swing That Has Struck Costs A Cooldown, So This Is Whom The Unit Has Struck, Or Launched Its Projectile At, In The Last Step
+    local hasStruck = isKnown and actor.hitStep ~= nil and timing.impactTime == nil and timing.readyTime ~= nil
+
+    actor.struckUnit = hasStruck and actor.targetUnit or nil
+
     -- Between Two Swings A Unit May Name No Target, But Goes On With The One It Had If It Goes On At All
     if targetUnit ~= actor.targetUnit and (targetUnit ~= nil or timing.readyTime == nil) then
         actor.targetUnit, actor.nextUnit = targetUnit, nil
     end
 
     if timing.impactTime ~= nil then
-        CountFromSwing(actor, timing.impactTime - actor.actionTime, time)
+        CountFromSwing(actor, timing.impactTime - actor.actionTime, time, true)
     elseif timing.readyTime ~= nil then
-        CountFromSwing(actor, timing.readyTime - actor.cooldown, time)
+        CountFromSwing(actor, timing.readyTime - actor.cooldown, time, false)
     else
-        CountFromSwing(actor, time - max(actor.duration, actor.cooldown), time)
+        CountFromSwing(actor, time - max(actor.duration, actor.cooldown), time, false)
     end
+
+    -- Whoever Attacks Is Seen Again With Its Next Hit, Or At Least Its Projectile Is, So A Player's Unit That Is Not Has Stopped
+    actor.nextHitTime = actor.swingTime + (actor.hitStep == nil and max(actor.duration, actor.cooldown) or 0) + actor.actionTime
 
     return true
 end
 
 -- Takes A Unit That Went Out Of Sight For Still Attacking, And Returns Whether That Makes Sense
 local function Remember(actor, time)
-    if actor.isPlayers or actor.unit:GetHealth() ~= nil then
+    if actor.countedTime == time then
+        return true
+    elseif actor.unit:GetHealth() ~= nil or actor.isPlayers and time - 2 * stepLength >= actor.nextHitTime then
         return false
     end
 
-    local cycle = max(actor.duration, actor.cooldown)
+    actor.struckUnit = actor.hitStep == 0 and time - actor.countedTime == stepLength and actor.targetUnit or nil
 
-    CountFromSwing(actor, actor.swingTime + floor((time - actor.swingTime) / cycle) * cycle, time)
+    local cycle = max(actor.durationSteps, actor.cooldownSteps) * stepLength
+    local swingTime = actor.swingTime + floor((time - actor.swingTime) / cycle) * cycle
+
+    CountFromSwing(actor, swingTime, time, swingTime + actor.actionTime > time - stepLength)
 
     return true
 end
 
--- Returns How Many Steps A Projectile Needs, Which Follows Its Target
+-- Returns The Lowest And The Highest Damage That A Hit Does, Where One That Cannot Be Known Goes From Nothing To The Most That The Unit Was Seen To Do, Or To Any Damage At All
+local function GetHit(actor, foe)
+    local damage = actor.damages[foe]
+
+    if damage == nil then
+        local lowest, highest = object.attack.GetDamage(actor.unit, foe.unit)
+
+        if lowest ~= nil then
+            actor.highestDamage = max(actor.highestDamage or 0, highest)
+        else
+            lowest, highest = 0, actor.highestDamage or math.huge
+        end
+
+        damage = { lowest, highest }
+        actor.damages[foe] = damage
+    end
+
+    return damage[1], damage[2]
+end
+
+-- Returns How Many Steps A Projectile Needs That Follows Its Target
 local function CountFlight(fromX, fromY, toX, toY, movementX, movementY, forwardOffset, speed)
     local width = sqrt((toX - fromX) * (toX - fromX) + (toY - fromY) * (toY - fromY))
 
@@ -162,29 +182,130 @@ local function CountFlight(fromX, fromY, toX, toY, movementX, movementY, forward
     return max(1, ceil(math.abs(width - forwardOffset) / max(1, speed - leaving)))
 end
 
--- Returns The Lowest And The Highest Damage That A Hit Does
-local function GetHit(actor, foe)
-    local damages = actor.damages
-    local damage = damages[foe]
+-- Moves A Projectile That The Bot Does Not See On To The Present Step, And Returns Whether It Has Not Reached Its Target Yet
+local function Fly(flight, target, distance)
+    local deltaX, deltaY = target.startX - flight.x, target.startY - flight.y
+    local width = sqrt(deltaX * deltaX + deltaY * deltaY)
 
-    if damage == nil then
-        damage = { object.attack.GetDamage(actor.unit, foe.unit) }
-        damages[foe] = damage
+    if width > 0 then
+        flight.x, flight.y = flight.x + deltaX * distance / width, flight.y + deltaY * distance / width
     end
 
-    return damage[1] or 0, damage[2] or 0
+    return distance < width
 end
 
-local function AddLanding(scene, step, target, source)
-    local lowest, highest = GetHit(source, target)
+-- Notes A Projectile That A Unit Has Launched In The Last Step, In Which Neither Of The Two Has Moved Since
+local function Launch(actor, target, time)
+    local lowest, highest = GetHit(actor, target)
+    local flight = {
+        source = actor,
+        typeName = actor.projectileName,
+        isOwn = actor.isOwn,
+        x = actor.startX,
+        y = actor.startY,
+        time = time,
+        distance = actor.projectileDistance,
+        lowest = lowest,
+        highest = highest,
+        -- What Was Launched Out Of Sight Is Only Supposed To Be There
+        isSeen = actor.time == time,
+        isListed = false
+    }
 
-    table.insert(scene.landings, { step = step, target = target, lowest = lowest, highest = highest })
+    Fly(flight, target, actor.forwardOffset)
+    table.insert(target.flights, flight)
+end
+
+-- Takes The Flight Of A Projectile Out Of Those Before, The Newest First, Because The Oldest Can Have Landed Meanwhile
+local function TakeFlight(flights, projectile)
+    for index = #flights, 1, -1 do
+        local flight = flights[index]
+        local isSameSource = flight.source ~= nil and projectile.source == flight.source.unit
+
+        -- The Look Of A Hero Can Change Its Projectile, Which Then Has Another Name
+        if isSameSource and not flight.isListed or (isSameSource or projectile.source == nil) and projectile.typeName == flight.typeName then
+            return table.remove(flights, index)
+        end
+    end
+end
+
+-- Returns What A Projectile Does Whose Launch The Bot Has Not Seen
+local function Identify(known, projectile, target, time)
+    local source = projectile.source ~= nil and GetActor(known, projectile.source) or nil
+    local lowest, highest = 0, nil
+
+    if source == nil then
+        -- Any Unit Out Of Sight With Such Projectiles Can Have Launched It
+        for _, actor in pairs(known) do
+            if actor.time ~= time and actor.projectileName == projectile.typeName and actor.team == projectile.team then
+                highest = max(highest or 0, actor.highestDamage or math.huge)
+            end
+        end
+    elseif source.projectileName == projectile.typeName then
+        lowest, highest = GetHit(source, target)
+    end
+
+    -- Nobody Knows What Else Is In The Air, Such As The Projectile Of An Ability
+    return { source = source, isOwn = projectile.team == object:GetTeam(), lowest = lowest, highest = highest or math.huge }
+end
+
+-- Finds Out What Is On Its Way To A Creep, From What The Bot Sees In The Air, And From What It Knows To Have Been Launched
+local function FollowFlights(known, target, projectiles, time)
+    local former, flights = target.flights, {}
+
+    for _, projectile in ipairs(projectiles or {}) do
+        local flight = TakeFlight(former, projectile) or Identify(known, projectile, target, time)
+
+        -- The Launch Was Only Supposed Until Now
+        if flight.isSeen == false then
+            flight.lowest, flight.highest = GetHit(flight.source, target)
+        end
+
+        flight.typeName, flight.distance = projectile.typeName, projectile.speed * stepLength / 1000
+        flight.x, flight.y, flight.time = projectile.position.x, projectile.position.y, time
+        flight.isSeen, flight.isListed = true, true
+        table.insert(flights, flight)
+    end
+
+    for _, flight in ipairs(former) do
+        local isFlying = flight.time == time or Fly(flight, target, flight.distance * (time - flight.time) / stepLength)
+
+        flight.time = time
+
+        -- What The Bot Would See If It Were Still There Has Landed
+        if isFlying and (flight.isSeen and not flight.isListed or not HoN.CanSeePosition(Vector3.Create(flight.x, flight.y))) then
+            table.insert(flights, flight)
+        end
+    end
+
+    for _, flight in ipairs(flights) do
+        flight.step = CountFlight(flight.x, flight.y, target.startX, target.startY, target.movementX, target.movementY, 0, flight.distance) - 1
+    end
+
+    target.flights, target.followedTime = flights, time
+end
+
+-- Returns All Projectiles That The Bot Sees, By Their Targets
+local function GetProjectiles()
+    local projectiles = {}
+
+    for _, projectile in ipairs(HoN.GetProjectiles(Vector3.Create(), math.huge)) do
+        local target = projectile.target
+
+        -- What Circles Around A Unit Has No Speed, And Does Not Fly To It
+        if target ~= nil and projectile.speed ~= nil then
+            projectiles[target] = projectiles[target] or {}
+            table.insert(projectiles[target], projectile)
+        end
+    end
+
+    return projectiles
 end
 
 -- Looks At Everybody Who Can Take Part In The Fights Around A Place
 local function LookAround(shared, centre, radius)
     local time, neutralTeam = HoN.GetGameTime(), HoN.GetNeutralTeam()
-    local scene = { time = time, x = centre.x, y = centre.y, radius = radius, actors = {}, byUnit = {}, landings = {}, courses = {} }
+    local scene = { time = time, x = centre.x, y = centre.y, radius = radius, actors = {}, byUnit = {}, courses = {} }
     local known = shared.actors
 
     for _, unit in pairs(HoN.GetUnitsInRadius(centre, radius, units + buildings + heroes + alive)) do
@@ -201,45 +322,38 @@ local function LookAround(shared, centre, radius)
 
     for uniqueID, actor in pairs(known) do
         if actor.time ~= time then
-            if actor.time == nil or time - actor.time > horizon or not actor.unit:IsValid() or actor.unit:IsAlive() == false then
+            if actor.time == nil or time - actor.time > horizon or not actor.unit:IsValid() then
                 known[uniqueID] = nil
-            elseif scene.byUnit[actor.targetUnit] ~= nil and Remember(actor, time) then
+            elseif actor.unit:IsAlive() ~= false and scene.byUnit[actor.targetUnit] ~= nil and Remember(actor, time) then
                 table.insert(scene.actors, actor)
                 scene.byUnit[actor.unit] = actor
             end
         end
     end
 
-    -- What Is In The Air Lands, Whatever Happens To Whoever Has Launched It
-    local launched = {}
+    for _, actor in ipairs(scene.actors) do
+        local target, struck = scene.byUnit[actor.targetUnit], scene.byUnit[actor.struckUnit]
 
-    for _, projectile in ipairs(HoN.GetProjectiles(centre, radius)) do
-        local source, target = projectile.source, projectile.target and scene.byUnit[projectile.target]
+        -- What A Hit Does Can Be Told Only Before The Unit Dies Or Goes Out Of Sight, But Its Projectile May Land Later
+        if target ~= nil and target.isCreep then
+            GetHit(actor, target)
+        end
 
-        if source ~= nil and target ~= nil and target.isCreep then
-            local actor = GetActor(known, source)
-
-            -- An Ability Has Projectiles Of Its Own
-            if projectile.typeName == actor.projectileName then
-                local position = projectile.position
-
-                launched[actor] = true
-                AddLanding(scene, CountFlight(position.x, position.y, target.startX, target.startY, target.movementX, target.movementY, 0, actor.projectileDistance) - 1, target, actor)
+        -- What Is In The Air Lands, Whatever Happens To Whoever Has Launched It
+        if struck ~= nil then
+            if struck.isCreep and struck.followedTime ~= time and actor.projectileDistance ~= nil then
+                Launch(actor, struck, time)
             end
+
+            actor.struckUnit = nil
         end
     end
 
-    -- A Projectile Can Be Out Of Sight While The Bot Knows That It Was Launched
+    shared.projectiles = shared.projectiles or GetProjectiles()
+
     for _, actor in ipairs(scene.actors) do
-        local target = scene.byUnit[actor.launchTargetUnit]
-
-        if actor.projectileDistance ~= nil and target ~= nil and target.isCreep and not launched[actor] then
-            local flight = CountFlight(actor.startX, actor.startY, target.startX, target.startY, target.movementX, target.movementY, actor.forwardOffset, actor.projectileDistance)
-            local step = ceil((actor.launchTime - time) / stepLength) + flight
-
-            if step >= 0 then
-                AddLanding(scene, step, target, actor)
-            end
+        if actor.isCreep and actor.followedTime ~= time then
+            FollowFlights(known, actor, shared.projectiles[actor.unit], time)
         end
     end
 
@@ -253,8 +367,16 @@ end
 -- The Actors Of The Course That Is Being Worked Out, And In Which Step Each Of Them Does Something, And What Lands
 local actors, turns, landings
 
--- Whether It Is The Course In Which Everything Strikes That May, And Whether The Other Course Would Be The Same
-local isStrongest, isCertain
+-- The Course Itself, And Whether The Own Side And The Other One Are At Their Strongest In It, Or At Their Weakest
+local playedCourse, isOwnStrongest, isOtherStrongest
+
+local function IsStrongest(isOwn)
+    if isOwn then
+        return isOwnStrongest
+    end
+
+    return isOtherStrongest
+end
 
 local function Schedule(actor, step)
     actor.turnStep = step
@@ -306,7 +428,8 @@ local function FindFoe(actor, x, y, step)
     for index = 1, #actors do
         local other = actors[index]
 
-        if other.team ~= team and other.deathStep == nil and not other.isPlayers then
+        -- Nobody Attacks What Is Out Of The Sight Of Its Team
+        if other.team ~= team and other.deathStep == nil and not other.isPlayers and (other.isInSight or not actor.isOwn) then
             local otherX, otherY = GetPlace(other, step)
             local distance = sqrt((otherX - x) * (otherX - x) + (otherY - y) * (otherY - y)) - other.corner
 
@@ -383,8 +506,8 @@ local function Decide(actor, step)
         end
 
         -- A Tower That Had Nothing To Do May Notice A Creep Only When It Looks Around The Next Time
-        if actor.isIdle and not isStrongest then
-            actor.isIdle, isCertain = false, false
+        if actor.isIdle and not actor.isStrongest then
+            actor.isIdle, playedCourse.isCertain = false, false
             Schedule(actor, step + lookingSteps)
 
             return
@@ -420,12 +543,12 @@ local function Decide(actor, step)
     end
 
     -- Whoever Has To Walk Can Be Held Up By Others Who Stand In The Way
-    local isLate = actor.walkStep ~= nil and not isStrongest
+    local isLate = actor.walkStep ~= nil and actor.stride > 0 and not actor.isStrongest
 
     Stand(actor, x, y)
 
     if isLate then
-        isCertain = false
+        playedCourse.isCertain = false
         Schedule(actor, step + lookingSteps)
     elseif actor.readyStep > step then
         Schedule(actor, actor.readyStep)
@@ -434,12 +557,19 @@ local function Decide(actor, step)
     end
 end
 
-local function ChooseDamage(lowest, highest)
+-- Returns The Damage Of A Hit In This Course, And Notes If It Is Another One In Other Courses
+local function ChooseDamage(isOwn, lowest, highest)
     if lowest ~= highest then
-        isCertain = false
+        playedCourse.isCertain = false
+
+        if isOwn then
+            playedCourse.isOwnSideOpen = true
+        else
+            playedCourse.isOtherSideOpen = true
+        end
     end
 
-    return isStrongest and highest or lowest
+    return IsStrongest(isOwn) and highest or lowest
 end
 
 -- Lets A Swing Do Its Damage, Or Launch Its Projectile
@@ -447,7 +577,7 @@ local function Hit(actor, step)
     local foe = actor.foe
 
     if foe.isCreep then
-        local damage, flight = ChooseDamage(GetHit(actor, foe)), 0
+        local damage, flight = ChooseDamage(actor.isOwn, GetHit(actor, foe)), 0
 
         if actor.projectileDistance ~= nil then
             local x, y = GetPlace(actor, step)
@@ -471,7 +601,7 @@ local function Die(creep, step)
     for index = 1, #actors do
         local actor = actors[index]
 
-        if actor.foe == creep and actor.deathStep == nil then
+        if actor.foe == creep and actor.deathStep == nil and actor.canStrike then
             if actor.isSwinging then
                 -- A Swing That Is Broken Off Costs Nothing, But It Takes A Step To Notice
                 actor.isSwinging, actor.readyStep = false, step
@@ -490,6 +620,7 @@ local function Begin(actor, scene)
 
     actor.x, actor.y, actor.strideX, actor.strideY, actor.walkStep = actor.startX, actor.startY, 0, 0, nil
     actor.foe, actor.turnStep, actor.deathStep = foe, nil, nil
+    actor.isInSight, actor.isStrongest = actor.time == scene.time, IsStrongest(actor.isOwn)
     actor.isSwinging, actor.isResting, actor.isIdle = false, false, actor.isBuilding and targetUnit == nil
     actor.readyStep = actor.firstReadyStep
 
@@ -552,30 +683,33 @@ local function TakeHits(landing, step)
     end
 end
 
--- Works Out What Happens, Either With Every Player's Unit Attacking On Except One And The Hardest Hits, Or With No Further Swing Of Theirs And The Weakest Hits, And With Hits That The Bot Thinks Of Adding
-local function PlayOut(scene, strikesHardest, exceptUnit, hits)
-    local course = {}
+-- Works Out What Happens If Each Side Is At Its Strongest, Where Its Players Attack On And All Its Hits Are The Hardest, Or At Its Weakest, Where They Do Not Swing Again And All Its Hits Are The Weakest
+-- Leaves Out The Further Swings Of One Unit, And Adds Hits That The Bot Thinks Of
+local function PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUnit, hits)
+    actors, turns, landings = scene.actors, {}, {}
+    isOwnStrongest, isOtherStrongest = isOwnSideStrongest, isOtherSideStrongest
 
-    actors, turns, landings, isStrongest, isCertain = scene.actors, {}, {}, strikesHardest, true
+    -- Whether All Other Courses Would Be The Same, And Of Which Sides The Hits Would Differ In Them
+    playedCourse = { records = {}, isCertain = true, isOwnSideOpen = false, isOtherSideOpen = false }
 
     for _, actor in ipairs(actors) do
         Begin(actor, scene)
 
         -- Nobody Knows How Long A Player Goes On Attacking
         if actor.isPlayers and actor.turnStep ~= nil then
-            isCertain = isCertain and actor.foe == nil
+            playedCourse.isCertain = playedCourse.isCertain and actor.foe == nil
 
-            if actor.foe == nil or not isStrongest or actor.unit == exceptUnit then
+            if actor.foe == nil or not actor.isStrongest or actor.unit == exceptUnit then
                 actor.turnStep = nil
             end
         end
 
         if actor.isCreep and actor.time == scene.time then
-            course[actor.unit] = actor.record
+            playedCourse.records[actor.unit] = actor.record
         end
     end
 
-    -- Who Has Lost His Target Between Two Swings Turns To The Nearest One At That Moment, And Not When He Can Swing Again
+    -- A Unit That Has Lost Its Target Between Two Swings Turns To The Nearest One At That Moment, And Not When It Can Swing Again
     for _, actor in ipairs(actors) do
         if actor.targetUnit ~= nil and actor.foe == nil and actor.firstReadyStep > 0 and not actor.isPlayers and (actor.isBuilding or actor.freeStep == 0) then
             actor.foe = FindFoe(actor, actor.x, actor.y, 0)
@@ -583,16 +717,19 @@ local function PlayOut(scene, strikesHardest, exceptUnit, hits)
         end
     end
 
-    for _, landing in ipairs(scene.landings) do
-        Land(landing.step, landing.target, ChooseDamage(landing.lowest, landing.highest))
+    for _, actor in ipairs(actors) do
+        if actor.isCreep then
+            for _, flight in ipairs(actor.flights) do
+                -- A Player May Have Stopped Before A Launch That Nobody Saw
+                local lowest = (flight.isSeen or not flight.source.isPlayers) and flight.lowest or 0
+
+                Land(flight.step, actor, ChooseDamage(flight.isOwn, lowest, flight.highest))
+            end
+        end
     end
 
     for _, hit in ipairs(hits or {}) do
-        local target = scene.byUnit[hit.target]
-
-        if target ~= nil and target.isCreep then
-            Land(CountSteps(hit.time - scene.time), target, ChooseDamage(hit.lowest, hit.highest))
-        end
+        Land(hit.step, hit.target, ChooseDamage(true, hit.lowest, hit.highest))
     end
 
     for step = 0, stepCount - 1 do
@@ -621,33 +758,68 @@ local function PlayOut(scene, strikesHardest, exceptUnit, hits)
         end
     end
 
-    return course
+    return playedCourse
 end
 
--- Returns What Can Happen Around A Hero, Which Is The Same For All Bots Of The Team Except Those That Attack
-local function GetFuture(scene, hero, hits)
-    local actor = scene.byUnit[hero]
-    local key = actor ~= nil and scene.byUnit[actor.targetUnit] ~= nil and hero or scene
-    local courses = hits == nil and scene.courses or {}
+-- Returns Whether It Is Open On Both Sides How Much The Players Strike, Apart From The Bot's Own Hero, Whose Further Swings Are In No Course
+local function AreBothSidesOpen(future, weakest)
+    local isOwnSideOpen, isOtherSideOpen = weakest.isOwnSideOpen, weakest.isOtherSideOpen
+    local scene = future.scene
 
-    if courses.weakest == nil then
-        courses.weakest = PlayOut(scene, false, nil, hits)
-        courses.isCertain = isCertain
+    for _, actor in ipairs(scene.actors) do
+        if actor.isPlayers and actor.canStrike and actor.unit ~= future.attackingHero and scene.byUnit[actor.targetUnit] ~= nil then
+            isOwnSideOpen, isOtherSideOpen = isOwnSideOpen or actor.isOwn, isOtherSideOpen or not actor.isOwn
+        end
     end
 
-    if courses[key] == nil then
-        courses[key] = courses.isCertain and courses.weakest or PlayOut(scene, true, hero, hits)
-    end
-
-    return { time = scene.time, scene = scene, weakest = courses.weakest, strongest = courses[key] }
+    return isOwnSideOpen and isOtherSideOpen
 end
 
--- Returns A Scene Of This Frame That Shows Everything Around A Place, Which Another Bot May Have Looked At Already
+-- Returns A Course In Which Each Side Is At Its Strongest Or At Its Weakest, Which All Bots Of The Team Share Unless It Depends On Their Own Hero Or On Hits That They Try
+local function GetCourse(future, isOwnSideStrongest, isOtherSideStrongest)
+    local scene = future.scene
+    local exceptUnit = isOwnSideStrongest and future.attackingHero or nil
+
+    if future.hits ~= nil then
+        return PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUnit, future.hits)
+    end
+
+    local name = tostring(isOwnSideStrongest) .. ' ' .. tostring(isOtherSideStrongest)
+    local courses = scene.courses[exceptUnit or scene] or {}
+
+    scene.courses[exceptUnit or scene] = courses
+    courses[name] = courses[name] or PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUnit)
+
+    return courses[name]
+end
+
+-- Returns The Courses Between Which The Truth Lies, Which Are Worked Out At The First Question About Them
+local function GetCourses(future)
+    if future.courses == nil then
+        local weakest = GetCourse(future, false, false)
+
+        future.courses = { weakest }
+
+        if not weakest.isCertain then
+            table.insert(future.courses, GetCourse(future, true, true))
+
+            -- A Creep Lives Longest If Only Its Own Side Goes On, And Dies First If Only The Other One Does
+            if AreBothSidesOpen(future, weakest) then
+                table.insert(future.courses, GetCourse(future, true, false))
+                table.insert(future.courses, GetCourse(future, false, true))
+            end
+        end
+    end
+
+    return future.courses
+end
+
+-- Returns A Scene Of This Step That Shows Everything Around A Place, Which Another Bot May Have Looked At Already
 local function GetScene(shared, centre, radius)
     local time = HoN.GetGameTime()
 
     if shared.time ~= time then
-        shared.time, shared.scenes, shared.actors = time, {}, shared.actors or {}
+        shared.time, shared.scenes, shared.actors, shared.projectiles = time, {}, shared.actors or {}, nil
     end
 
     for _, scene in ipairs(shared.scenes) do
@@ -679,7 +851,19 @@ local function GetRecordedHealth(record, step)
     return min(record.maxHealth, health + record.healing * (step - record[index]))
 end
 
--- Looks Again, Which Is To Be Called Once In A Frame
+-- Returns What Is Known About A Creep Whose Health Can Be Told
+local function GetCreep(scene, unit)
+    local actor = scene.byUnit[unit]
+
+    return actor ~= nil and actor.isCreep and actor.time == scene.time and actor or nil
+end
+
+-- Returns Whether A Future Is One Of The Present Step, And Tells About A Creep
+local function CanTell(future, creep)
+    return future ~= nil and future.time == HoN.GetGameTime() and GetCreep(future.scene, creep) ~= nil
+end
+
+-- Looks Again, Which Is To Be Called Once In A Step, Before The Questions Below
 function forecast.Update()
     local hero = object:GetHeroUnit()
 
@@ -690,49 +874,72 @@ function forecast.Update()
 
         -- What The Hero Can Reach Within The Forecast
         local radius = hero:GetMoveSpeed() * horizon / 1000 + hero:GetAttackRange()
+        local scene = GetScene(teamBrain ~= nil and teamBrain.forecasts or ownForecasts, hero:GetPosition(), radius)
+        local actor = scene.byUnit[hero]
 
-        present = GetFuture(GetScene(teamBrain ~= nil and teamBrain.forecasts or ownForecasts, hero:GetPosition(), radius), hero)
+        present = { time = scene.time, scene = scene, attackingHero = actor ~= nil and scene.byUnit[actor.targetUnit] ~= nil and hero or nil }
     end
 end
 
--- Returns What Would Come Of Hits Of The Bot's Own, Each With "target", "time", "lowest", And "highest", To Be Handed To The Questions Below In The Same Frame
+-- Returns What Would Come Of Hits Of The Bot's Own, Each With "target", "time", "lowest", And "highest", To Be Handed To The Questions Below In The Same Step, Or Nothing If It Cannot Tell About One Of The Targets
+-- A Swing Of The Bot's Own That Is In Progress Is In No Forecast, So It Has To Be One Of The Hits To Count
 function forecast.TryHits(hits)
-    if present == nil then
+    if present == nil or present.time ~= HoN.GetGameTime() then
         return nil
     end
 
-    return GetFuture(present.scene, object:GetHeroUnit(), hits)
+    local tried = {}
+
+    for _, hit in ipairs(hits) do
+        if not CanTell(present, hit.target) then
+            return nil
+        end
+
+        table.insert(tried, { target = GetCreep(present.scene, hit.target), step = CountSteps(hit.time - present.time), lowest = hit.lowest, highest = hit.highest })
+    end
+
+    return { time = present.time, scene = present.scene, attackingHero = present.attackingHero, hits = tried }
 end
 
--- Returns The Lowest And The Highest Health That The Bot Would See A Creep Have At A Time, Before Whatever Lands At That Very Time, Or Nothing If It Cannot Tell
+-- Returns The Lowest And The Highest Health That The Bot Would See A Creep Have At A Time, Before Whatever Lands At That Very Time, Or Nothing If It Cannot Tell, As With A Future Of An Earlier Step
 function forecast.GetHealth(creep, time, future)
     future = future or present
 
-    if future == nil or future.weakest[creep] == nil or time > future.time + horizon then
+    if not CanTell(future, creep) or time > future.time + horizon then
         return nil
     end
 
     local step = max(0, (time - future.time) / stepLength)
-    local first, second = GetRecordedHealth(future.strongest[creep], step), GetRecordedHealth(future.weakest[creep], step)
+    local lowest, highest = math.huge, 0
 
-    return min(first, second), max(first, second)
+    for _, course in ipairs(GetCourses(future)) do
+        local health = GetRecordedHealth(course.records[creep], step)
+
+        lowest, highest = min(lowest, health), max(highest, health)
+    end
+
+    return lowest, highest
 end
 
--- Returns When Others Kill A Creep At The Earliest And At The Latest, Without The Latter If They May Not Do So Within The Forecast, And Nothing If They Do Not At All
+-- Returns When Others Kill A Creep At The Earliest And At The Latest, Without The Latter If They May Not Do So Within The Forecast, And Nothing If They Do Not At All, Or If The Bot Cannot Tell, As With A Future Of An Earlier Step
 function forecast.GetDeathTime(creep, future)
     future = future or present
 
-    if future == nil or future.weakest[creep] == nil then
+    if not CanTell(future, creep) then
         return nil
     end
 
-    local first, second = future.strongest[creep].deathStep, future.weakest[creep].deathStep
+    local earliest, latest = stepCount, 0
 
-    if first == nil or second == nil then
-        first = first or second
+    for _, course in ipairs(GetCourses(future)) do
+        local step = course.records[creep].deathStep or stepCount
 
-        return first ~= nil and future.time + first * stepLength or nil
+        earliest, latest = min(earliest, step), max(latest, step)
     end
 
-    return future.time + min(first, second) * stepLength, future.time + max(first, second) * stepLength
+    if earliest == stepCount then
+        return nil
+    end
+
+    return future.time + earliest * stepLength, latest < stepCount and future.time + latest * stepLength or nil
 end

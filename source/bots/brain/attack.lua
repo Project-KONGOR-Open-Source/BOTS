@@ -18,6 +18,8 @@ local swingingAngle, walkingAngle = 90, 120
 -- An Attack Reaches From The Corner Of The Square Around One Unit To That Of The Other
 local cornerDistance = math.sqrt(2)
 
+attack.cornerDistance = cornerDistance
+
 -- What This Bot Has Read From Definitions While It Had No Team Brain, With FALSE For What Could Not Be Read
 local ownReadings = {}
 
@@ -169,9 +171,12 @@ local function GetDamageAgainstHeroes(unit, unitAttack)
     return damage
 end
 
+-- Returns In How Many Steps Something Happens That Is Due After This Time, In Milliseconds
 local function CountSteps(duration)
     return math.max(0, math.ceil(duration / stepLength))
 end
+
+attack.CountSteps = CountSteps
 
 -- Returns In How Many Steps A Unit Turns Until It Looks No Farther Away From The Target Than It May
 local function CountTurningSteps(angle, allowedAngle, turningPerStep)
