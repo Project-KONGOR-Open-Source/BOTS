@@ -291,7 +291,7 @@ end
 object.harassExecuteOld = behaviorLib.HarassHeroBehavior["Execute"]
 behaviorLib.HarassHeroBehavior["Execute"] = HarassHeroExecuteOverride
 
-behaviorLib.StartingItems = {"Item__Bot_Booster", "Item_CrushingClaws", "Item_MarkOfTheNovice", "2 Item_RunesOfTheBlight", "2 Item_ManaPotion"}
+behaviorLib.StartingItems = {"Item_CrushingClaws", "Item_MarkOfTheNovice", "2 Item_RunesOfTheBlight", "2 Item_ManaPotion"}
 behaviorLib.LaneItems = {"Item_BloodChalice", "Item_Marchers", "Item_Striders", "Item_Strength5"} --Item_Strength5 is Fortified Bracelet
 behaviorLib.MidItems = {"Item_PortalKey", "Item_Immunity", "Item_FrostfieldPlate"} --Immunity is Shrunken Head
 behaviorLib.LateItems = {"Item_SpellShards 3", "Item_SolsBulwark", "Item_DaemonicBreastplate", "Item_BehemothsHeart", "Item_Damage9"} --Item_Damage9 is doombringer
