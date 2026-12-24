@@ -14,7 +14,7 @@ local units, heroes, alive = 0x01, 0x04, 0x20
 local stepLength, CountSteps = attack.stepLength, attack.CountSteps
 
 -- How Far Ahead The Hero Plans, Which Is As Far As The Forecast Reaches
-local horizon = 6000
+local horizon = object.sight.horizon
 local stepCount = horizon / stepLength
 
 -- An Own Creep Can Be Denied Once Its Health Is Below This Share, Which No Call Tells
