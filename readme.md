@@ -65,7 +65,7 @@ To measure your own scripts, copy them to the match server first, as described a
 The match server must be recent enough to know line-ups. Such a server has the setting `sv_botAutoMatchSettings`.
 
 - **`-Map` and `-Casual`** choose another map, and Casual rules instead of Normal ones.
-- **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority, and needs more than half a gigabyte of memory. The default leaves room for other work on the computer, but it goes by the cores alone.
+- **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority, and needs its own share of memory. The default leaves room for other work on the computer, but it goes by the cores alone.
 - **`-MinuteLimit`** ends a match that takes longer, in minutes of the match. A low limit is a quick way to look at the lanes only.
 - **`-StartPort`** is the first of the ports that the match servers use, two for each match that runs at the same time. Two runs at the same time need different ones.
 - **`-ReportPath`** is the folder for the report, which must not exist yet. Without it, the tool makes a new one in the temporary folder, and says where.
