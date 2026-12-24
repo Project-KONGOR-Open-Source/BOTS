@@ -101,7 +101,7 @@ end
 local function funcFindItemsOverride(botBrain)
 	object.FindItemsOld(botBrain)
 
-	core.ValidateItem(core.itemPortalKey)
+	core.itemPortalKey = core.ValidateItem(core.itemPortalKey)
 	
 	if core.itemPortalKey then
 		return

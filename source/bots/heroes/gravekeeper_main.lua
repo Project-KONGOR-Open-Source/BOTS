@@ -906,14 +906,14 @@ end
 
 --Function removes any item that is not valid
 local function funcRemoveInvalidItems()
-	core.ValidateItem(core.itemPostHaste)
-	core.ValidateItem(core.itemTablet)
-	core.ValidateItem(core.itemPortalKey)
-	core.ValidateItem(core.itemHellFlower)
-	core.ValidateItem(core.itemSheepstick)
-	core.ValidateItem(core.itemFrostfieldPlate)
-	core.ValidateItem(core.itemSteamboots)
-	core.ValidateItem(core.itemGhostMarchers)
+	core.itemPostHaste = core.ValidateItem(core.itemPostHaste)
+	core.itemTablet = core.ValidateItem(core.itemTablet)
+	core.itemPortalKey = core.ValidateItem(core.itemPortalKey)
+	core.itemHellFlower = core.ValidateItem(core.itemHellFlower)
+	core.itemSheepstick = core.ValidateItem(core.itemSheepstick)
+	core.itemFrostfieldPlate = core.ValidateItem(core.itemFrostfieldPlate)
+	core.itemSteamboots = core.ValidateItem(core.itemSteamboots)
+	core.itemGhostMarchers = core.ValidateItem(core.itemGhostMarchers)
 end
 
 ----------------------------------

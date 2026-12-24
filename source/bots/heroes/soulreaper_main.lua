@@ -234,9 +234,9 @@ object.oncombatevent		= object.oncombateventOverride
 local function funcFindItemsOverride(botBrain)
 	object.FindItemsOld(botBrain)
 
-	core.ValidateItem(core.itemRoT)
-	core.ValidateItem(core.itemSheepstick)
-	core.ValidateItem(core.itemFrostfieldPlate)
+	core.itemRoT = core.ValidateItem(core.itemRoT)
+	core.itemSheepstick = core.ValidateItem(core.itemSheepstick)
+	core.itemFrostfieldPlate = core.ValidateItem(core.itemFrostfieldPlate)
 	
 	if core.itemRoT and core.itemSheepstick and core.itemFrostfieldPlate then
 		return

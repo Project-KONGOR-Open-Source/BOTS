@@ -381,8 +381,8 @@ behaviorLib.HarassHeroBehavior["Execute"] = HarassHeroExecuteOverride
 local function funcFindItemsOverride(botBrain)
 	object.FindItemsOld(botBrain)
 
-	core.ValidateItem(core.itemSheepstick)
-	core.ValidateItem(core.itemFrostfieldPlate)
+	core.itemSheepstick = core.ValidateItem(core.itemSheepstick)
+	core.itemFrostfieldPlate = core.ValidateItem(core.itemFrostfieldPlate)
 	
 	--only update if we need to
 	if core.itemSheepstick and core.itemFrostfieldPlate then
