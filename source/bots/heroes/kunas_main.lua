@@ -267,6 +267,7 @@ local function HarassHeroExecuteOverride(botBrain)
 	   
 	local unitSelf = core.unitSelf
 	local vecMyPosition = unitSelf:GetPosition()
+	local nMyMana = unitSelf:GetMana()
 	local vecTargetPosition = unitTarget:GetPosition() or Vector3.Create()
 	local nTargetDistanceSq = Vector3.Distance2DSq(vecMyPosition, vecTargetPosition)
 	local bTargetDisabled = unitTarget:IsStunned() or unitTarget:IsSilenced()
