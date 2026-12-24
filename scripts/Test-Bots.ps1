@@ -152,7 +152,8 @@ if (-not $chosenChecks -and -not ($Check -eq $fileCheckName)) {
 # The Checks That Need The Same Match Run In It One After Another
 $groups = @($chosenChecks | Group-Object Settings)
 $copyScript = Join-Path $PSScriptRoot 'Copy-Bots-To-Match-Server.ps1'
-$serversFolder = Join-Path ([System.IO.Path]::GetTempPath()) "bot-checks-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
+# Two Runs Can Start In The Same Second, But Not In The Same Process
+$serversFolder = Join-Path ([System.IO.Path]::GetTempPath()) "bot-checks-$(Get-Date -Format 'yyyyMMdd-HHmmss')-$PID"
 $servers = [System.Collections.Generic.List[object]]::new()
 $nextMatch = 1
 $failures = 0

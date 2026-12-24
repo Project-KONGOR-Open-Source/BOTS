@@ -494,12 +494,8 @@ function checks.Wave_That_Is_Due_Leaves_The_Forecast_As_It_Is()
 
     KeepHeroesAtHome()
 
-    -- A Wave That Leaves Between Two Looks At The Creeps Moves The Meeting, So The Check Begins Just After One Has Left, With A Whole Interval In Hand; While A Wave Is Due But Has Not Left, The Game Answers Far More Than An Interval
-    WaitFor('a wave to have just left', 180, function()
-        local untilNextWave = HoN.GetTimeUntilCreepWaveSpawn() * 1000
-
-        return HoN.GetMatchTime() > 0 and untilNextWave > HoN.GetCreepWaveSpawnInterval() - 1000 and untilNextWave < HoN.GetCreepWaveSpawnInterval() + 1000
-    end)
+    -- A Wave That Leaves Between Two Looks At The Creeps Moves The Meeting, So The Check Begins Just After One Has Left, With A Whole Interval In Hand
+    WaitForWaveToLeave()
 
     -- The Next Wave Counts Only Once The Team Has Seen How Fast Creeps Walk
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), spawner.x, spawner.y)
@@ -604,7 +600,7 @@ function checks.Creeps_Are_Met_No_Farther_Out_Than_The_Enemy_Spawner()
     KeepHeroesAtHome()
 
     -- The Next Wave Of The Enemy Leaves From Its Spawner, However Long That Takes
-    WaitFor('a wave to leave', 180, function() return HoN.GetMatchTime() > 0 and HoN.GetTimeUntilCreepWaveSpawn() * 1000 > HoN.GetCreepWaveSpawnInterval() - 1000 end)
+    WaitForWaveToLeave()
     Testing.KillCreeps()
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), own.x, own.y)
     WaitForNextLook()
