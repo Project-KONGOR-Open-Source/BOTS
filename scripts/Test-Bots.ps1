@@ -111,9 +111,7 @@ function Get-MatchResult {
     }
 
     $problems = @(
-        # The Brain's Own Mistakes Count With Or Without A File And A Line, But The Match Server Logs Errors Without Them That Have Nothing To Do With Scripts
-        [regex]::Matches($console, '(?:\] Brain Error: (?<problem>.*?)|Error: (?:\[[\d:]+\] )?(?<problem>.*\.lua:\d+: .*?))\r?\n') | ForEach-Object { $_.Groups['problem'].Value }
-        [regex]::Matches($console, 'File "(/bots/.*?)" not found') | ForEach-Object { "The Script ""$($_.Groups[1].Value)"" Is Missing" }
+        Get-ScriptError -Console $console
         [regex]::Matches($console, 'Invalid bot name: (.*?)\r?\n') | ForEach-Object { "This Match Server Has No Bot Named ""$($_.Groups[1].Value)""" }
     )
 

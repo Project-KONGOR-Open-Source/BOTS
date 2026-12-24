@@ -245,6 +245,7 @@ function Add-MatchToReport {
 
     $log = Read-GameLog -Log $Server.Log
     $players = @($log.Players.Values)
+    $scriptErrors = @(Get-ScriptError -Console (Read-ServerLog -LogsPath $Server.LogsPath -Filter 'Slave*.log'))
 
     $matchRows.Add([pscustomobject] @{
         Match                     = $Server.Match
@@ -257,6 +258,8 @@ function Add-MatchToReport {
         LaneCreepsTaken           = [int] ($players | Measure-Object { $_.LastHits + $_.Denies } -Sum).Sum
         LaneCreepsInFirstTen      = $log.LaneCreepsInFirstTen
         LaneCreepsTakenInFirstTen = [int] ($players | Measure-Object { $_.LastHitsInFirstTen + $_.DeniesInFirstTen } -Sum).Sum
+        ScriptErrors              = $scriptErrors.Count
+        FirstScriptError          = $scriptErrors[0]
     })
 
     if ($log.Minutes -eq 0) {
@@ -342,6 +345,11 @@ function Get-Summary {
     "Bot Matches On ""$Map"" With $($Casual ? 'Casual' : 'Normal') Rules"
     ''
     "Matches: $(('Finished', 'Conceded', 'Crashed', 'Hung', 'Unfinished' | ForEach-Object { "$(@($matchRows | Where-Object Result -eq $_).Count) $_" }) -join ', ')"
+
+    $brokenMatches = @($matchRows | Where-Object ScriptErrors -gt 0 | Sort-Object Match)
+    $scriptErrorCount = ($matchRows | Measure-Object ScriptErrors -Sum).Sum
+    "Script Errors: $($brokenMatches ? "$scriptErrorCount, In $($brokenMatches.Count) Of $($matchRows.Count) Matches. The First, In Match $($brokenMatches[0].Match): $($brokenMatches[0].FirstScriptError)" : 'None')"
+
     'Crashed And Hung Matches Are Left Out Of All Figures Below, And Unfinished Ones Count For The Farm But Not For The Wins'
 
     # A Server That Failed Says Nothing About The Bots, But A Match That Reached The Limit Shows How They Farm

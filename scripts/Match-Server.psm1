@@ -116,3 +116,13 @@ function Read-ServerLog {
 
     return $text.Substring(0, $text.LastIndexOf("`n") + 1)
 }
+
+# Returns Each Mistake Of A Script That A Match Server's Console Log Holds, In The Order In Which They Happened
+function Get-ScriptError {
+    param([string] $Console)
+
+    # The New Brain's Own Mistakes Count With Or Without A File And A Line, But The Match Server Logs Errors Without Them That Have Nothing To Do With Scripts
+    foreach ($match in [regex]::Matches($Console, '(?:\] Brain Error: (?<problem>.*?)|Error: (?:\[[\d:]+\] )?(?<problem>.*\.lua:\d+: .*?)|File "(?<missing>/bots/.*?)" not found.*?)\r?\n')) {
+        $match.Groups['missing'].Success ? "The Script ""$($match.Groups['missing'].Value)"" Is Missing" : $match.Groups['problem'].Value
+    }
+}
