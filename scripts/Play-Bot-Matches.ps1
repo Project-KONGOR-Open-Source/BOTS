@@ -21,9 +21,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Otherwise A Decimal Comma Would Get Into The Report On Computers Set To Some Regions
-[System.Globalization.CultureInfo]::CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
-
 $firstTenMinutes = 10
 $silenceLimitSeconds = 60
 
@@ -134,6 +131,11 @@ function Read-GameLog {
             continue
         }
 
+        '^HERO_SUICIDE .* player:(\d+) ' {
+            $match.Players[$Matches[1]].Deaths++
+            continue
+        }
+
         '^HERO_ASSIST .* player:(\d+) ' {
             $match.Players[$Matches[1]].Assists++
             continue
@@ -214,7 +216,16 @@ function Start-MatchServer {
         RedirectStandardOutput = -not $IsWindows
     })
 
-    $Server.Process.PriorityClass = 'BelowNormal'
+    try {
+        $Server.Process.PriorityClass = 'BelowNormal'
+    }
+
+    catch {
+        # A Server That Has Exited Already Has No Priority To Set, And Its Match Counts As Crashed
+        if (-not $Server.Process.WaitForExit(1000)) {
+            throw
+        }
+    }
 
     # On Linux The Server Writes Its Console To Standard Output Too, Which Is Read Only To Keep It Out Of The Way
     if (-not $IsWindows) {
@@ -354,10 +365,12 @@ function Get-Summary {
     "Bot Matches On ""$Map"" With $($Casual ? 'Casual' : 'Normal') Rules"
     ''
     "Matches: $(('Finished', 'Conceded', 'Crashed', 'Hung', 'Unfinished' | ForEach-Object { "$(@($matchRows | Where-Object Result -eq $_).Count) $_" }) -join ', ')"
+    'Crashed And Hung Matches Are Left Out Of All Figures Below, And Unfinished Ones Count For The Farm But Not For The Wins'
 
     # A Server That Failed Says Nothing About The Bots, But A Match That Reached The Limit Shows How They Farm
     $playedMatches = @($matchRows | Where-Object Result -notin 'Crashed', 'Hung')
     $wonMatches = @($matchRows | Where-Object Winner)
+    $firstTenTitle = @($playedMatches | Where-Object Minutes -lt $firstTenMinutes) ? 'First Ten Minutes (All Of A Shorter Match)' : 'First Ten Minutes'
 
     foreach ($lineUp in $lineUps) {
         ''
@@ -372,7 +385,7 @@ function Get-Summary {
         $rows = @($botRows | Where-Object { $_.LineUp -eq $lineUp.Name -and $_.Match -in $playedMatches.Match })
 
         if ($rows) {
-            foreach ($period in @{ Title = 'Whole Match'; Suffix = '' }, @{ Title = 'First Ten Minutes'; Suffix = 'InFirstTen' }) {
+            foreach ($period in @{ Title = 'Whole Match'; Suffix = '' }, @{ Title = $firstTenTitle; Suffix = 'InFirstTen' }) {
                 $lastHits, $denies, $neutralCreeps = 'LastHitsPerMinute', 'DeniesPerMinute', 'NeutralCreepsPerMinute' | ForEach-Object { [Math]::Round(($rows | Measure-Object "$_$($period.Suffix)" -Average).Average, 2) }
                 "    Each Bot For Each Minute Of The $($period.Title): $lastHits Last Hits, $denies Denies, And $neutralCreeps Neutral Creeps"
             }
@@ -383,7 +396,7 @@ function Get-Summary {
 
     if ($sums -and $sums[0].Sum -gt 0) {
         ''
-        "Lane Creeps That Were Last Hit Or Denied: $([Math]::Round($sums[1].Sum / $sums[0].Sum * 100, 1))% In The Whole Match, And $([Math]::Round($sums[3].Sum / $sums[2].Sum * 100, 1))% In The First Ten Minutes"
+        "Lane Creeps That Were Last Hit Or Denied: $([Math]::Round($sums[1].Sum / $sums[0].Sum * 100, 1))% In The Whole Match, And $([Math]::Round($sums[3].Sum / $sums[2].Sum * 100, 1))% In The $firstTenTitle"
     }
 }
 
@@ -426,10 +439,14 @@ $botRows = [System.Collections.Generic.List[object]]::new()
 $servers = [System.Collections.Generic.List[object]]::new()
 $nextMatch = 1
 $problems = @()
+$culture = [System.Globalization.CultureInfo]::CurrentCulture
 
 Write-Output "The Report And The Servers' Files Go To ""$reportFolder"""
 
 try {
+    # Otherwise A Decimal Comma Would Get Into The Report On Computers Set To Some Regions
+    [System.Globalization.CultureInfo]::CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
+
     while ($nextMatch -le $MatchCount -or $servers.Count -gt 0) {
         while ($nextMatch -le $MatchCount -and $servers.Count -lt $Parallel) {
             $server = [pscustomobject] @{
@@ -482,6 +499,8 @@ finally {
     if ($problems) {
         $problems = @(Write-Report)
     }
+
+    [System.Globalization.CultureInfo]::CurrentCulture = $culture
 }
 
 Write-Output '' (Get-Summary)

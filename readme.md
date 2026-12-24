@@ -55,17 +55,19 @@ pwsh ./scripts/Play-Bot-Matches.ps1 -MatchServerPath <folder> -Legion 'GlaciusBo
 
 A line-up is a list of bots with `|` between them. Each is named as in its definition, and an `@` with a level after it is optional. The line-ups swap sides after every match, so that neither profits from the better side. To measure your own scripts, copy them to the match server first, as described above. Windows may ask once whether the match server may use the network.
 
+The match server must be recent enough to know line-ups. Such a server has the setting `sv_botAutoMatchSettings`.
+
 - **`-Map` and `-Casual`** choose another map, and Casual rules instead of Normal ones.
-- **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority. By default they use half of the computer's cores.
+- **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority. The default leaves room for other work on the computer.
 - **`-MinuteLimit`** ends a match that takes longer, in minutes of the match. A low limit is a quick way to look at the lanes only.
 - **`-StartPort`** is the first of the ports that the match servers use, two for each match that runs at the same time.
 - **`-ReportPath`** is the folder for the report, which must not exist yet. Without it, the tool makes a new one in the temporary folder, and says where.
 
 The report has three parts:
 
-- **`Summary.txt`**, which is also printed at the end, says how often each line-up won, with the 95% interval in which its true share of wins most likely lies. It also says how well the bots farmed, and which share of the lane creeps were last hit or denied. The rest were killed by creeps or towers.
+- **`Summary.txt`**, which is also printed at the end, says how often each line-up won, with the 95% interval in which its true share of wins most likely lies. It also says how well the bots farmed, and which share of the lane creeps were last hit or denied. The rest were killed by creeps or towers. All of this leaves out the matches that crashed or hung. The unfinished ones count for the farm, but not for the wins.
 - **`Matches.csv`** has a row for each match. One that ended early counts for neither side: its result is `Crashed` when the match server exited, `Hung` when it stopped writing to its logs, and `Unfinished` when the match reached the limit.
-- **`Bots.csv`** has a row for each bot in each match. The gold is left out when a match has no winner, because the match server writes part of it only at the end.
+- **`Bots.csv`** has a row for each bot in each match, whatever its result. The columns that end in `InFirstTen` cover the first ten minutes, or all of a match that was shorter. The gold is left out when a match has no winner, because the match server writes part of it only at the end.
 
 A denied creep counts as a deny only. The game's own statistics count it as a creep kill too, so add the last hits and the denies before you compare the two.
 
