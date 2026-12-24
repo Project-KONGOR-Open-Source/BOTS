@@ -371,7 +371,13 @@ function Get-Summary {
         if ($wonMatches) {
             $wins = @($wonMatches | Where-Object Winner -eq $lineUp.Name).Count
             $low, $high = Get-WilsonInterval -Wins $wins -Total $wonMatches.Count | ForEach-Object { [Math]::Round($_ * 100) }
-            "    Won $wins Of $($wonMatches.Count) Matches, Which Is $([Math]::Round($wins / $wonMatches.Count * 100))%, With A 95% Interval From $low% To $high%"
+
+            $sides = foreach ($side in 'Legion', 'Hellbourne') {
+                $sideMatches = @($wonMatches | Where-Object $side -eq $lineUp.Name)
+                "$(@($sideMatches | Where-Object Winner -eq $lineUp.Name).Count) Of $($sideMatches.Count) As $side"
+            }
+
+            "    Won $wins Of $($wonMatches.Count) Matches ($($sides -join ' And ')), Which Is $([Math]::Round($wins / $wonMatches.Count * 100))%, With A 95% Interval From $low% To $high%"
         }
 
         $rows = @($botRows | Where-Object { $_.LineUp -eq $lineUp.Name -and $_.Match -in $playedMatches.Match })
