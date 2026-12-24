@@ -209,7 +209,9 @@ function Get-MatchResult {
                 $joined = @($players | Where-Object Team -eq $team).Count
 
                 if ($joined -ne $bots.Count) {
-                    throw "Only $joined Of The $($bots.Count) Bots Of ""$($bots -join '|')"" Joined The Match$($joined -eq 0 ? '. This Match Server May Be Too Old To Know Line-Ups' : '')"
+                    $refused = [regex]::Match($console, 'Unable to add (.+?)\r?\n').Groups[1].Value
+                    $hint = $refused ? ". ""$refused"" Was Refused, Most Likely Because The ""rootlua"" In Its Definition Names No File" : $joined -eq 0 ? '. This Match Server May Be Too Old To Know Line-Ups' : ''
+                    throw "Only $joined Of The $($bots.Count) Bots Of ""$($bots -join '|')"" Joined The Match$hint"
                 }
             }
 
