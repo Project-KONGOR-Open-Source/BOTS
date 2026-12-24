@@ -179,6 +179,12 @@ function Get-Percentage {
     return $Whole -gt 0 ? [Math]::Round($Part / $Whole * 100, 1) : $null
 }
 
+# Returns The Files In The Folder Whose Scripts Take The Place Of The Match Server's Own, With The Time Of Their Last Change, Or Nothing When There Are None
+function Get-ExtensionState {
+    # Without "Force", The File That Marks A Copy, Which Is New In Every Copy, Would Be Left Out On Linux
+    return (Get-ChildItem -LiteralPath $extensionPath -File -Recurse -Force -ErrorAction Ignore | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n"
+}
+
 # Returns How A Match Ended, Or Nothing While It Is Still Being Played, And Stops The Whole Run When A Bot Is Missing From It
 function Get-MatchResult {
     param([object] $Server)
@@ -343,6 +349,7 @@ function Get-LaneLine {
 # Returns The Readable Part Of The Report, As Lines
 function Get-Summary {
     "Bot Matches On ""$Map"" With $($Casual ? 'Casual' : 'Normal') Rules"
+    $extensionState ? 'The Bots Came From "KONGOR/extensions/bots", And From The Match Server''s Own Files For Whatever Is Not There' : 'The Bots Came From The Match Server''s Own Files, Because There Were None In "KONGOR/extensions/bots"'
     ''
     "Matches: $(('Finished', 'Conceded', 'Crashed', 'Hung', 'Unfinished' | ForEach-Object { "$(@($matchRows | Where-Object Result -eq $_).Count) $_" }) -join ', ')"
 
@@ -410,6 +417,8 @@ function Write-Report {
 }
 
 $executablePath = Find-MatchServer -MatchServerPath $MatchServerPath
+$extensionPath = Join-Path $MatchServerPath 'KONGOR' 'extensions' 'bots'
+$extensionState = Get-ExtensionState
 
 # A Folder That Exists Already Is Refused Here, So That No Old Log Is Taken For A New One
 $reportFolder = (New-Item -ItemType Directory -Path $ReportPath).FullName
@@ -460,6 +469,12 @@ try {
         }
 
         Start-Sleep -Seconds 1
+        $currentState = Get-ExtensionState
+
+        # Every Match Loads The Scripts Anew, So From Here On The Matches Would Be Played By Other Bots
+        if ($currentState -cne $extensionState) {
+            throw "The Bots In ""$extensionPath"" $(-not $extensionState ? 'Appeared' : -not $currentState ? 'Disappeared' : 'Changed') During The Run, So The Run Has Ended. The Report In ""$reportFolder"" Holds The Matches That Were Over Before"
+        }
 
         foreach ($server in @($servers)) {
             $result = Get-MatchResult -Server $server

@@ -56,7 +56,9 @@ A single match says little about which bots are better. This tool plays many mat
 pwsh ./scripts/Play-Bot-Matches.ps1 -MatchServerPath <folder> -Legion 'GlaciusBot@3|MagmusBot@3' -Hellbourne 'GlaciusBot@1|MagmusBot@1' -Matches 20
 ```
 
-A line-up is a list of bots with `|` between them. Each is named as in its definition, and an `@` with a level after it is optional. The line-ups swap sides after every match, so that neither profits from the better side. To measure your own scripts, copy them to the match server first, as described above. Windows may ask once whether the match server may use the network.
+A line-up is a list of bots with `|` between them. Each is named as in its definition, and an `@` with a level after it is optional. The line-ups swap sides after every match, so that neither profits from the better side. Windows may ask once whether the match server may use the network.
+
+To measure your own scripts, copy them to the match server first, as described above. Copy them again after `Test-Bots.ps1`, which takes the copy away, and change nothing there during a run, or the run ends with an error.
 
 The match server must be recent enough to know line-ups. Such a server has the setting `sv_botAutoMatchSettings`.
 
@@ -68,7 +70,7 @@ The match server must be recent enough to know line-ups. Such a server has the s
 
 The report has four parts:
 
-- **`Summary.txt`**, which is also printed at the end, says how often each line-up won, with the 95% interval in which its true share of wins most likely lies. It also says how well the bots farmed, and which share of the lane creeps were last hit or denied, for each lane, for each line-up on it, and for both together. The rest were killed by creeps or towers. All of this leaves out the matches that crashed or hung. The unfinished ones count for the farm, but not for the wins. Read its first lines before any figure: they say how many errors the scripts raised. A bot does nothing at the moment of an error, and nothing at all when its script cannot be loaded, so mend these first.
+- **`Summary.txt`**, which is also printed at the end, says how often each line-up won, with the 95% interval in which its true share of wins most likely lies. It also says how well the bots farmed, and which share of the lane creeps were last hit or denied, for each lane, for each line-up on it, and for both together. The rest were killed by creeps or towers. All of this leaves out the matches that crashed or hung. The unfinished ones count for the farm, but not for the wins. Read its first lines before any figure: they say whether the bots came from `KONGOR/extensions/bots` or from the match server's own files, and how many errors the scripts raised. A bot does nothing at the moment of an error, and nothing at all when its script cannot be loaded, so mend these first.
 - **`Matches.csv`** has a row for each match. One that ended early counts for neither side: its result is `Crashed` when the match server exited, `Hung` when it stopped writing to its logs, and `Unfinished` when the match reached the limit. `ScriptErrors` counts the errors that scripts raised, and `FirstScriptError` is the first, with the file and the line.
 - **`Bots.csv`** has a row for each bot in each match, whatever its result. The columns that end in `InFirstTen` cover the first ten minutes, or all of a match that was shorter. The gold is left out when a match has no winner, because the match server writes part of it only at the end.
 - **`Lanes.csv`** has a row for each side on each lane of each match. It says how many creeps of both sides died on the lane, and how many of them the side last hit and denied. The percentage is both of these together. Creeps that belong to no lane are left out.
@@ -86,7 +88,7 @@ The new brain comes with checks, which run inside short matches between bots of 
 pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder>
 ```
 
-It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server.
+It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server, and not while the tool above uses the same one.
 
 - **`-Check`** runs a single check, by its name.
 - **`-Parallel`** and **`-StartPort`** work as in the tool above.
