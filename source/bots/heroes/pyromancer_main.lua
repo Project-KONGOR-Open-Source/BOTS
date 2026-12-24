@@ -336,7 +336,6 @@ local function PredictPosition(unitTarget, nSkillDelay)
 	local vecStoredPosition = unitTarget.storedPosition
 	local vecLastStoredPosition = unitTarget.lastStoredPosition 
 	if unitTarget.bIsMemoryUnit and vecStoredPosition and vecLastStoredPosition then
-		local unitTarget = behaviorLib.heroTarget
 		local nTargetSpeed = unitTarget:GetMoveSpeed()
 		--Don't predict for stationary targets
 		if unitTarget:IsStunned() or unitTarget:IsImmobilized() then
