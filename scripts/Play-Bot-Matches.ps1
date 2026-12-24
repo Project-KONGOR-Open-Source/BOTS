@@ -44,13 +44,24 @@ function Add-Event {
     }
 }
 
+# Returns The Counts Of A Lane Before Its First Creep Has Died, With Those Of Both Teams
+function New-LaneCounts {
+    $counts = [pscustomobject] @{ LaneCreeps = 0; LaneCreepsInFirstTen = 0; Teams = @{} }
+
+    foreach ($team in 1, 2) {
+        $counts.Teams[$team] = [pscustomobject] @{ LastHits = 0; LastHitsInFirstTen = 0; Denies = 0; DeniesInFirstTen = 0 }
+    }
+
+    return $counts
+}
+
 # Reads From A Game Log Who Won, What Each Player Did, And How Many Lane Creeps Died, Whoever Killed Them
 # Like The Game's Own Statistics, It Counts What A Hero's Summoned Units Kill For The Hero's Player
 function Read-GameLog {
     param([string] $Log)
 
-    $match = [pscustomobject] @{ Winner = $null; Minutes = Get-MatchMinutes -Log $Log; LaneCreeps = 0; LaneCreepsInFirstTen = 0; Players = [ordered] @{} }
-    $isDeny = $false
+    $match = [pscustomobject] @{ Winner = $null; Minutes = Get-MatchMinutes -Log $Log; LaneCreeps = 0; LaneCreepsInFirstTen = 0; Lanes = [ordered] @{}; Players = [ordered] @{} }
+    $denier = $null
 
     switch -Regex ($Log -split '\r?\n') {
         '^PLAYER_TEAM_CHANGE player:(\d+) team:(\d+)' {
@@ -80,21 +91,32 @@ function Read-GameLog {
 
         '^CREEP_DENY time:(\d+) .* player:(\d+) ' {
             Add-Event -Counts $match.Players[$Matches[2]] -Name 'Denies' -Time $Matches[1]
-            $isDeny = $true
+            $denier = $Matches[2]
             continue
         }
 
-        '^KILL time:(\d+) x:\S+ y:\S+ z:\S+ (?:player:(\d+) )?team:\d+ target:"(Creep|Neutral)_' {
+        '^KILL time:(\d+) x:\S+ y:\S+ z:\S+ (?:player:(\d+) )?team:\d+ target:"(Creep|Neutral)_(?:.* lane:"(\w+)")?' {
             if ($Matches[3] -eq 'Creep') {
                 Add-Event -Counts $match -Name 'LaneCreeps' -Time $Matches[1]
             }
 
+            # Only A Creep That Belongs To A Lane Has One In The Log
+            if ($Matches[4]) {
+                $lane = $match.Lanes[$Matches[4]] ??= New-LaneCounts
+                $taker = $denier ?? $Matches[2]
+                Add-Event -Counts $lane -Name 'LaneCreeps' -Time $Matches[1]
+
+                if ($taker) {
+                    Add-Event -Counts $lane.Teams[$match.Players[$taker].Team] -Name ($denier ? 'Denies' : 'LastHits') -Time $Matches[1]
+                }
+            }
+
             # The Server Writes A Denied Creep As A Kill Too, Right After The Deny
-            if ($Matches[2] -and -not $isDeny) {
+            if ($Matches[2] -and -not $denier) {
                 Add-Event -Counts $match.Players[$Matches[2]] -Name ($Matches[3] -eq 'Creep' ? 'LastHits' : 'NeutralCreeps') -Time $Matches[1]
             }
 
-            $isDeny = $false
+            $denier = $null
             continue
         }
 
@@ -148,6 +170,13 @@ function Get-WilsonInterval {
     $scale = 1 + $deviations * $deviations / $Total
 
     return [Math]::Max(0.0, ($centre - $spread) / $scale), [Math]::Min(1.0, ($centre + $spread) / $scale)
+}
+
+# Returns A Part Of A Whole In Percent, Or Nothing If The Whole Is Empty
+function Get-Percentage {
+    param([double] $Part, [double] $Whole)
+
+    return $Whole -gt 0 ? [Math]::Round($Part / $Whole * 100, 1) : $null
 }
 
 # Returns How A Match Ended, Or Nothing While It Is Still Being Played, And Stops The Whole Run When A Bot Is Missing From It
@@ -265,6 +294,46 @@ function Add-MatchToReport {
                 Assists                          = $player.Assists
             })
         }
+
+        foreach ($lane in $log.Lanes.Keys) {
+            $laneCounts = $log.Lanes[$lane]
+            $taken = $laneCounts.Teams[$team]
+
+            $laneRows.Add([pscustomobject] @{
+                Match                     = $Server.Match
+                Result                    = $Result
+                LineUp                    = $lineUp.Name
+                Team                      = $team -eq 1 ? 'Legion' : 'Hellbourne'
+                Lane                      = $lane
+                LaneCreeps                = $laneCounts.LaneCreeps
+                LastHits                  = $taken.LastHits
+                Denies                    = $taken.Denies
+                TakenPercentage           = Get-Percentage -Part ($taken.LastHits + $taken.Denies) -Whole $laneCounts.LaneCreeps
+                LaneCreepsInFirstTen      = $laneCounts.LaneCreepsInFirstTen
+                LastHitsInFirstTen        = $taken.LastHitsInFirstTen
+                DeniesInFirstTen          = $taken.DeniesInFirstTen
+                TakenPercentageInFirstTen = Get-Percentage -Part ($taken.LastHitsInFirstTen + $taken.DeniesInFirstTen) -Whole $laneCounts.LaneCreepsInFirstTen
+            })
+        }
+    }
+}
+
+# Returns Which Share Of The Creeps On Each Lane The Given Rows Took Together, As One Line
+function Get-LaneLine {
+    param([object[]] $Rows, [string] $Suffix, [string] $Title)
+
+    $lanes = foreach ($lane in $Rows | Group-Object Lane) {
+        # Both Sides Have A Row For Each Lane Of A Match, With The Same Creeps
+        $creeps = ($lane.Group | Sort-Object Match -Unique | Measure-Object "LaneCreeps$Suffix" -Sum).Sum
+        $lastHits, $denies = 'LastHits', 'Denies' | ForEach-Object { ($lane.Group | Measure-Object "$_$Suffix" -Sum).Sum }
+
+        if ($creeps -gt 0) {
+            "$(Get-Percentage -Part ($lastHits + $denies) -Whole $creeps)% On ""$($lane.Name)"" ($(Get-Percentage -Part $lastHits -Whole $creeps)% Last Hit, $(Get-Percentage -Part $denies -Whole $creeps)% Denied)"
+        }
+    }
+
+    if ($lanes) {
+        "    Creeps Taken On Each Lane In The ${Title}: $($lanes -join ', ')"
     }
 }
 
@@ -296,6 +365,7 @@ function Get-Summary {
             foreach ($period in @{ Title = 'Whole Match'; Suffix = '' }, @{ Title = $firstTenTitle; Suffix = 'InFirstTen' }) {
                 $lastHits, $denies, $neutralCreeps = 'LastHitsPerMinute', 'DeniesPerMinute', 'NeutralCreepsPerMinute' | ForEach-Object { [Math]::Round(($rows | Measure-Object "$_$($period.Suffix)" -Average).Average, 2) }
                 "    Each Bot For Each Minute Of The $($period.Title): $lastHits Last Hits, $denies Denies, And $neutralCreeps Neutral Creeps"
+                Get-LaneLine -Rows @($laneRows | Where-Object { $_.LineUp -eq $lineUp.Name -and $_.Match -in $playedMatches.Match }) -Suffix $period.Suffix -Title $period.Title
             }
         }
     }
@@ -305,6 +375,9 @@ function Get-Summary {
     if ($sums -and $sums[0].Sum -gt 0) {
         ''
         "Lane Creeps That Were Last Hit Or Denied: $([Math]::Round($sums[1].Sum / $sums[0].Sum * 100, 1))% In The Whole Match, And $([Math]::Round($sums[3].Sum / $sums[2].Sum * 100, 1))% In The $firstTenTitle"
+        $playedLaneRows = @($laneRows | Where-Object Match -in $playedMatches.Match)
+        Get-LaneLine -Rows $playedLaneRows -Suffix '' -Title 'Whole Match'
+        Get-LaneLine -Rows $playedLaneRows -Suffix 'InFirstTen' -Title $firstTenTitle
     }
 }
 
@@ -313,6 +386,7 @@ function Write-Report {
     $files = [ordered] @{
         'Matches.csv' = $matchRows | Sort-Object Match | ConvertTo-Csv
         'Bots.csv'    = $botRows | Sort-Object Match -Stable | ConvertTo-Csv
+        'Lanes.csv'   = $laneRows | Sort-Object Match -Stable | ConvertTo-Csv
         'Summary.txt' = Get-Summary
     }
 
@@ -339,6 +413,7 @@ $lineUps = @(
 
 $matchRows = [System.Collections.Generic.List[object]]::new()
 $botRows = [System.Collections.Generic.List[object]]::new()
+$laneRows = [System.Collections.Generic.List[object]]::new()
 $servers = [System.Collections.Generic.List[object]]::new()
 $nextMatch = 1
 $problems = @()
