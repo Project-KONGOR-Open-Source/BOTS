@@ -14,6 +14,10 @@ local abilitySlots = { 3, 0, 1, 2, 4 }
 local walkingInterval = 500
 local nextWalkingTime = 0
 
+-- Looking Through What The Hero Carries In Every Frame At Its Base Would Only Take Time
+local buyingInterval = 500
+local nextBuyingTime = 0
+
 local loggedErrors = {}
 
 brain.startingItems = { 'Item_RunesOfTheBlight', 'Item_HealthPotion', 'Item_MinorTotem' }
@@ -39,6 +43,12 @@ end
 
 -- Goes By What The Hero Carries, Since A Script That Was Read Again Does Not Know What It Has Bought Before
 local function BuyStartingItems(hero)
+    if HoN.GetGameTime() < nextBuyingTime then
+        return
+    end
+
+    nextBuyingTime = HoN.GetGameTime() + buyingInterval
+
     if not hero:GetStashAccess() then
         return
     end
@@ -98,7 +108,7 @@ local function Run(part)
 
     if not loggedErrors[message] then
         loggedErrors[message] = true
-        Echo('Error: ' .. message .. ' (' .. object:GetName() .. ')')
+        Echo('Brain Error: ' .. message .. ' (' .. object:GetName() .. ')')
     end
 end
 

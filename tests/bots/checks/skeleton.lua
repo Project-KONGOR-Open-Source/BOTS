@@ -1,12 +1,9 @@
 -- Checks Of How The Brain Loads And Runs, And Of The First Things That Every Hero Does
 
 local object = getfenv(0).object
+local checks = object.checks
 local checking = object.checking
 local Expect, WaitFor, Replace, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.GetBots, checking.ReloadScripts
-
-local checks = {}
-
-object.checks.skeleton = checks
 
 local parts = { 'Observe', 'Plan', 'Act' }
 
@@ -59,6 +56,7 @@ function checks.Brain_Loads_For_Every_Test_Hero()
     local bots = GetBots(object:GetTeam())
 
     Expect('the number of bots', #bots, 5)
+    Expect('what the root script has set for the hero', object.hero.isSetByRootScript, true)
 
     for _, bot in ipairs(bots) do
         local name = bot:GetName()
@@ -87,6 +85,11 @@ function checks.Brain_Loads_For_Every_Test_Hero()
     end
 
     WaitForLane(bots)
+
+    -- By Now, Each Of Them Has Had The Time To Buy Everything More Than Once
+    for _, bot in ipairs(bots) do
+        Expect('how often ' .. bot:GetName() .. ' has bought Item_MinorTotem', #bot:GetHeroUnit():FindItemInInventory('Item_MinorTotem'), 1)
+    end
 end
 
 function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
@@ -127,6 +130,9 @@ function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
 
             Expect('what ran in three frames with ' .. kind .. ' in ' .. part, table.concat(run, ' '), 'Observe Plan Act Observe Plan Act Observe Plan Act')
             Expect('how often ' .. kind .. ' in ' .. part .. ' was logged', #logged, 1)
+
+            -- "Test-Bots.ps1" Knows The Brain's Mistakes By These Words
+            Expect('where the words "Brain Error: " are in it', logged[1]:find('Brain Error: ', 1, true), 1)
         end
     end
 end

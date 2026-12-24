@@ -82,7 +82,7 @@ The new brain comes with checks, which run inside short matches between bots of 
 pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder>
 ```
 
-It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are. Run it only once at a time for each match server.
+It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server.
 
 - **`-Check`** runs a single check, by its name.
 - **`-Parallel`** and **`-StartPort`** work as in the tool above.
@@ -104,7 +104,9 @@ function checks.Hero_Leaves_Its_Base()
 end
 ```
 
-Each `Match` comment above a check holds the settings of a match in which the check runs, as `sv_botAutoMatchSettings` takes them. Without one, it runs in the usual match, which is in `Test-Bots.ps1`. The first bot of the match runs the checks, one after another, so leave the match as the next check needs it. `object` is that bot, and `object.checking` holds what a check is written with:
+The tool looks for checks that are written exactly like this: `function checks.`, the name, and the parentheses, at the start of a line, under a name that no other check has in any of the files. Whatever else a file puts into `checks`, such as `checks.Name = function()`, an indented function, or one made in a loop, is reported as an error, because it would never run.
+
+Each `Match` comment above a check holds the settings of a match in which the check runs, as `sv_botAutoMatchSettings` takes them. It must stand directly above the check, with nothing but other comments in between, or the tool refuses to start. Without one, the check runs in the usual match, which is in `Test-Bots.ps1`. The first bot of the match runs the checks, one after another, so leave the match as the next check needs it. `object` is that bot, and `object.checking` holds what a check is written with:
 
 - **`Expect(what, actual, expected)`** fails the check unless the two values are equal.
 - **`WaitFor(what, seconds, condition)`** lets the match go on until the condition holds, and returns what the condition returned. The check fails after that many seconds of the match. To wait for the next frame only, call `coroutine.yield()`.

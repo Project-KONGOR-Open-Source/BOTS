@@ -14,6 +14,11 @@ end
 
 BrainCheck.bots[playerID] = object
 
+-- One Bot Has Something Particular To Its Hero, As A Hero's Root Script Sets It, And The Others Have Nothing
+if playerID == BrainCheck.playerID then
+    object.hero = { isSetByRootScript = true }
+end
+
 runfile '/bots/brain/brain.lua'
 
 -- "Test-Bots.ps1" Makes This Setting, Which Names The Script That Loads The Checks Of The Match; In Any Other Match, The Checks' Bots Only Play
@@ -87,9 +92,23 @@ local function ReloadScripts()
 end
 
 object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, GetBots = GetBots, ReloadScripts = ReloadScripts }
-object.checks = {}
 
--- Runs The Files That Hold The Checks, And Sets "object.chosenChecks" To Their Names
+local checks = {}
+
+-- The Files Put Their Checks Into This Table, Which Refuses Whatever "Test-Bots.ps1" Has Missed Or Would Take For Another Check
+object.checks = setmetatable({}, {
+    __newindex = function(_, name, check)
+        if not object.foundChecks[name] then
+            error('"' .. tostring(name) .. '" is not written as "function checks.Name()" at the start of a line, so it would never run', 2)
+        elseif checks[name] ~= nil then
+            error('two checks are named "' .. name .. '"', 2)
+        end
+
+        checks[name] = check
+    end
+})
+
+-- Sets "object.foundChecks" And "object.chosenChecks", And Runs The Files That Hold The Checks
 runfile(checkScript:GetString())
 
 -----------------------------------------------------------------------------
@@ -97,14 +116,6 @@ runfile(checkScript:GetString())
 -----------------------------------------------------------------------------
 
 BrainCheck.names = BrainCheck.names or object.chosenChecks
-
-local function FindCheck(name)
-    for _, checks in pairs(object.checks) do
-        if checks[name] ~= nil then
-            return checks[name]
-        end
-    end
-end
 
 local function EndCheck(result)
     -- The Last Value That Was Replaced Comes First, Since A Field Can Have Been Replaced More Than Once
@@ -128,7 +139,13 @@ local function RunChecks()
             return
         end
 
-        BrainCheck.running = coroutine.create(FindCheck(BrainCheck.name))
+        if checks[BrainCheck.name] == nil then
+            EndCheck('FAIL ' .. BrainCheck.name .. ': its file does not put it into "object.checks"')
+
+            return
+        end
+
+        BrainCheck.running = coroutine.create(checks[BrainCheck.name])
     end
 
     local succeeded, reason = coroutine.resume(BrainCheck.running)

@@ -24,13 +24,37 @@ $usualSettings = 'map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot
 
 # Returns The Checks In The Files, With A Row For Each Match That A Check Needs
 # A Check Is A Function In The Table "checks", And Each "Match" Comment Above It Holds The Settings Of A Match, As "sv_botAutoMatchSettings" Takes Them
+# A Check That Is Written In Any Other Form Is Missed Here, And Reported By "brain_check.lua"
 function Get-Check {
-    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '..' 'tests' 'bots' 'checks') -File -Filter '*.lua') {
-        foreach ($found in [regex]::Matches((Get-Content -LiteralPath $file.FullName -Raw), '(?m)^(?:--(?: Match: (?<settings>.+?)|.*)\r?\n)*function checks\.(?<name>\w+)\(')) {
-            $matchSettings = $found.Groups['settings'].Success ? $found.Groups['settings'].Captures.Value : $usualSettings
+    $files = @{}
 
-            foreach ($settings in $matchSettings) {
-                [pscustomobject] @{ Name = $found.Groups['name'].Value; File = $file.Name; Settings = $settings }
+    foreach ($file in $checkFiles) {
+        $matchSettings = @()
+
+        # The Empty Line That Is Added Shows A "Match" Comment At The End Of The File To Belong To No Check
+        foreach ($line in @(Get-Content -LiteralPath $file.FullName) + '') {
+            if ($line -match '^\s*--\s*Match:\s*(.*)') {
+                $matchSettings += $Matches[1]
+            }
+
+            elseif ($line -cmatch '^function checks\.(\w+)\(') {
+                $name = $Matches[1]
+
+                if ($files.ContainsKey($name)) {
+                    throw "Two Checks Are Named ""$name"", In ""$($files[$name])"" And In ""$($file.Name)"""
+                }
+
+                $files[$name] = $file.Name
+
+                foreach ($settings in $matchSettings.Count -gt 0 ? $matchSettings : $usualSettings) {
+                    [pscustomobject] @{ Name = $name; Settings = $settings }
+                }
+
+                $matchSettings = @()
+            }
+
+            elseif ($matchSettings.Count -gt 0 -and $line -notmatch '^--') {
+                throw "A ""Match"" Comment In ""$($file.Name)"" Does Not Stand Directly Above A Check: ""$($matchSettings[-1])"""
             }
         }
     }
@@ -44,7 +68,7 @@ function Get-MatchResult {
     $hasExited = $Server.Process.HasExited
     $console = Read-ServerLog -LogsPath $Server.LogsPath -Filter 'Slave*.log'
 
-    $reports = foreach ($name in $Server.Checks.Name) {
+    $reports = foreach ($name in $Server.Checks) {
         $report = [regex]::Match($console, "BOT CHECK (?:(?<passed>PASS) $name|FAIL ${name}: (?<reason>.*?))\r?\n")
 
         [pscustomobject] @{
@@ -56,7 +80,8 @@ function Get-MatchResult {
     }
 
     $problems = @(
-        [regex]::Matches($console, 'Error: (?:\[[\d:]+\] )?(.*\.lua:\d+: .*?)\r?\n') | ForEach-Object { $_.Groups[1].Value }
+        # The Brain's Own Mistakes Count With Or Without A File And A Line, But The Match Server Logs Errors Without Them That Have Nothing To Do With Scripts
+        [regex]::Matches($console, '(?:\] Brain Error: (?<problem>.*?)|Error: (?:\[[\d:]+\] )?(?<problem>.*\.lua:\d+: .*?))\r?\n') | ForEach-Object { $_.Groups['problem'].Value }
         [regex]::Matches($console, 'File "(/bots/.*?)" not found') | ForEach-Object { "The Script ""$($_.Groups[1].Value)"" Is Missing" }
         [regex]::Matches($console, 'Invalid bot name: (.*?)\r?\n') | ForEach-Object { "This Match Server Has No Bot Named ""$($_.Groups[1].Value)""" }
     )
@@ -79,18 +104,17 @@ function Get-MatchResult {
 }
 
 $executablePath = Find-MatchServer -MatchServerPath $MatchServerPath
+$checksFolder = Join-Path $PSScriptRoot '..' 'tests' 'bots' 'checks'
+$checkFiles = Get-ChildItem -LiteralPath $checksFolder -File -Recurse -Filter '*.lua'
 $checks = @(Get-Check)
+$chosenChecks = @($Check ? ($checks | Where-Object Name -eq $Check) : $checks)
 
-if ($Check) {
-    $checks = @($checks | Where-Object Name -eq $Check)
-
-    if (-not $checks) {
-        throw "There Is No Check Named ""$Check"" In ""tests/bots/checks"""
-    }
+if (-not $chosenChecks) {
+    throw $Check ? "There Is No Check Named ""$Check"" In ""tests/bots/checks""" : 'There Is No Check In "tests/bots/checks"'
 }
 
 # The Checks That Need The Same Match Run In It One After Another
-$groups = @($checks | Group-Object Settings)
+$groups = @($chosenChecks | Group-Object Settings)
 $copyScript = Join-Path $PSScriptRoot 'Copy-Bots-To-Match-Server.ps1'
 $serversFolder = Join-Path ([System.IO.Path]::GetTempPath()) "bot-checks-$(Get-Date -Format 'yyyyMMdd-HHmmss')"
 $servers = [System.Collections.Generic.List[object]]::new()
@@ -108,7 +132,7 @@ try {
             $server = [pscustomobject] @{
                 Port     = Get-NextPort -StartPort $StartPort -Servers $servers
                 Settings = $groups[$nextMatch - 1].Name
-                Checks   = $groups[$nextMatch - 1].Group
+                Checks   = @($groups[$nextMatch - 1].Group.Name | Select-Object -Unique)
                 Process  = $null
                 LogsPath = $null
                 Clock    = [System.Diagnostics.Stopwatch]::StartNew()
@@ -117,10 +141,11 @@ try {
             $userPath = Join-Path $serversFolder "match-$nextMatch"
             $scriptFolder = New-Item -ItemType Directory -Path (Join-Path $userPath 'server')
 
-            # "brain_check.lua" Runs This Script, Which Tells It The Checks Of This Match
+            # "brain_check.lua" Runs This Script; Every File Is Loaded In Every Match, So That No Check That Was Missed In One Goes Unnoticed
             Set-Content -LiteralPath (Join-Path $scriptFolder 'chosen_checks.lua') -Value @(
-                "object.chosenChecks = { '$($server.Checks.Name -join "', '")' }"
-                $server.Checks.File | Select-Object -Unique | ForEach-Object { "runfile '/bots/checks/$_'" }
+                "object.foundChecks = { $(($checks.Name | Select-Object -Unique | ForEach-Object { "$_ = true" }) -join ', ') }"
+                "object.chosenChecks = { '$($server.Checks -join "', '")' }"
+                $checkFiles.FullName | ForEach-Object { "runfile '/bots/checks/$([System.IO.Path]::GetRelativePath($checksFolder, $_).Replace('\', '/'))'" }
             )
 
             $servers.Add($server)
@@ -149,6 +174,12 @@ try {
     }
 }
 
+catch {
+    # The Logs May Say Why The Tool Itself Could Not Go On; Ctrl+C Does Not Run This Block
+    $failures++
+    throw
+}
+
 finally {
     foreach ($server in $servers) {
         Stop-MatchServer -Server $server
@@ -160,9 +191,13 @@ finally {
     if ($failures -eq 0 -and (Test-Path -LiteralPath $serversFolder)) {
         Remove-Item -LiteralPath $serversFolder -Recurse
     }
+
+    # After Ctrl+C, "Write-Output" Would Print Nothing
+    elseif (Test-Path -LiteralPath $serversFolder) {
+        Write-Host "`nThe Logs Of The Match Servers Were Kept In ""$serversFolder"""
+    }
 }
 
 if ($failures -gt 0) {
-    Write-Output '' "The Logs Of The Match Servers Were Kept In ""$serversFolder"""
     exit 1
 }
