@@ -9,6 +9,7 @@ local brain = object.brain
 
 runfile '/bots/brain/levels.lua'
 runfile '/bots/brain/map.lua'
+runfile '/bots/brain/attack.lua'
 
 -- The Slots Of The Abilities And The Attribute Bonus, In The Order In Which They Are Learned
 local abilitySlots = { 3, 0, 1, 2, 4 }

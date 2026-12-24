@@ -7,6 +7,9 @@ runfile '/bots/brain/map.lua'
 -- The Bots Ask Their Team Brain, Which Has Nobody Else To Ask
 object.map.GetCreepMeeting = object.map.FindCreepMeeting
 
+-- What The Team's Bots Have Read From The Definitions Of Units And Projectiles, Which They Keep For Each Other
+object.readings = {}
+
 -- The Bots Of A Team Seldom Change
 local assigningInterval = 1000
 local nextAssigningTime = 0
