@@ -7,6 +7,8 @@ object.brain = {}
 
 local brain = object.brain
 
+runfile '/bots/brain/levels.lua'
+
 -- The Slots Of The Abilities And The Attribute Bonus, In The Order In Which They Are Learned
 local abilitySlots = { 3, 0, 1, 2, 4 }
 
@@ -112,7 +114,9 @@ local function Run(part)
     end
 end
 
-function object:onthink()
+function object:onthink(variables)
+    object.levels.Set(variables and variables.nDifficulty)
+
     Run('Observe')
     Run('Plan')
     Run('Act')

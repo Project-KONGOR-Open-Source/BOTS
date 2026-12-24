@@ -1,0 +1,112 @@
+-- What A Level Means, Which Is The Only Thing That Tells A Bot Of One Level From A Bot Of Another; The Rest Of The Brain Plays As Well As It Can, And These Errors Blur That
+
+local object = getfenv(0).object
+
+local levels = {}
+
+object.levels = levels
+
+-- One Row For Each Level, From The Weakest To The Best, Which Makes No Errors
+-- Timing: How Late An Act May Start, In Milliseconds, Evenly Spread From 0 To This
+-- Damage: How Far Off An Estimate Of Damage Or Remaining Health May Be, As A Share Of It, Evenly Spread Between Minus This And This
+-- Distance: How Far Off An Aim Point Or A Range May Be, In Game Units, Evenly Spread Over A Circle Of This Radius
+-- Judgement: How Far Off The Worth Of A Plan May Be, As A Share Of It, Evenly Spread Between Minus This And This
+-- Only The Timing Comes From The Owner; The Others Are First Guesses, Which Measurements Will Replace
+levels.spreads = {
+    { timing = 750, damage = 0.20, distance = 160, judgement = 0.30 },
+    { timing = 560, damage = 0.15, distance = 120, judgement = 0.225 },
+    { timing = 375, damage = 0.10, distance = 80, judgement = 0.15 },
+    { timing = 190, damage = 0.05, distance = 40, judgement = 0.075 },
+    { timing = 0, damage = 0, distance = 0, judgement = 0 }
+}
+
+-- An Act That Nobody Has Asked About For This Long Is Forgotten, Which Is Looked For Now And Then Instead Of In Every Frame
+local forgetAfter = 30000
+local sweepInterval = 5000
+
+local spread = levels.spreads[1]
+local acts = {}
+local actCount = 0
+local nextSweepTime = 0
+
+-- What Was Drawn For An Act Is Kept As Shares Of The Spread, So That The Act Keeps Its Error If The Level Changes
+local function GetAct(act)
+    local drawn = acts[act]
+
+    if drawn == nil then
+        local direction = math.random() * 2 * math.pi
+
+        -- The Square Root Spreads The Points Over The Area Of The Circle, Where The Radius Itself Would Crowd Them Into The Middle
+        local distance = math.sqrt(math.random())
+
+        drawn = {
+            delay = math.random(),
+            damage = math.random() * 2 - 1,
+            distanceX = distance * math.cos(direction),
+            distanceY = distance * math.sin(direction),
+            judgement = math.random() * 2 - 1
+        }
+
+        acts[act] = drawn
+        actCount = actCount + 1
+    end
+
+    drawn.askedTime = HoN.GetGameTime()
+
+    return drawn
+end
+
+-- Called In Every Frame With The Level The Game Gives; Anything That Is Not A Level Leaves The Level As It Was, Which Is The Weakest One Before The First Valid Call
+function levels.Set(level)
+    spread = levels.spreads[level] or spread
+
+    local time = HoN.GetGameTime()
+
+    if time < nextSweepTime then
+        return
+    end
+
+    nextSweepTime = time + sweepInterval
+
+    for act, drawn in pairs(acts) do
+        if time - drawn.askedTime > forgetAfter then
+            acts[act] = nil
+            actCount = actCount - 1
+        end
+    end
+end
+
+-- Returns How Many Acts Are Kept
+function levels.GetActCount()
+    return actCount
+end
+
+-- Returns How Late The Act Starts, In Milliseconds
+function levels.GetDelay(act)
+    return GetAct(act).delay * spread.timing
+end
+
+-- Returns How Far Off The Estimate Of Damage Is, As A Share Of The Damage Of The Act
+function levels.GetDamageError(act)
+    return GetAct(act).damage * spread.damage
+end
+
+-- Returns How Far Off The Aim Point Is, As A Vector On The Ground
+function levels.GetDistanceError(act)
+    local drawn = GetAct(act)
+
+    return Vector3.Create(drawn.distanceX * spread.distance, drawn.distanceY * spread.distance)
+end
+
+-- Returns The Factor For The Worth Of A Plan
+function levels.GetJudgement(act)
+    return 1 + GetAct(act).judgement * spread.judgement
+end
+
+-- Is Called When The Act Is Over
+function levels.Forget(act)
+    if acts[act] ~= nil then
+        acts[act] = nil
+        actCount = actCount - 1
+    end
+end

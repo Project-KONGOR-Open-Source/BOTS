@@ -7,7 +7,7 @@
  - a bot never gets extra gold, extra experience, extra vision, or an artificial delay; its level only changes how exact its play and its judgement are
 
  - only the difficulty settings know what a level means; hero scripts, behaviours, and plans never ask which level a bot has
-   - RIGHT: swingTime = Difficulty.WithTimingError(swingTime)
+   - RIGHT: swingTime = swingTime + object.levels.GetDelay(act)
    - WRONG: if level == 1 then swingTime = swingTime + 200 end
 
  - read what an ability, an item, or a unit does from the game wherever the bot API offers it, rather than copying the numbers into a script, so that a balance change needs no change here

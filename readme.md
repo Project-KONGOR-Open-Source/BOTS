@@ -116,6 +116,8 @@ Each `Match` comment above a check holds the settings of a match in which the ch
 
 A check may use `Testing`, which moves, kills, and creates units. The brain may not.
 
+One check reads files instead of playing a match: `No_Other_File_Knows_A_Level` fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means. It runs first, and also with `-Check`.
+
 ## Adding Or Improving A Hero
 
 1. Add a definition in `source/bots/definitions/`, starting from an existing one. Its `name` must be unique, because the game ignores a second bot with the same name. Its `heroname` is the hero's name in the game's files, which can differ from the one players know.

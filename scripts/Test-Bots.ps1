@@ -60,6 +60,37 @@ function Get-Check {
     }
 }
 
+# Returns What Is Wrong With The Files Of The Brain, Where Only "levels.lua" May Know What A Level Means
+# The One Line In "brain.lua" That Hands The Level Over Is Allowed, And It Has To Be There
+function Get-FileCheckProblem {
+    $handOver = '^\s*object\.levels\.Set\(variables and variables\.nDifficulty\)\s*$'
+    $handOvers = 0
+
+    foreach ($file in Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua') {
+        if ($file.Name -eq 'levels.lua') {
+            continue
+        }
+
+        $lineNumber = 0
+
+        foreach ($line in Get-Content -LiteralPath $file.FullName) {
+            $lineNumber++
+
+            if ($file.Name -eq 'brain.lua' -and $line -match $handOver) {
+                $handOvers++
+            }
+
+            elseif ($line -match 'difficulty|\blevels\s*\.\s*Set\b') {
+                "$($file.Name):${lineNumber}: only ""levels.lua"" may know what a level means"
+            }
+        }
+    }
+
+    if ($handOvers -ne 1) {
+        "brain.lua hands the level over $handOvers times, and should do so once, in one line"
+    }
+}
+
 # Returns What The Checks Of A Match Reported, And What Else Went Wrong In It, Or Nothing While The Match Has To Go On
 function Get-MatchResult {
     param([object] $Server)
@@ -106,10 +137,15 @@ function Get-MatchResult {
 $executablePath = Find-MatchServer -MatchServerPath $MatchServerPath
 $checksFolder = Join-Path $PSScriptRoot '..' 'tests' 'bots' 'checks'
 $checkFiles = Get-ChildItem -LiteralPath $checksFolder -File -Recurse -Filter '*.lua'
+$brainFolder = Join-Path $PSScriptRoot '..' 'source' 'bots' 'brain'
 $checks = @(Get-Check)
 $chosenChecks = @($Check ? ($checks | Where-Object Name -eq $Check) : $checks)
 
-if (-not $chosenChecks) {
+# This Check Reads Files Instead Of Playing A Match, Since A Script In A Match Cannot List A Folder
+$fileCheckName = 'No_Other_File_Knows_A_Level'
+$runsFileCheck = -not $Check -or $Check -eq $fileCheckName
+
+if (-not $chosenChecks -and -not ($Check -eq $fileCheckName)) {
     throw $Check ? "There Is No Check Named ""$Check"" In ""tests/bots/checks""" : 'There Is No Check In "tests/bots/checks"'
 }
 
@@ -120,6 +156,19 @@ $serversFolder = Join-Path ([System.IO.Path]::GetTempPath()) "bot-checks-$(Get-D
 $servers = [System.Collections.Generic.List[object]]::new()
 $nextMatch = 1
 $failures = 0
+
+if ($runsFileCheck) {
+    $problems = @(Get-FileCheckProblem)
+    $failures += $problems.Count
+
+    Write-Output 'The Files Of The Brain'
+    $problems.Count -eq 0 ? "    PASS $fileCheckName" : ($problems | ForEach-Object { "    FAIL ${fileCheckName}: $_" })
+}
+
+# Only The Check Of The Files Was Asked For, So No Match Server Has To Be Touched
+if ($groups.Count -eq 0) {
+    exit ($failures -gt 0 ? 1 : 0)
+}
 
 # A Folder That Somebody Else Put There Ends The Run Here, Before Anything Has To Be Taken Away Again
 & $copyScript -MatchServerPath $MatchServerPath -Remove | Out-Null

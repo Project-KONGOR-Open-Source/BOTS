@@ -1,0 +1,246 @@
+-- Checks Of The Five Levels, Which Differ Only In How Exact The Bot Is
+
+local object = getfenv(0).object
+local checks = object.checks
+local checking = object.checking
+local Expect, Replace = checking.Expect, checking.Replace
+
+local lowestLevel, highestLevel = 1, 5
+local drawCount = 10000
+
+local actNumber = 0
+
+-- Returns The Name Of An Act That No Check Has Used Before
+local function MakeAct()
+    actNumber = actNumber + 1
+
+    return 'Made For The Checks ' .. actNumber
+end
+
+-- Fails The Check Unless The Value Is Within The Tolerance Of What An Even Spread Gives
+local function ExpectNear(what, actual, expected, tolerance)
+    if math.abs(actual - expected) > tolerance then
+        error(what .. ': expected ' .. expected .. ' within ' .. tolerance .. ', got ' .. actual, 2)
+    end
+end
+
+-- Holds The Time Of The Match Still Until The Check Is Over, And Moves It On When The Check Says So
+local function ControlTime(start)
+    local time = start
+
+    Replace(HoN, 'GetGameTime', function() return time end)
+
+    return function(seconds)
+        time = time + seconds * 1000
+    end
+end
+
+-- The Draws Are Made For A Whole Number Of Acts At Once, Without Waiting For A Frame, So That The Brain Cannot Set Another Level In Between
+function checks.Master_Makes_No_Errors()
+    local levels = object.levels
+
+    levels.Set(highestLevel)
+
+    for _ = 1, 100 do
+        local act = MakeAct()
+        local distance = levels.GetDistanceError(act)
+
+        Expect('the delay', levels.GetDelay(act), 0)
+        Expect('the error of the damage', levels.GetDamageError(act), 0)
+        Expect('the error of the judgement', levels.GetJudgement(act), 1)
+        Expect('the sideways error of the distance', distance.x, 0)
+        Expect('the forward error of the distance', distance.y, 0)
+    end
+end
+
+function checks.Same_Act_Keeps_Its_Error()
+    local levels = object.levels
+
+    for level = lowestLevel, highestLevel - 1 do
+        levels.Set(level)
+
+        local differences = 0
+        local previousDelay
+
+        for _ = 1, 100 do
+            local act = MakeAct()
+            local delay, damage, judgement, distance = levels.GetDelay(act), levels.GetDamageError(act), levels.GetJudgement(act), levels.GetDistanceError(act)
+
+            for _ = 1, 3 do
+                Expect('the delay of an act that was asked about again', levels.GetDelay(act), delay)
+                Expect('the error of the damage of an act that was asked about again', levels.GetDamageError(act), damage)
+                Expect('the judgement of an act that was asked about again', levels.GetJudgement(act), judgement)
+                Expect('the sideways error of the distance of an act that was asked about again', levels.GetDistanceError(act).x, distance.x)
+                Expect('the forward error of the distance of an act that was asked about again', levels.GetDistanceError(act).y, distance.y)
+            end
+
+            if previousDelay ~= nil and delay ~= previousDelay then
+                differences = differences + 1
+            end
+
+            previousDelay = delay
+        end
+
+        -- Keeping An Error Must Not Mean That Every Act Gets The Same One
+        Expect('how many acts got another delay than the one before at level ' .. level, differences > 90, true)
+    end
+end
+
+function checks.Errors_Fill_Their_Spread()
+    local levels = object.levels
+
+    -- With 10,000 Draws, The Mean Of An Even Spread Is About 7 Times Its Standard Deviation Away From A Limit Of 2% Of The Width, So A Check Fails By Chance About Once In 100 Billion Times
+    for level = lowestLevel, highestLevel - 1 do
+        levels.Set(level)
+
+        local delays, damages, judgements = {}, {}, {}
+        local sumX, sumY, sumSquaredRadii, farthest = 0, 0, 0, 0
+
+        for draw = 1, drawCount do
+            local act = MakeAct()
+            local distance = levels.GetDistanceError(act)
+
+            delays[draw], damages[draw], judgements[draw] = levels.GetDelay(act), levels.GetDamageError(act), levels.GetJudgement(act)
+            sumX = sumX + distance.x
+            sumY = sumY + distance.y
+            sumSquaredRadii = sumSquaredRadii + distance.x * distance.x + distance.y * distance.y
+            farthest = math.max(farthest, math.sqrt(distance.x * distance.x + distance.y * distance.y))
+        end
+
+        -- Where The Spread Ends Is Found From The Draws That Lie Farthest Out, So That The Check Does Not Repeat The Values Of The Levels
+        local function Measure(what, draws, lowest, highest, mean)
+            local low, high, sum = math.huge, -math.huge, 0
+
+            for _, draw in ipairs(draws) do
+                low, high, sum = math.min(low, draw), math.max(high, draw), sum + draw
+            end
+
+            local width = highest - lowest
+            local name = what .. ' at level ' .. level
+
+            ExpectNear('the lowest ' .. name, low, lowest, width * 0.02)
+            ExpectNear('the highest ' .. name, high, highest, width * 0.02)
+            ExpectNear('the mean ' .. name, sum / #draws, mean, width * 0.02)
+        end
+
+        local maximumDelay = levels.spreads[level].timing
+        local maximumDamage = levels.spreads[level].damage
+        local maximumJudgement = levels.spreads[level].judgement
+        local radius = levels.spreads[level].distance
+
+        Measure('delay', delays, 0, maximumDelay, maximumDelay / 2)
+        Measure('error of the damage', damages, -maximumDamage, maximumDamage, 0)
+        Measure('judgement', judgements, 1 - maximumJudgement, 1 + maximumJudgement, 1)
+
+        local name = ' of the error of the distance at level ' .. level
+
+        -- Even Over The Area Of A Circle Means That The Mean Of The Squared Distances From The Middle Is Half The Squared Radius; Even Over The Radius Would Give A Third
+        ExpectNear('the farthest point' .. name, farthest, radius, radius * 0.02)
+        ExpectNear('the mean sideways point' .. name, sumX / drawCount, 0, radius * 0.04)
+        ExpectNear('the mean forward point' .. name, sumY / drawCount, 0, radius * 0.04)
+        ExpectNear('the mean squared distance' .. name, sumSquaredRadii / drawCount, radius * radius / 2, radius * radius * 0.02)
+    end
+end
+
+function checks.Every_Level_Is_More_Exact_Than_The_One_Below()
+    local levels = object.levels
+    local acts = {}
+
+    for index = 1, 1000 do
+        acts[index] = MakeAct()
+    end
+
+    local previous
+
+    for level = lowestLevel, highestLevel do
+        levels.Set(level)
+
+        local worst = { delay = 0, damage = 0, distance = 0, judgement = 0 }
+
+        for _, act in ipairs(acts) do
+            local distance = levels.GetDistanceError(act)
+
+            worst.delay = math.max(worst.delay, levels.GetDelay(act))
+            worst.damage = math.max(worst.damage, math.abs(levels.GetDamageError(act)))
+            worst.distance = math.max(worst.distance, math.sqrt(distance.x * distance.x + distance.y * distance.y))
+            worst.judgement = math.max(worst.judgement, math.abs(levels.GetJudgement(act) - 1))
+        end
+
+        if previous ~= nil then
+            for kind, error in pairs(worst) do
+                Expect('whether the worst ' .. kind .. ' error at level ' .. level .. ' is smaller than at the level below', error < previous[kind], true)
+            end
+        end
+
+        previous = worst
+    end
+end
+
+function checks.Forgotten_Acts_Take_No_Memory()
+    local levels = object.levels
+    local Advance = ControlTime(HoN.GetGameTime())
+
+    levels.Set(lowestLevel)
+
+    local count = levels.GetActCount()
+
+    for _ = 1, 100 do
+        levels.GetDelay(MakeAct())
+    end
+
+    Expect('the acts after 100 new ones', levels.GetActCount(), count + 100)
+
+    local forgotten = MakeAct()
+
+    levels.GetDelay(forgotten)
+    levels.Forget(forgotten)
+    Expect('the acts after one was forgotten', levels.GetActCount(), count + 100)
+
+    -- Asking About A Forgotten Act Starts It Again
+    levels.GetDamageError(forgotten)
+    Expect('the acts after the forgotten one was asked about', levels.GetActCount(), count + 101)
+    levels.Forget(forgotten)
+
+    -- One That Is Asked About Now And Then Is Kept, And The Others Are Gone Half A Minute After The Last Time Anybody Asked
+    local kept = MakeAct()
+    local keptDelay = levels.GetDelay(kept)
+
+    for _ = 1, 4 do
+        Advance(20)
+        levels.Set(lowestLevel)
+        Expect('the delay of an act that is asked about every 20 seconds', levels.GetDelay(kept), keptDelay)
+    end
+
+    Expect('the acts that are asked about every 20 seconds', levels.GetActCount(), 1)
+
+    Advance(40)
+    levels.Set(lowestLevel)
+    Expect('the acts that nobody has asked about for 40 seconds', levels.GetActCount(), 0)
+
+    levels.Forget('Nobody Has Asked About This')
+end
+
+function checks.A_Level_That_Does_Not_Exist_Leaves_The_Level_As_It_Was()
+    local levels = object.levels
+    local act = MakeAct()
+
+    levels.Set(highestLevel)
+    Expect('the delay at the highest level', levels.GetDelay(act), 0)
+
+    for _, unusable in ipairs { 0, 6, -1, 2.5, 'Easy', 0 / 0, math.huge, {}, true } do
+        levels.Set(unusable)
+        Expect('the delay after a level of ' .. tostring(unusable), levels.GetDelay(act), 0)
+    end
+
+    levels.Set(nil)
+    Expect('the delay after no level', levels.GetDelay(act), 0)
+    levels.Set()
+    Expect('the delay after nothing at all', levels.GetDelay(act), 0)
+
+    levels.Set(lowestLevel)
+
+    local delay = levels.GetDelay(act)
+
+    levels.Set(0)
+    Expect('the delay at the lowest level, after a level of 0', levels.GetDelay(act), delay)
+end
