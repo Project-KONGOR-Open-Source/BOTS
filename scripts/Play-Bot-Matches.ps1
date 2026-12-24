@@ -201,6 +201,10 @@ function Get-MatchResult {
             throw "This Match Server Has No Bot Named ""$($Matches[1])"""
         }
 
+        if ($console -match 'Failed to find hero definition for "(.+?)"') {
+            throw "This Match Server Has No Hero Named ""$($Matches[1])"", Which The ""heroname"" In A Bot's Definition Names"
+        }
+
         if ($Server.Log -match '(?m)^GAME_START') {
             $players = (Read-GameLog -Log $Server.Log).Players.Values
 
