@@ -109,6 +109,15 @@ local function StartAttack(attacker, attackerID, targetID)
     object.forecast.Update()
 end
 
+-- Has A Creep Attack Its Way To A Place, As Those Of A Lane Do, Since Only Then It Chooses Another Target By Itself, And Waits Until It Swings At The First One
+local function AttackOnTheWay(bot, creep, creepID, place, target)
+    Testing.SetEntityOwner(creepID, bot:GetPlayerID())
+    coroutine.yield()
+    bot:OrderPosition(creep, 'Attack', place)
+    WaitFor('the swing', 5, function() return creep:GetAttackTarget() == target and IsSwinging(creep) end)
+    Testing.SetEntityOwner(creepID, -1)
+end
+
 -- Returns The Outermost Tower Of The Enemy On The Middle Lane
 local function GetEnemyTower()
     for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, buildings + alive)) do
@@ -1024,12 +1033,7 @@ function checks.Ranged_Creep_Turns_To_A_Hero_Who_Attacks_A_Hero_For_A_While()
 
     Testing.Stun(creepID, 60000)
 
-    -- A Creep Chooses Another Target By Itself Only If It Attacks Its Way To A Place, As Those Of A Lane Do
-    Testing.SetEntityOwner(attackerID, enemy:GetPlayerID())
-    coroutine.yield()
-    enemy:OrderPosition(attacker, 'Attack', arena - east * 2000)
-    WaitFor('the swing', 5, function() return attacker:GetAttackTarget() == creep and IsSwinging(attacker) end)
-    Testing.SetEntityOwner(attackerID, -1)
+    AttackOnTheWay(enemy, attacker, attackerID, arena - east * 2000, creep)
     WaitForEnemyHero()
     StartAttack(hero, GetHeroID(object), GetHeroID(enemy))
 
@@ -1061,6 +1065,90 @@ function checks.Ranged_Creep_Turns_To_A_Hero_Who_Attacks_A_Hero_For_A_While()
 
     Testing.Delete(attackerID)
     Testing.Delete(creepID)
+end
+
+-- From Here, A Hero Does Not Draw A Ranged Creep In The East With Its Swing, And The Creep Hardly Has To Turn To It; The Forecast Knows Of Neither
+local drawingPlace = arena + Vector3.Create(-80, -120)
+
+function checks.Hero_Who_Attacks_A_Hero_May_Stop_Or_Go_On_Whatever_The_Other_One_Does()
+    local hero, enemy = object:GetHeroUnit(), GetBots(GetEnemyTeam())[1]
+    local heroID, enemyID = GetHeroID(object), GetHeroID(enemy)
+
+    -- One Of The Two Goes On, And The Other One Stops
+    for _, stoppingID in ipairs { enemyID, heroID } do
+        KeepHeroesAtHome()
+
+        local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', arena)
+        local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena + east * 400)
+
+        Testing.Stun(creepID, 60000)
+        AttackOnTheWay(enemy, attacker, attackerID, arena - east * 2000, creep)
+
+        PutHero(object, drawingPlace)
+        PutHero(enemy, arena + Vector3.Create(400, 200))
+
+        local enemyHero = WaitForEnemyHero()
+
+        -- The Enemy Hero Attacks The Same Creep, And The Own Hero Has The Ranged Creep Turn To It
+        Testing.OrderAttack(heroID, enemyID)
+        Testing.OrderAttack(enemyID, creepID)
+        WaitFor('the swings of the heroes', 5, function() return IsSwinging(hero) and IsSwinging(enemyHero) end)
+        object.forecast.Update()
+
+        local later = HoN.GetGameTime() + 5500
+        local lowest, highest = object.forecast.GetHealth(creep, later)
+
+        Testing.Stun(stoppingID, 60000)
+        WaitUntil(later)
+        ExpectHealthBetween('the health of the creep when ' .. (stoppingID == heroID and 'the own' or 'the enemy') .. ' hero has stopped', creep, lowest, highest)
+
+        Testing.Delete(attackerID)
+        Testing.Delete(creepID)
+    end
+end
+
+function checks.Hits_Of_The_Bot_Count_Whether_Or_Not_An_Enemy_Goes_On_Attacking_It()
+    local enemy = GetBots(GetEnemyTeam())[1]
+    local heroID, enemyID = GetHeroID(object), GetHeroID(enemy)
+
+    -- The Weakest Hit Lands While The Enemy Hero Goes On, Or The Hardest One After It Has Stopped
+    for _, isStopping in ipairs { false, true } do
+        KeepHeroesAtHome()
+        PutHero(object, arena + Vector3.Create(400, 200))
+
+        local target, targetID = SpawnCreep(GetEnemyTeam(), 'Melee', arena)
+        local attacker, attackerID = SpawnCreep(object:GetTeam(), 'Ranged', arena + east * 400)
+
+        Testing.Stun(targetID, 60000)
+        Testing.Stun(heroID, 60000)
+        AttackOnTheWay(object, attacker, attackerID, arena - east * 2000, target)
+
+        PutHero(enemy, drawingPlace)
+
+        local enemyHero = WaitForEnemyHero()
+
+        -- The Enemy Hero Has The Ranged Creep Turn Away From The Creep That The Bot Thinks Of Hitting
+        Testing.OrderAttack(enemyID, heroID)
+        WaitFor('the swing of the enemy hero', 5, function() return IsSwinging(enemyHero) end)
+        object.forecast.Update()
+
+        local time = HoN.GetGameTime()
+        local later = time + 5500
+        local future = object.forecast.TryHits { { target = target, time = time + 1000, lowest = 20, highest = 80 } }
+        local lowest, highest = object.forecast.GetHealth(target, later, future)
+
+        if isStopping then
+            Testing.Stun(enemyID, 60000)
+        end
+
+        WaitUntil(time + 1000)
+        Testing.DamageEntity(targetID, isStopping and 80 or 20)
+        WaitUntil(later)
+        ExpectHealthBetween('the health of the target when the enemy hero has ' .. (isStopping and 'stopped' or 'gone on'), target, lowest, highest)
+
+        Testing.Delete(attackerID)
+        Testing.Delete(targetID)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5 bots2:BrainGlaciusBot@5

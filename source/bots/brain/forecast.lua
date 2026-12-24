@@ -136,8 +136,9 @@ local function Decide(actor, step)
 
             foe, distance, isOpen = FindFoe(actor, not isGone and former or nil, x, y, step)
 
+            -- Whoever Attacks A Hero Is On The Other Side Than Whom It Draws
             if isOpen then
-                playedCourse.isCertain = false
+                NoteOpenSide(not actor.isOwn)
             end
 
             if foe == nil then
