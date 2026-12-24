@@ -1010,6 +1010,47 @@ function checks.Tower_Chooses_Its_Next_Target_When_It_Can_Swing_Again()
     Testing.Delete(secondID)
 end
 
+function checks.Tower_Waits_For_Its_Next_Look_When_Its_Target_Is_Gone()
+    KeepHeroesAtHome()
+
+    local tower = GetEnemyTower()
+    local place = tower:GetPosition()
+    local direction = Vector3.Normalize(arena - place)
+
+    -- The Creeps Of The Lane Would Join In
+    Testing.KillCreeps()
+    PutHero(object, place + direction * 1500)
+
+    local target, targetID = SpawnCreep(object:GetTeam(), 'Melee', place + direction * 400)
+
+    Testing.Stun(targetID, 60000)
+    WaitFor('a swing at the target', 5, function() return tower:GetAttackTarget() == target and IsSwinging(tower) end)
+
+    local nextTarget, nextTargetID = SpawnCreep(object:GetTeam(), 'Melee', place + direction * 480 + Vector3.Create(-direction.y, direction.x) * 150)
+
+    Testing.Stun(nextTargetID, 60000)
+    WaitFor('the launch', 5, function() return not IsSwinging(tower) end)
+    object.forecast.Update()
+
+    -- The Target Dies Between The Beginning Of The Next Swing And Its Launch, So The Tower Breaks Off, And Has Just Looked Around
+    local readyTime = tower:GetAttackTiming().readyTime
+    local future = object.forecast.TryHits { { target = target, time = readyTime, lowest = 1000, highest = 1000 } }
+    local limit = nextTarget:GetHealth() - object.attack.GetDamage(tower, nextTarget) / 2
+    local landingTime = readyTime
+
+    while landingTime < readyTime + 3000 and object.forecast.GetHealth(nextTarget, landingTime, future) > limit do
+        landingTime = landingTime + object.attack.stepLength
+    end
+
+    -- Whoever Is Killed Like This Dies Only After The Units Have Acted In This Step
+    WaitUntil(readyTime)
+    Testing.Kill(targetID)
+    WaitFor('the hit on the next target', 5, function() return nextTarget:GetHealth() < limit end)
+    Expect('when the hit on the next target was forecast', landingTime, HoN.GetGameTime())
+
+    Testing.Delete(nextTargetID)
+end
+
 function checks.Tower_Turns_To_A_Hero_Who_Attacks_A_Hero()
     local hero, enemy = object:GetHeroUnit(), GetBots(GetEnemyTeam())[1]
     local tower = GetEnemyTower()
