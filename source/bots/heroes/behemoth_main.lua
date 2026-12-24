@@ -305,7 +305,8 @@ local function HarassHeroExecuteOverride(botBrain)
 			end
 		end
 		
-		if abilFissure and abilFissure:CanActivate() and not bActionTaken then
+		-- While The Fissure Stands, The Ability Takes No Position But Takes The Fissure Down
+		if abilFissure and abilFissure:CanActivate() and not abilFissure:HasModifierKey("behemoth_ability1_Self") and not bActionTaken then
 			if nLastHarassUtility > botBrain.fissusreUseThreshold then
 				bActionTaken = core.OrderAbilityPosition(botBrain, abilFissure, vecTargetPosition)
 			end
