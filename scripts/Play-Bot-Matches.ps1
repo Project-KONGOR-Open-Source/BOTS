@@ -14,7 +14,7 @@ param(
     # A Match Server Keeps One Processor Core Busy, So By Default Half Of Them Stay Free
     [ValidateRange('Positive')] [int] $Parallel = [Math]::Max(1, [Environment]::ProcessorCount -shr 1),
     [ValidateRange('Positive')] [int] $MinuteLimit = 90,
-    # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice
+    # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice, So Two Runs At The Same Time Need Different Ones
     [ValidateRange(1024, 65534)] [int] $StartPort = 24000,
     [string] $ReportPath = (Join-Path ([System.IO.Path]::GetTempPath()) "bot-matches-$(Get-Date -Format 'yyyyMMdd-HHmmss')")
 )
@@ -518,6 +518,10 @@ finally {
 }
 
 Write-Output '' (Get-Summary)
+
+if (-not ($matchRows | Where-Object Result -notin 'Crashed', 'Hung')) {
+    throw "No Match Could Be Counted, Because Every Match Server Exited Or Stopped Writing Its Logs. The Logs In ""$(Join-Path $reportFolder 'servers')"" May Say Why"
+}
 
 if ($problems) {
     throw "The Report Is Not Complete: $($problems -join ' ')"

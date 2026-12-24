@@ -9,7 +9,7 @@ param(
     [string] $Check,
     # A Match Server Keeps One Processor Core Busy
     [ValidateRange('Positive')] [int] $Parallel = [Math]::Clamp([Environment]::ProcessorCount -shr 1, 1, 4),
-    # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice
+    # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice, So Two Runs At The Same Time Need Different Ones
     [ValidateRange(1024, 65534)] [int] $StartPort = 25000,
     # The Longest Time That A Match May Take, By The Clock Of This Computer
     [ValidateRange('Positive')] [int] $TimeLimitSeconds = 300
