@@ -245,6 +245,18 @@ function object:SkillBuild()
 	behaviorLib.nTeamDefendUtilityVal = 13 + nLevel
 end
 
+----------------------------------------
+--         FindItems Override         --
+----------------------------------------
+local function funcFindItemsOverride(botBrain)
+	object.FindItemsOld(botBrain)
+
+	core.itemPortalKey = core.ValidateItem(core.itemPortalKey)
+	core.itemBarbedArmor = core.ValidateItem(core.itemBarbedArmor)
+end
+object.FindItemsOld = core.FindItems
+core.FindItems = funcFindItemsOverride
+
 ----------------------------------------------
 --          OnCombatEvent Override          --
 ----------------------------------------------
