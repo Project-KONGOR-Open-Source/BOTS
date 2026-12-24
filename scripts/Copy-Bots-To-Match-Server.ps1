@@ -5,12 +5,14 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $MatchServerPath,
+    # Copies The Checks And Their Bots Too, Which Are Not Part Of A Release
+    [switch] $IncludeTests,
     [switch] $Remove
 )
 
 $ErrorActionPreference = 'Stop'
 
-$sourcePath = Join-Path $PSScriptRoot '..' 'source' 'bots'
+$sourcePaths = ($IncludeTests ? @('source', 'tests') : @('source')) | ForEach-Object { Join-Path $PSScriptRoot '..' $_ 'bots' }
 $gamePath = Join-Path $MatchServerPath 'game'
 $targetPath = Join-Path $gamePath 'bots'
 $markerPath = Join-Path $targetPath '.copied-from-bots'
@@ -19,8 +21,10 @@ if (-not (Test-Path -LiteralPath $gamePath -PathType Container)) {
     throw "No Match Server Was Found In ""$MatchServerPath"": It Has No ""game"" Folder"
 }
 
-if (-not $Remove -and -not (Test-Path -LiteralPath $sourcePath -PathType Container)) {
-    throw "The Folder ""$sourcePath"" Was Not Found, So There Is Nothing To Copy"
+foreach ($sourcePath in $sourcePaths) {
+    if (-not $Remove -and -not (Test-Path -LiteralPath $sourcePath -PathType Container)) {
+        throw "The Folder ""$sourcePath"" Was Not Found, So There Is Nothing To Copy"
+    }
 }
 
 $targetExists = Test-Path -LiteralPath $targetPath
@@ -59,6 +63,7 @@ if ($Remove) {
 New-Item -ItemType Directory -Path $targetPath | Out-Null
 New-Item -ItemType File -Path $markerPath | Out-Null
 
-Get-ChildItem -LiteralPath $sourcePath | Copy-Item -Destination $targetPath -Recurse
+# Without "Force", A Folder That Both Of Them Have, Such As The Definitions, Would Stop The Second Copy
+Get-ChildItem -LiteralPath $sourcePaths | Copy-Item -Destination $targetPath -Recurse -Force
 
 Write-Output "Copied The Bots To ""$targetPath"""

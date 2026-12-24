@@ -1,0 +1,117 @@
+-- The Brain That All Heroes Share, Which A Hero's Root Script Runs Once It Has Put What Is Particular To The Hero Into "object.hero"
+
+local object = getfenv(0).object
+
+object.hero = object.hero or {}
+object.brain = {}
+
+local brain = object.brain
+
+-- The Slots Of The Abilities And The Attribute Bonus, In The Order In Which They Are Learned
+local abilitySlots = { 3, 0, 1, 2, 4 }
+
+-- Each Order Interrupts The One Before It, So A New One In Every Frame Would Hold The Hero Up
+local walkingInterval = 500
+local nextWalkingTime = 0
+
+local loggedErrors = {}
+
+brain.startingItems = { 'Item_RunesOfTheBlight', 'Item_HealthPotion', 'Item_MinorTotem' }
+
+-- The Combat Events Of This Frame
+brain.events = {}
+
+local function LearnAbility(hero)
+    if hero:GetAbilityPointsAvailable() == 0 then
+        return
+    end
+
+    for _, slot in ipairs(abilitySlots) do
+        local ability = hero:GetAbility(slot)
+
+        if ability ~= nil and ability:CanLevelUp() then
+            ability:LevelUp()
+
+            return
+        end
+    end
+end
+
+-- Goes By What The Hero Carries, Since A Script That Was Read Again Does Not Know What It Has Bought Before
+local function BuyStartingItems(hero)
+    if not hero:GetStashAccess() then
+        return
+    end
+
+    for _, itemName in ipairs(brain.startingItems) do
+        if hero:FindItemInInventory(itemName)[1] == nil then
+            hero:PurchaseRemaining(itemName)
+        end
+    end
+end
+
+local function WalkToLane(hero)
+    if HoN.GetGameTime() < nextWalkingTime then
+        return
+    end
+
+    nextWalkingTime = HoN.GetGameTime() + walkingInterval
+    object:OrderPosition(hero, 'Attack', brain.destination)
+end
+
+-----------------------------------------------------------------------------
+-- The Three Parts Of A Frame, In Each Of Which The Modules Have Their Say
+-----------------------------------------------------------------------------
+
+-- Takes In What The Bot Can See
+function brain.Observe()
+    brain.heroUnit = object:GetHeroUnit()
+end
+
+-- Decides What The Hero Does Next
+function brain.Plan()
+    brain.destination = HoN.GetTeamBotBrain():GetFrontOfCreepWavePosition('middle')
+end
+
+-- Gives The Orders
+function brain.Act()
+    local hero = brain.heroUnit
+
+    if hero == nil or not hero:IsAlive() then
+        return
+    end
+
+    LearnAbility(hero)
+    BuyStartingItems(hero)
+    WalkToLane(hero)
+end
+
+-- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame, And Each Different One Is Logged Once
+local function Run(part)
+    local succeeded, message = pcall(brain[part])
+
+    if succeeded then
+        return
+    end
+
+    message = tostring(message)
+
+    if not loggedErrors[message] then
+        loggedErrors[message] = true
+        Echo('Error: ' .. message .. ' (' .. object:GetName() .. ')')
+    end
+end
+
+function object:onthink()
+    Run('Observe')
+    Run('Plan')
+    Run('Act')
+
+    if #brain.events > 0 then
+        brain.events = {}
+    end
+end
+
+function object:oncombatevent(event)
+    table.insert(brain.events, event)
+end

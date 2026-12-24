@@ -12,7 +12,7 @@
 
 The bots of Heroes Of Newerth are written in Lua and run on the match server. They play through the same orders a player's client sends: they move, attack, use abilities, and buy items. This repository holds their scripts, and the texts they use in the game.
 
-A new brain, which all heroes will share, is being built to replace the scripts described below. Please open an issue before you start on a hero, so that your work is not lost.
+A new brain, which all heroes will share, is being built in `source/bots/brain/` to replace the scripts described below. Please open an issue before you start on a hero, so that your work is not lost.
 
 ## How The Bots Work
 
@@ -73,6 +73,47 @@ A denied creep counts as a deny only. The game's own statistics count it as a cr
 
 The `servers` folder beside the report holds everything the match servers wrote, including the logs that say why one failed. Delete it when you no longer need it. Ctrl+C stops the run and its match servers, and keeps the report of the matches that were over. The report is written again after every match, so you can look into it on the way. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
 
+## Checking The New Brain
+
+The new brain comes with checks, which run inside short matches between bots of their own. This tool plays those matches. It needs a match server as recent as the tool above does, and PowerShell 7, but no game client:
+
+```powershell
+# In The Context Of The Repository Root
+pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder>
+```
+
+It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are. Run it only once at a time for each match server.
+
+- **`-Check`** runs a single check, by its name.
+- **`-Parallel`** and **`-StartPort`** work as in the tool above.
+- **`-TimeLimitSeconds`** ends a match that takes longer, by the clock of the computer. A check that has not reported by then has failed.
+
+The checks' bots can play whole matches too, but they cannot fight yet, so no release contains them. Add `-IncludeTests` when you copy the scripts, and name the bots in `tests/bots/definitions/` in a line-up.
+
+### Adding A Check
+
+A check is a function in one of the files in `tests/bots/checks/`, or in a new one that starts in the same way. It passes when it returns, and fails when it raises an error:
+
+```lua
+-- Match: map:caldavar mode:bm bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
+function checks.Hero_Leaves_Its_Base()
+    local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
+    local start = hero:GetPosition()
+
+    WaitFor('the hero to walk', 60, function() return Vector3.Distance2D(hero:GetPosition(), start) > 1000 end)
+end
+```
+
+Each `Match` comment above a check holds the settings of a match in which the check runs, as `sv_botAutoMatchSettings` takes them. Without one, it runs in the usual match, which is in `Test-Bots.ps1`. The first bot of the match runs the checks, one after another, so leave the match as the next check needs it. `object` is that bot, and `object.checking` holds what a check is written with:
+
+- **`Expect(what, actual, expected)`** fails the check unless the two values are equal.
+- **`WaitFor(what, seconds, condition)`** lets the match go on until the condition holds, and returns what the condition returned. The check fails after that many seconds of the match. To wait for the next frame only, call `coroutine.yield()`.
+- **`Replace(owner, field, value)`** gives a field of a table another value until the check is over, such as a part of the brain that the check wants to watch or to keep still.
+- **`GetBots(team)`** returns the bots of a team in the order of its line-up, each with everything that its brain knows.
+- **`ReloadScripts()`** has the match server read all scripts again.
+
+A check may use `Testing`, which moves, kills, and creates units. The brain may not.
+
 ## Adding Or Improving A Hero
 
 1. Add a definition in `source/bots/definitions/`, starting from an existing one. Its `name` must be unique, because the game ignores a second bot with the same name. Its `heroname` is the hero's name in the game's files, which can differ from the one players know.
@@ -87,8 +128,9 @@ Pull requests to this repository are welcome. [`agents.md`](agents.md) holds the
 ## Repository Layout
 
 ```
-scripts/    The tools for trying the bots on a match server, and for measuring how well they play
+scripts/    The tools for trying the bots on a match server, for measuring how well they play, and for checking the new brain
 source/     What ships with the game, laid out as in the game's resources: the bots, and their string tables
+tests/      The checks of the new brain and the bots they play with, laid out like "source"
 ```
 
 `.pull-requests-backup/` keeps pull requests of the original repository, as saved web pages.

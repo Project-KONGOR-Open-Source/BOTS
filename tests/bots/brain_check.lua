@@ -1,0 +1,148 @@
+-- The Root Script Of The Checks' Bots, Which Runs The Brain, And In The First Bot Of A Match The Checks That "Test-Bots.ps1" Has Chosen For It
+
+local object = getfenv(0).object
+local playerID = object:GetPlayerID()
+
+-- What The Bots Of A Match Share With Its Checks, And What Outlasts A Script That Is Read Again; "globals" Has The Names Of All Globals From Before The First Brain
+if BrainCheck == nil then
+    BrainCheck = { playerID = playerID, bots = {}, replaced = {}, globals = {} }
+
+    for name in pairs(_G) do
+        BrainCheck.globals[name] = true
+    end
+end
+
+BrainCheck.bots[playerID] = object
+
+runfile '/bots/brain/brain.lua'
+
+-- "Test-Bots.ps1" Makes This Setting, Which Names The Script That Loads The Checks Of The Match; In Any Other Match, The Checks' Bots Only Play
+local checkScript = Cvar.GetCvar('bot_checkScript')
+
+-- A Brain That Did Not Load Has Its Mistake In The Log, And Leaves Nothing To Check
+if checkScript == nil or playerID ~= BrainCheck.playerID or object.onthink == nil then
+    return
+end
+
+-----------------------------------------------------------------------------
+-- What The Checks Are Written With
+-----------------------------------------------------------------------------
+
+local function Expect(what, actual, expected)
+    if actual ~= expected then
+        error(what .. ': expected ' .. tostring(expected) .. ', got ' .. tostring(actual), 2)
+    end
+end
+
+-- Lets The Match Go On Until The Condition Holds, And Returns What It Returned; The Check Fails After The Given Seconds Of Game Time
+local function WaitFor(what, seconds, condition)
+    local deadline = HoN.GetGameTime() + seconds * 1000
+    local result = condition()
+
+    while not result do
+        if HoN.GetGameTime() >= deadline then
+            error('waited ' .. seconds .. ' seconds for ' .. what, 2)
+        end
+
+        coroutine.yield()
+        result = condition()
+    end
+
+    return result
+end
+
+-- Gives A Field Of A Table Another Value Until The Check Is Over, Whether Or Not It Passes
+local function Replace(owner, field, value)
+    table.insert(BrainCheck.replaced, { owner = owner, field = field, value = rawget(owner, field) })
+    owner[field] = value
+end
+
+-- Returns The Bots Of A Team, In The Order Of Its Line-Up
+local function GetBots(team)
+    local bots = {}
+
+    for _, bot in pairs(BrainCheck.bots) do
+        if bot:GetTeam() == team then
+            table.insert(bots, bot)
+        end
+    end
+
+    table.sort(bots, function(first, second) return first:GetPlayerID() < second:GetPlayerID() end)
+
+    return bots
+end
+
+-- Has The Match Server Read All Scripts Again; The Check Goes On, But "object" And Whatever Else It Has Got From A Bot Before Are Then Those Of The Old Scripts
+local function ReloadScripts()
+    local reloaded = BrainCheck.bots[BrainCheck.playerID]
+
+    -- A Script Cannot Be Thrown Away While It Runs, But A Thread Goes On Between The Frames Of The Bots
+    newthread(function()
+        yield()
+        Cmd('ReloadTeamBots')
+        Cmd('ReloadBots')
+    end)
+
+    WaitFor('the scripts to be read again', 30, function() return BrainCheck.bots[BrainCheck.playerID] ~= reloaded end)
+end
+
+object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, GetBots = GetBots, ReloadScripts = ReloadScripts }
+object.checks = {}
+
+-- Runs The Files That Hold The Checks, And Sets "object.chosenChecks" To Their Names
+runfile(checkScript:GetString())
+
+-----------------------------------------------------------------------------
+-- Running Them
+-----------------------------------------------------------------------------
+
+BrainCheck.names = BrainCheck.names or object.chosenChecks
+
+local function FindCheck(name)
+    for _, checks in pairs(object.checks) do
+        if checks[name] ~= nil then
+            return checks[name]
+        end
+    end
+end
+
+local function EndCheck(result)
+    -- The Last Value That Was Replaced Comes First, Since A Field Can Have Been Replaced More Than Once
+    for index = #BrainCheck.replaced, 1, -1 do
+        local replaced = BrainCheck.replaced[index]
+
+        replaced.owner[replaced.field] = replaced.value
+    end
+
+    BrainCheck.replaced = {}
+    BrainCheck.running = nil
+    Echo('BOT CHECK ' .. result)
+end
+
+-- Runs The Present Check Up To Where It Waits For The Next Frame
+local function RunChecks()
+    if BrainCheck.running == nil then
+        BrainCheck.name = table.remove(BrainCheck.names, 1)
+
+        if BrainCheck.name == nil then
+            return
+        end
+
+        BrainCheck.running = coroutine.create(FindCheck(BrainCheck.name))
+    end
+
+    local succeeded, reason = coroutine.resume(BrainCheck.running)
+
+    if not succeeded then
+        EndCheck('FAIL ' .. BrainCheck.name .. ': ' .. tostring(reason))
+    elseif coroutine.status(BrainCheck.running) == 'dead' then
+        EndCheck('PASS ' .. BrainCheck.name)
+    end
+end
+
+local think = object.onthink
+
+function object:onthink(variables)
+    think(self, variables)
+    RunChecks()
+end

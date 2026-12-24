@@ -12,7 +12,7 @@
 
  - read what an ability, an item, or a unit does from the game wherever the bot API offers it, rather than copying the numbers into a script, so that a balance change needs no change here
 
- - everything under "source" ships with the game, laid out as in the game's resources; nothing else belongs there
+ - everything under "source" ships with the game, laid out as in the game's resources; nothing else belongs there, and the checks and their bots are under "tests"
 
 ### Syntax And Formatting
 
@@ -94,6 +94,11 @@
 
  - to judge how a change affects the bots' play, measure it with "Play-Bot-Matches.ps1", which the readme describes, and quote the interval it reports; never conclude anything from a single match
    - it keeps a processor core busy for each match that runs at the same time, so set "-Parallel" when the computer is also needed for other work
+
+ - give every change to the new brain a check, and run all checks with "Test-Bots.ps1", which the readme describes
+   - name a check after what it proves, with an underscore between the words
+     - RIGHT: Bot_Plays_On_After_A_Reload
+     - WRONG: TestReload
 
 ### Documentation
 

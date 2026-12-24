@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainPredatorBot"
+    heroname="Hero_Predator"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainPredatorBot"
+    precachepath="/heroes/predator/"
+    unlisted="true"
+/>

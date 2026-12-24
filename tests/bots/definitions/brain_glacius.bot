@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainGlaciusBot"
+    heroname="Hero_Frosty"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainGlaciusBot"
+    precachepath="/heroes/frosty/"
+    unlisted="true"
+/>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainMagmusBot"
+    heroname="Hero_Magmar"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainMagmusBot"
+    precachepath="/heroes/magmar/"
+    unlisted="true"
+/>
