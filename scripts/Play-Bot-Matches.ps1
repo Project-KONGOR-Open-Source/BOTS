@@ -435,7 +435,6 @@ foreach ($lineUp in $Legion, $Hellbourne) {
 
 $executablePath = Find-MatchServer -MatchServerPath $MatchServerPath
 $extensionPath = Join-Path $MatchServerPath 'KONGOR' 'extensions' 'bots'
-$extensionState = Get-ExtensionState
 
 # A Folder That Exists Already Is Refused Here, So That No Old Log Is Taken For A New One
 $reportFolder = (New-Item -ItemType Directory -Path $ReportPath).FullName
@@ -458,6 +457,8 @@ Write-Output "The Report And The Servers' Files Go To ""$reportFolder"""
 try {
     # Otherwise A Decimal Comma Would Get Into The Report On Computers Set To Some Regions
     [System.Globalization.CultureInfo]::CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
+    # The Region Also Decides The Order Of The Files, So Every State Has To Be Taken In The Same One
+    $extensionState = Get-ExtensionState
 
     while ($nextMatch -le $MatchCount -or $servers.Count -gt 0) {
         while ($nextMatch -le $MatchCount -and $servers.Count -lt $Parallel) {
