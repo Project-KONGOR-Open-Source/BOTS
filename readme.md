@@ -28,7 +28,9 @@ The documentation on CODEX explains [how bots fit together](https://codex.kongor
 
 ## Trying A Change
 
-This needs a match server and [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell). Whatever lies in a match server's `KONGOR/extensions` folder takes the place of the released file with the same path, and COMPEL leaves this folder alone when it synchronises. So a change can be tried without packing anything:
+This needs a match server and [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell). Whatever lies in a match server's `KONGOR/extensions` folder takes the place of the released file with the same path, and COMPEL leaves this folder alone when it synchronises. So a change can be tried without packing anything.
+
+The command below deletes the whole `KONGOR/extensions/bots` folder each time before it copies, and `-Remove` deletes it too. Keep your own scripts in the checkout, under `source/bots`, and change them only there. As long as a folder is there that the command did not create, it changes nothing and ends with an error: move your files from there into the checkout, and then delete the empty folder.
 
 ```powershell
 # In The Context Of The Repository Root
