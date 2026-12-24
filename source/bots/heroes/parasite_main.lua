@@ -177,6 +177,18 @@ end
 object.HealAtWellUtilityOld = behaviorLib.HealAtWellBehavior["Utility"]
 behaviorLib.HealAtWellBehavior["Utility"] = HealAtWellUtilityOverride
 
+----------------------------------------
+--         FindItems Override         --
+----------------------------------------
+local function funcFindItemsOverride(botBrain)
+	object.FindItemsOld(botBrain)
+
+	core.itemNuke = core.ValidateItem(core.itemNuke)
+	core.itemSymbolOfRage = core.ValidateItem(core.itemSymbolOfRage)
+end
+object.FindItemsOld = core.FindItems
+core.FindItems = funcFindItemsOverride
+
 ----------------------------------------------
 --          OnCombatEvent Override          --
 ----------------------------------------------
