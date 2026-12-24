@@ -128,7 +128,8 @@ local function LookAt(actor, time)
     local hasStruckUnseen = turningSteps == 0 and not isKnown and not actor.isOwn and actor.canStrike
 
     if hasStruckUnseen then
-        actor.hiddenReadyTime = time - stepLength - actor.actionTime + actor.cooldown
+        -- The Game Shows Whoever Has Struck Only In The Step After Its Shot
+        actor.hiddenReadyTime = time - 2 * stepLength - actor.actionTime + actor.cooldown
     end
 
     if actor.hiddenReadyTime ~= nil and actor.hiddenReadyTime > time then
@@ -138,6 +139,7 @@ local function LookAt(actor, time)
     -- Only A Swing That Has Struck Costs A Cooldown, So This Is Whom The Unit Has Struck, Or Launched Its Projectile At, In The Last Step
     local hasStruck = isKnown and actor.hitStep ~= nil and timing.impactTime == nil and readyTime ~= nil
 
+    actor.hasStruckUnseen = hasStruckUnseen
     actor.struckUnit = hasStruckUnseen and targetUnit or hasStruck and actor.targetUnit or nil
 
     -- Between Two Swings A Unit May Name No Target, But Goes On With The One It Had If It Goes On At All
@@ -351,10 +353,17 @@ local function Launch(actor, target, time)
     local lowest, highest = sight.GetHit(actor, target)
     local isSeen = actor.time == time
 
-    -- What The Same Unit Was Supposed To Have Launched A Little Earlier Is This Very Shot
     for index = #target.flights, 1, -1 do
-        if isSeen and target.flights[index].source == actor and not target.flights[index].isSeen then
-            table.remove(target.flights, index)
+        local flight = target.flights[index]
+
+        if isSeen and flight.source == actor then
+            if not flight.isSeen then
+                -- What The Same Unit Was Supposed To Have Launched A Little Earlier Is This Very Shot
+                table.remove(target.flights, index)
+            elseif actor.hasStruckUnseen then
+                -- The Bot Has Seen This Very Shot Before The Unit
+                return
+            end
         end
     end
 
@@ -372,7 +381,7 @@ local function Launch(actor, target, time)
         isListed = false
     }
 
-    Fly(flight, target, actor.forwardOffset)
+    Fly(flight, target, actor.forwardOffset + (isSeen and actor.hasStruckUnseen and flight.distance or 0))
     table.insert(target.flights, flight)
 end
 

@@ -16,7 +16,7 @@ local arena = Vector3.Create(11700, 6300)
 local east = Vector3.Create(1, 0)
 
 -- A Place In The River, And One On The Hill Beside It Within The Reach Of A Hero That Shoots
-local riverbed, hilltop = Vector3.Create(3900, 10900), Vector3.Create(3900, 11420)
+local riverbed, hillEdge, hilltop = Vector3.Create(3900, 10900), Vector3.Create(3900, 11210), Vector3.Create(3900, 11420)
 
 local function GetEnemyTeam()
     return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
@@ -570,6 +570,52 @@ function checks.Attacker_That_Strikes_From_The_Fog_Is_Not_Ready_Again()
     ExpectHealthBetween('the health after the first shot', creep, health - 1.5 * damage, health - 0.5 * damage)
     WaitUntil(later)
     ExpectHealthBetween('the health after the second shot', creep, health - 2.5 * damage, health - 1.5 * damage)
+
+    Testing.Delete(attackerID)
+    Testing.Delete(courierID)
+    Testing.Delete(creepID)
+end
+
+function checks.Shot_That_Is_Seen_Before_Its_Attacker_Counts_Once()
+    KeepHeroesAtHome()
+    PutHero(object, riverbed - Vector3.Create(0, 600))
+
+    -- The Attacker Stands Right Behind The Edge Of What The Bot's Team Sees, So Its Shot Leaves The Fog At Once
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', riverbed)
+    local courierID = Testing.SpawnUnit('Pet_FlyngCourier', -1, GetEnemyTeam(), riverbed.x, riverbed.y)
+    local attackerID = Testing.SpawnUnit(GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionSiege' or 'Creep_HellbourneSiege', -1, GetEnemyTeam(), hillEdge.x, hillEdge.y)
+    local damage, count = nil, 0
+
+    Testing.Stun(creepID, 60000)
+
+    -- An Order To Attack What The Enemy Does Not See Yet Is Lost
+    WaitUntil(HoN.GetGameTime() + 500)
+    Testing.OrderAttack(attackerID, creepID)
+
+    WaitFor('three shots that are seen before their attacker', 20, function()
+        for _, projectile in ipairs(HoN.GetProjectiles(riverbed, 1000)) do
+            local attacker = projectile.source
+
+            if attacker == nil then
+                count = count + 1
+            else
+                damage = object.attack.GetDamage(attacker, creep)
+            end
+
+            object.forecast.Update()
+
+            -- The Attacker Is Not Ready Again Before This Shot Has Landed, And What Its Hit Does Is Known Only Once It Was Seen
+            if damage ~= nil then
+                local health = creep:GetHealth()
+                local lowest, highest = object.forecast.GetHealth(creep, HoN.GetGameTime() + 1500)
+
+                ExpectAtLeast('the lowest health after shot ' .. count, lowest, health - 1.5 * damage)
+                ExpectAtMost('the highest health after shot ' .. count, highest, health - 0.5 * damage)
+            end
+        end
+
+        return count == 4
+    end)
 
     Testing.Delete(attackerID)
     Testing.Delete(courierID)
