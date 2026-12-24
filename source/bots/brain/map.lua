@@ -13,6 +13,15 @@ local units, buildings, alive = 0x01, 0x02, 0x20
 local lookingInterval = 250
 local nextLookingTime = 0
 
+-- Creeps That Are Farther Than They Walk In This Time Behind The Foremost One Of The Other Team Have Passed It, And Do Not Fight It Any More
+local passingSeconds = 2
+
+-- How Long The Team Remembers The Lane Of A Creep That It Does Not See
+local rememberingDuration = 60000
+
+-- The Creeps Of The Lanes That The Team Has Seen, By Their Unique IDs
+local creeps = {}
+
 -- What Never Changes In A Match, Worked Out When It Is First Needed, Since The Match Need Not Be Under Way When This Script Is Read
 local lanes, laneNames, towers
 
@@ -20,15 +29,15 @@ local lanes, laneNames, towers
 local creepSpeed
 
 -- Makes The Line On Which The Creeps Of A Spawner Walk, As A List Of Straight Pieces, Each Of Which Knows How Far It Is From The Beginning
-local function MakeLane(spawner)
-    local lane = { name = spawner.lane, pieces = {}, length = 0, towers = {} }
+local function MakeLine(spawner)
+    local line = { pieces = {}, length = 0 }
     local start = spawner.position
 
     for _, waypoint in ipairs(spawner.waypoints) do
         local length = Vector3.Distance2D(start, waypoint)
 
         if length > 0 then
-            table.insert(lane.pieces, {
+            table.insert(line.pieces, {
                 x = start.x,
                 y = start.y,
                 z = start.z,
@@ -36,23 +45,23 @@ local function MakeLane(spawner)
                 directionY = (waypoint.y - start.y) / length,
                 slope = (waypoint.z - start.z) / length,
                 length = length,
-                distance = lane.length
+                distance = line.length
             })
 
-            lane.length = lane.length + length
+            line.length = line.length + length
             start = waypoint
         end
     end
 
-    return lane
+    return line
 end
 
--- Returns How Far Along The Lane Its Nearest Point To A Position Is, And The Square Of How Far The Position Is From That Point
-local function FindOnLane(lane, position)
+-- Returns How Far Along A Line Its Nearest Point To A Position Is, And The Square Of How Far The Position Is From That Point
+local function FindOnLine(line, position)
     local x, y = position.x, position.y
     local nearestDistance, nearestSquare = 0, math.huge
 
-    for _, piece in ipairs(lane.pieces) do
+    for _, piece in ipairs(line.pieces) do
         local offsetX, offsetY = x - piece.x, y - piece.y
         local along = offsetX * piece.directionX + offsetY * piece.directionY
 
@@ -71,6 +80,17 @@ local function FindOnLane(lane, position)
     end
 
     return nearestDistance, nearestSquare
+end
+
+-- Returns The Point Of A Line That Is This Far From Its Beginning, Or The Nearer End If The Line Does Not Go That Far
+local function GetPoint(line, distance)
+    for index, piece in ipairs(line.pieces) do
+        if distance <= piece.distance + piece.length or index == #line.pieces then
+            local along = math.max(0, math.min(piece.length, distance - piece.distance))
+
+            return Vector3.Create(piece.x + along * piece.directionX, piece.y + along * piece.directionY, piece.z + along * piece.slope)
+        end
+    end
 end
 
 -- The Towers Of Both Teams, With How Far Each Of Them Attacks; A Well That Attacks Is As Dangerous As A Tower, So It Counts As One
@@ -100,6 +120,26 @@ local function IsStanding(tower)
     return tower.unit:IsValid() and tower.unit:IsAlive()
 end
 
+-- Makes A Lane Out Of The Spawners Of Both Teams At Its Ends; The Creeps Of The Two Teams Walk On Lines Of Their Own, Which Are Far Apart In The Bases
+local function MakeLane(spawner, enemySpawner)
+    local lane = { name = spawner.lane, ownLine = MakeLine(spawner), enemyLine = MakeLine(enemySpawner), towers = {} }
+
+    -- Where The Creeps Of Each Team Come From, On The Line Of The Other Team's Creeps, Whose Way Goes On From There Into The Base
+    lane.enemyStart = FindOnLine(lane.ownLine, enemySpawner.position)
+    lane.ownStart = FindOnLine(lane.enemyLine, spawner.position)
+
+    -- The Towers That Creeps Come Across On The Lane
+    for _, tower in ipairs(GetTowers()) do
+        local distance, square = FindOnLine(lane.ownLine, tower.position)
+
+        if square < tower.reach * tower.reach then
+            table.insert(lane.towers, { unit = tower.unit, isOwn = tower.isOwn, distance = distance })
+        end
+    end
+
+    return lane
+end
+
 -- Returns The Lanes By Their Names; A Lane Is Seen From The Spawner Of The Bot's Own Team, So That Distances Count From The Bot's Own End
 local function GetLaneTable()
     if lanes ~= nil then
@@ -111,73 +151,106 @@ local function GetLaneTable()
     local spawners = HoN.GetCreepSpawners()
 
     for _, spawner in ipairs(spawners) do
-        if spawner.team == object:GetTeam() and #spawner.waypoints > 0 then
-            lanes[spawner.lane] = MakeLane(spawner)
-            table.insert(laneNames, spawner.lane)
+        for _, enemySpawner in ipairs(spawners) do
+            local isLane = spawner.team == object:GetTeam() and enemySpawner.team ~= spawner.team and enemySpawner.lane == spawner.lane
+
+            if isLane and #spawner.waypoints > 0 and #enemySpawner.waypoints > 0 then
+                lanes[spawner.lane] = MakeLane(spawner, enemySpawner)
+                table.insert(laneNames, spawner.lane)
+            end
         end
     end
 
     table.sort(laneNames)
 
-    for _, lane in pairs(lanes) do
-        -- Where The Enemy's Creeps Come From
-        lane.enemyStart = lane.length
-
-        for _, spawner in ipairs(spawners) do
-            if spawner.lane == lane.name and spawner.team ~= object:GetTeam() then
-                lane.enemyStart = FindOnLane(lane, spawner.position)
-            end
-        end
-
-        -- The Towers That Creeps Come Across On The Lane
-        for _, tower in ipairs(GetTowers()) do
-            local distance, square = FindOnLane(lane, tower.position)
-
-            if square < tower.reach * tower.reach then
-                table.insert(lane.towers, { unit = tower.unit, isOwn = tower.isOwn, distance = distance })
-            end
-        end
-    end
-
     return lanes
 end
 
-local function FindNearestLane(position)
-    local nearestLane, nearestDistance
-    local nearestSquare = math.huge
-
-    for _, lane in pairs(lanes) do
-        local distance, square = FindOnLane(lane, position)
-
-        if square < nearestSquare then
-            nearestLane, nearestDistance, nearestSquare = lane, distance, square
+-- Returns Whether The Creeps Of A Team Can Come Into The Other Team's Base By A Lane, Since None Of The Towers In Front Of That Base Is Left On It
+local function IsOpen(lane, isOwnCreep)
+    for _, tower in ipairs(lane.towers) do
+        if tower.isOwn ~= isOwnCreep and tower.distance > 0 and tower.distance < lane.enemyStart and IsStanding(tower) then
+            return false
         end
     end
 
-    return nearestLane, nearestDistance
+    return true
+end
+
+-- Returns The Lane Of A Creep That Has Not Been Seen Before
+local function FindCreepLane(isOwnCreep, position)
+    local nearestLane, nearestOpenLane, isInBase
+    local nearestSquare, nearestOpenSquare = math.huge, math.huge
+
+    for _, lane in pairs(lanes) do
+        local distance, square = FindOnLine(isOwnCreep and lane.ownLine or lane.enemyLine, position)
+        local isBehindSpawner = distance > (isOwnCreep and lane.enemyStart or lane.ownStart)
+
+        if square < nearestSquare then
+            nearestLane, nearestSquare, isInBase = lane, square, isBehindSpawner
+        end
+
+        if isBehindSpawner and square < nearestOpenSquare and IsOpen(lane, isOwnCreep) then
+            nearestOpenLane, nearestOpenSquare = lane, square
+        end
+    end
+
+    -- The Lines Of The Lanes Cross Each Other In The Bases, But A Creep Can Have Come There Only By An Open Lane
+    return isInBase and nearestOpenLane or nearestLane
+end
+
+-- Returns How Far Along A Lane A Creep Of The Enemy Is, Which Is Less Than Nothing Behind The Spawner Of The Bot's Own Team
+local function FindEnemyDistance(lane, position)
+    local walkedDistance = FindOnLine(lane.enemyLine, position)
+
+    if walkedDistance > lane.ownStart then
+        return lane.ownStart - walkedDistance
+    end
+
+    return (FindOnLine(lane.ownLine, position))
 end
 
 -- Looks At All The Creeps That The Team Sees, And Notes For Each Lane How Far The Foremost Creep Of Either Team Has Come
 local function LookAtCreeps()
     local ownTeam, neutralTeam = object:GetTeam(), HoN.GetNeutralTeam()
+    local time = HoN.GetGameTime()
     local highestSpeed = 0
 
     for _, lane in pairs(lanes) do
-        lane.ownFront, lane.enemyFront = nil, nil
+        lane.ownFront, lane.enemyFront, lane.ownFrontToMeet = nil, nil, nil
     end
 
-    for _, unit in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, units + alive)) do
+    for uniqueID, unit in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, units + alive)) do
         local team = unit:GetTeam()
 
         -- What Players Summon Belongs To Them, And A Courier Cannot Attack
         if team ~= neutralTeam and unit:GetOwnerPlayerID() == nil and unit:GetCanAttack() then
-            local lane, distance = FindNearestLane(unit:GetPosition())
+            local position = unit:GetPosition()
+            local creep = creeps[uniqueID]
 
-            if team == ownTeam then
-                lane.ownFront = math.max(lane.ownFront or 0, distance)
+            -- The Lanes Run Together Towards The Bases, So The Place Where A Creep Was First Seen Tells Its Lane Better Than Any Later One
+            if creep == nil then
+                creep = { isOwn = team == ownTeam, lane = FindCreepLane(team == ownTeam, position) }
+                creeps[uniqueID] = creep
+            end
+
+            local lane = creep.lane
+
+            creep.time = time
+
+            if creep.isOwn then
+                creep.distance = FindOnLine(lane.ownLine, position)
+
+                if lane.ownFront == nil or creep.distance > lane.ownFront then
+                    lane.ownFront, lane.ownFrontPosition = creep.distance, position
+                end
             else
-                lane.enemyFront = math.min(lane.enemyFront or lane.length, distance)
-                lane.lastEnemyFront, lane.lastEnemyTime = lane.enemyFront, HoN.GetGameTime()
+                creep.distance = FindEnemyDistance(lane, position)
+
+                if lane.enemyFront == nil or creep.distance < lane.enemyFront then
+                    lane.enemyFront, lane.enemyFrontPosition = creep.distance, position
+                    lane.lastEnemyFront, lane.lastEnemyTime = creep.distance, time
+                end
             end
 
             highestSpeed = math.max(highestSpeed, unit:GetMoveSpeed())
@@ -186,6 +259,16 @@ local function LookAtCreeps()
 
     if highestSpeed > 0 then
         creepSpeed = highestSpeed
+    end
+
+    for uniqueID, creep in pairs(creeps) do
+        local lane = creep.lane
+
+        if time - creep.time > rememberingDuration then
+            creeps[uniqueID] = nil
+        elseif creep.isOwn and creep.time == time and (lane.enemyFront == nil or creep.distance < lane.enemyFront + creepSpeed * passingSeconds) then
+            lane.ownFrontToMeet = math.max(lane.ownFrontToMeet or 0, creep.distance)
+        end
     end
 end
 
@@ -198,7 +281,7 @@ local function GuessEnemyFront(lane, own, untilNextWave)
 
     -- Creeps That Would Be In Sight Even After Being Held Up For A Second Are Gone
     local function CanBeAt(distance)
-        return distance > farthest and not HoN.CanSeePosition(map.GetLanePosition(lane.name, distance + creepSpeed))
+        return distance > farthest and not HoN.CanSeePosition(GetPoint(lane.ownLine, distance + creepSpeed))
     end
 
     -- The Next Wave Is Yet To Come, And Each Wave Before It Has Walked For Longer
@@ -222,15 +305,22 @@ local function GuessEnemyFront(lane, own, untilNextWave)
     return front
 end
 
--- Returns How Far Along The Lane The Foremost Creeps Of The Two Teams Will Meet, Or Fight Already; Both Walk Equally Fast, So It Is In The Middle Between Them
+-- Returns Where The Foremost Creeps Of The Two Teams Will Meet On A Lane, Or Fight Already; Both Walk Equally Fast, So It Is In The Middle Between Them
 local function ForecastMeeting(lane)
     -- Before The First Wave, And While Nothing Is Known About Any Creep, Both Teams' Creeps Are Still To Leave Their Spawners
     if creepSpeed == nil then
-        return lane.enemyStart / 2
+        return GetPoint(lane.ownLine, lane.enemyStart / 2)
+    end
+
+    -- Creeps In A Base Leave The Lane To Attack What Stands There, So The Fight Is Where They Are; The Bot's Own Base Comes First, Since It Has To Be Defended
+    if lane.enemyFront ~= nil and lane.enemyFront < 0 then
+        return lane.enemyFrontPosition
+    elseif lane.ownFront ~= nil and lane.ownFront > lane.enemyStart then
+        return lane.ownFrontPosition
     end
 
     local untilNextWave = HoN.GetTimeUntilCreepWaveSpawn()
-    local own = lane.ownFront or -creepSpeed * untilNextWave
+    local own = lane.ownFrontToMeet or -creepSpeed * untilNextWave
     local enemy = lane.enemyFront or GuessEnemyFront(lane, own, untilNextWave)
     local meeting = (own + enemy) / 2
 
@@ -245,7 +335,8 @@ local function ForecastMeeting(lane)
         end
     end
 
-    return meeting
+    -- Creeps That Are Yet To Leave Their Spawner Are Not Met Behind It
+    return GetPoint(lane.ownLine, math.max(0, math.min(lane.enemyStart, meeting)))
 end
 
 -- Returns The Names Of The Lanes In A Fixed Order, Which Is An Empty List On A Map Without Lanes
@@ -263,13 +354,7 @@ function map.GetLanePosition(laneName, distance)
         return nil
     end
 
-    for index, piece in ipairs(lane.pieces) do
-        if distance <= piece.distance + piece.length or index == #lane.pieces then
-            local along = math.max(0, math.min(piece.length, distance - piece.distance))
-
-            return Vector3.Create(piece.x + along * piece.directionX, piece.y + along * piece.directionY, piece.z + along * piece.slope)
-        end
-    end
+    return GetPoint(lane.ownLine, distance)
 end
 
 -- Returns How Far From The Bot's Own End The Point Of A Lane Is That Is Nearest To A Position
@@ -280,10 +365,10 @@ function map.GetLaneDistance(laneName, position)
         return nil
     end
 
-    return (FindOnLane(lane, position))
+    return (FindOnLine(lane.ownLine, position))
 end
 
--- Returns Where The Creeps Of Both Teams Fight On A Lane, Or Where They Will Meet Next, As Far As The Team Can Know
+-- Returns Where The Creeps Of Both Teams Fight On A Lane, Or Where They Will Meet Next, As Far As The Team Can Know; Once Creeps Of The Enemy Have Come Into The Bot's Own Base, That Is Beside The Lane, Where They Stand
 function map.GetCreepMeeting(laneName)
     local lane = GetLaneTable()[laneName]
 
@@ -300,7 +385,8 @@ function map.GetCreepMeeting(laneName)
         end
     end
 
-    return map.GetLanePosition(laneName, lane.meeting)
+    -- A Copy, Which The Caller May Change
+    return Vector3.Create(lane.meeting.x, lane.meeting.y, lane.meeting.z)
 end
 
 -- Returns Whether An Enemy Tower Would Reach The Bot's Hero At A Position

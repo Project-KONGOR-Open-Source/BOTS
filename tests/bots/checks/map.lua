@@ -418,6 +418,111 @@ function checks.Creeps_Are_Met_No_Farther_Back_Than_The_Own_Tower()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Creeps_That_Have_Passed_Each_Other_Do_Not_Meet()
+    local map = object.map
+    local lane = map.GetLanes()[1]
+    local length = map.GetLaneDistance(lane, map.GetLanePosition(lane, math.huge))
+    local own, enemy = map.GetLanePosition(lane, length * 0.6), map.GetLanePosition(lane, tolerance / 2)
+
+    KeepHeroesAtHome()
+    Testing.KillCreeps()
+    Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), own.x, own.y)
+    Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), enemy.x, enemy.y)
+    WaitForNextLook()
+    ExpectWithin('how far the meeting is from the creep in front of the base', Vector3.Distance2D(map.GetCreepMeeting(lane), enemy), tolerance)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Creeps_Are_Met_No_Farther_Out_Than_The_Enemy_Spawner()
+    local map = object.map
+    local lane = map.GetLanes()[1]
+    local spawnerDistance = map.GetLaneDistance(lane, GetBots(GetEnemyTeam())[1].map.GetLanePosition(lane, 0))
+    local own = map.GetLanePosition(lane, spawnerDistance - tolerance / 2)
+
+    KeepHeroesAtHome()
+
+    -- The Next Wave Of The Enemy Leaves From Its Spawner, However Long That Takes
+    WaitFor('a wave to leave', 180, function() return HoN.GetMatchTime() > 0 and HoN.GetTimeUntilCreepWaveSpawn() * 1000 > HoN.GetCreepWaveSpawnInterval() - 1000 end)
+    Testing.KillCreeps()
+    Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), own.x, own.y)
+    WaitForNextLook()
+    ExpectWithin('how far the meeting is from the spawner, along the lane', math.abs(map.GetLaneDistance(lane, map.GetCreepMeeting(lane)) - spawnerDistance), tolerance / 2)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_In_A_Base_Counts_Only_For_Its_Own_Lane()
+    local map = object.map
+    local maps = { [object:GetTeam()] = map, [GetEnemyTeam()] = GetBots(GetEnemyTeam())[1].map }
+    local lanes = map.GetLanes()
+    local openLane, closedLane = lanes[1], lanes[#lanes]
+
+    KeepHeroesAtHome()
+
+    -- Creeps Can Come Into A Base By This Lane, Since None Of The Towers That Stand On It In Front Of The Bases Is Left
+    for _, building in pairs(GetEverything(buildings)) do
+        local distance = maps[building:GetTeam()] ~= nil and maps[building:GetTeam()].GetLaneDistance(openLane, building:GetPosition()) or 0
+
+        if building:IsTower() and distance > 0 and Vector3.Distance2D(maps[building:GetTeam()].GetLanePosition(openLane, distance), building:GetPosition()) < 500 then
+            Testing.Kill(FindEntityID(building:GetPosition()))
+        end
+    end
+
+    -- Has A Creep Stand This Far From The End Of The Way That The Creeps Of Its Team Walk On A Lane, While Creeps Of Both Teams Stand Opposite Each Other On Every Other Lane
+    local function CheckPlace(team, lane, back, beside, wasSeenBefore)
+        local walkerMap = maps[team]
+        local length = walkerMap.GetLaneDistance(lane, walkerMap.GetLanePosition(lane, math.huge))
+        -- Beside The Line, As Creeps Stand That Attack A Building, And Where The Line Of Another Lane May Be Nearer
+        local place = walkerMap.GetLanePosition(lane, length - back) + Vector3.Create(beside, -beside)
+        local start = wasSeenBefore and walkerMap.GetLanePosition(lane, length / 2) or place
+        local name = 'with a creep of team ' .. team .. ' on ' .. lane .. ', ' .. back .. ' from the end of its way and ' .. beside .. ' beside it'
+        local fights = {}
+
+        Testing.KillCreeps()
+
+        for _, otherLane in ipairs(lanes) do
+            if otherLane ~= lane then
+                local distance = map.GetLaneDistance(otherLane, map.GetLanePosition(otherLane, math.huge)) * 0.45
+                local own, enemy = map.GetLanePosition(otherLane, distance - 100), map.GetLanePosition(otherLane, distance + 100)
+
+                Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), own.x, own.y)
+                Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), enemy.x, enemy.y)
+                fights[otherLane] = map.GetLanePosition(otherLane, distance)
+            end
+        end
+
+        local creep = Testing.SpawnUnit(team == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee', -1, team, start.x, start.y)
+
+        if wasSeenBefore then
+            -- The Bot's Team Sees A Creep Of The Enemy Only Next To One Of Its Own
+            Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), start.x, start.y)
+            WaitForNextLook()
+            Testing.SetPosition(creep, place.x, place.y)
+        end
+
+        WaitForNextLook()
+        ExpectWithin('how far the meeting on its lane is from it, ' .. name, Vector3.Distance2D(map.GetCreepMeeting(lane), Vector3.Create(Testing.GetEntityInfo(creep).position.x, Testing.GetEntityInfo(creep).position.y)), tolerance / 3)
+
+        for otherLane, fight in pairs(fights) do
+            ExpectWithin('how far the meeting on ' .. otherLane .. ' is from the fight there, ' .. name, Vector3.Distance2D(map.GetCreepMeeting(otherLane), fight), tolerance)
+        end
+    end
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        for back = 0, 800, 200 do
+            for beside = -100, 100, 200 do
+                CheckPlace(team, openLane, back, beside, false)
+                CheckPlace(team, closedLane, back, beside, true)
+            end
+        end
+    end
+
+    Testing.KillCreeps()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Five_Bots_Play_2_1_2()
     local counts = {}
 
