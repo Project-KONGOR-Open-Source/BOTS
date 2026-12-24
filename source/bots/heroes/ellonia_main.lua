@@ -155,7 +155,7 @@ function object:SkillBuild()
 	end
 	
 	local nLevel = unitSelf:GetLevel()
-	for i = nLevel, (nLevel + nPoints) do
+	for i = nLevel, math.min(nLevel + nPoints, #object.tSkills) do
 		unitSelf:GetAbility(object.tSkills[i]):LevelUp()
 	end
 end

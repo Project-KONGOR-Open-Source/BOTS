@@ -143,7 +143,7 @@ function object:SkillBuild()
 
 	local nLev = unitSelf:GetLevel()
 	local nLevPts = unitSelf:GetAbilityPointsAvailable()
-	for i = nLev, nLev+nLevPts do
+	for i = nLev, math.min(nLev+nLevPts, #object.tSkills) do
 		unitSelf:GetAbility( object.tSkills[i] ):LevelUp()
 
 		--initialy set aura and bounce to heroes only

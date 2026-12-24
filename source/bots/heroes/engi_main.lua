@@ -129,7 +129,7 @@ local unitSelf = self.core.unitSelf
 
 	local nLev = unitSelf:GetLevel()
 	local nLevPts = unitSelf:GetAbilityPointsAvailable()
-	for i = nLev, (nLev + nLevPts) do
+	for i = nLev, math.min(nLev + nLevPts, #object.tSkills) do
 		unitSelf:GetAbility( object.tSkills[i] ):LevelUp()
 	end
 end
