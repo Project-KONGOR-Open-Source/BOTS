@@ -258,8 +258,8 @@ behaviorLib.HarassHeroBehavior["Utility"]  = HarassHeroUtilityOverride
 local function HarassHeroExecuteOverride(botBrain)
  
 	local unitTarget = behaviorLib.heroTarget
-	if unitTarget == nil then
-		return object.harassExecuteOld(botBrain)
+	if unitTarget == nil or not unitTarget:IsValid() then
+		return false --can not execute, move on to the next behavior
 	end
  
 	local nLastHarassUtility = behaviorLib.lastHarassUtil
@@ -267,7 +267,7 @@ local function HarassHeroExecuteOverride(botBrain)
 	   
 	local unitSelf = core.unitSelf
 	local vecMyPosition = unitSelf:GetPosition()
-	local vecTargetPosition = unitTarget:GetPosition()
+	local vecTargetPosition = unitTarget:GetPosition() or Vector3.Create()
 	local nTargetDistanceSq = Vector3.Distance2DSq(vecMyPosition, vecTargetPosition)
 	local bTargetDisabled = unitTarget:IsStunned() or unitTarget:IsSilenced()
 	local bCanSeeTarget = core.CanSeeUnit(botBrain, unitTarget)
@@ -282,7 +282,7 @@ local function HarassHeroExecuteOverride(botBrain)
 	end
  
 	-- Ult
-	if not bActionTaken then
+	if not bActionTaken and bCanSeeTarget then
 		local abilUlt = skills.lightningStorm
 		if abilUlt:CanActivate() then
 			local nLevel = abilUlt:GetLevel()
