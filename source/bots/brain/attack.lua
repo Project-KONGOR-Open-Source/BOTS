@@ -80,6 +80,19 @@ local function ReadAction(node)
     }
 end
 
+-- Collects The Names Of All Projectiles That A Definition Gives To The Attacks Of A Unit, Whose Looks And Modifiers Can Each Have Their Own
+local function CollectProjectiles(node, names)
+    for _, name in ipairs(ReadLevels(node.attributes.attackprojectile, ReadName)) do
+        names[name] = true
+    end
+
+    for _, child in ipairs(node.children) do
+        CollectProjectiles(child, names)
+    end
+
+    return names
+end
+
 local function ReadUnitAttack(definition)
     local attributes = definition.attributes
     local piercing = FindChild(FindChild(definition, 'onattackingdamageevent'), 'setvalue', 'name', 'damage_armorpiercepercent')
@@ -95,6 +108,7 @@ local function ReadUnitAttack(definition)
 
     return {
         projectiles = ReadLevels(attributes.attackprojectile, ReadName),
+        projectileNames = CollectProjectiles(definition, {}),
         forwardOffsets = ReadLevels(attributes.attackoffset, ReadForwardOffset),
         turningPerStep = turns and (tonumber(attributes.turnrate) or 0) * stepLength / 1000 or 0,
         canWalk = attributes.movespeed ~= nil and attributes.ismobile ~= 'false',
@@ -308,6 +322,13 @@ function attack.GetLandingTime(attacker, target)
     end
 
     return now + steps * stepLength
+end
+
+-- Returns The Type Names Of All Projectiles That The Definition Of A Unit Gives To Its Attacks As Keys Of A Table, Since A Bot Does Not Know Which Of Its Looks A Unit Has
+function attack.GetProjectileNames(unit)
+    local unitAttack = GetUnitAttack(unit)
+
+    return unitAttack ~= nil and unitAttack.projectileNames or {}
 end
 
 -- Returns How Far Away A Unit Notices An Enemy By Itself, In Game Units, Measured Between The Edges Of The Two, Or Nothing If The Bot Cannot Know It

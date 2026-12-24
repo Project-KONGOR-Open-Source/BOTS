@@ -749,6 +749,72 @@ function checks.Tower_Chooses_Its_Next_Target_When_It_Can_Swing_Again()
     Testing.Delete(secondID)
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5 bots2:BrainGlaciusBot@5
+function checks.Shot_That_Is_Shown_As_Two_Projectiles_Is_One_Hit()
+    KeepHeroesAtHome()
+    PutHero(object, arena)
+
+    local hero, heroID = object:GetHeroUnit(), GetHeroID(object)
+
+    -- With The Hollowpoint Shells, Some Of The Hero's Shots Are Shown As Two Projectiles
+    local shells = hero:GetAbility(1)
+
+    Testing.LevelUp(heroID)
+    coroutine.yield()
+    shells:LevelUp()
+    WaitFor('the hero to learn the shells', 5, function() return shells:GetLevel() > 0 end)
+
+    local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Siege', arena + east * 500)
+    local doubleCount = 0
+
+    Testing.Stun(creepID, 600000)
+    StartAttack(hero, heroID, creepID)
+
+    for _ = 1, 40 do
+        WaitFor('the launch', 5, function() return not IsSwinging(hero) end)
+
+        local formerHealth, shownCount, forecasts = creep:GetHealth(), 0, {}
+
+        WaitFor('the hit', 5, function()
+            if creep:GetHealth() < formerHealth - rounding then
+                return true
+            end
+
+            local count = 0
+
+            for _, projectile in ipairs(HoN.GetProjectiles(arena, 1000)) do
+                count = projectile.target == creep and count + 1 or count
+            end
+
+            shownCount = math.max(shownCount, count)
+            object.forecast.Update()
+            table.insert(forecasts, { object.forecast.GetHealth(creep, HoN.GetGameTime() + 500) })
+        end)
+
+        local lowestDamage, highestDamage = object.attack.GetDamage(hero, creep)
+
+        -- The Shells Add Something To The Hit That No Call Tells, But Far Less Than Another Hit Would
+        local added = shownCount > 1 and lowestDamage / 2 or 0
+
+        for _, bounds in ipairs(forecasts) do
+            ExpectAtLeast('the lowest health that is forecast after a shot', bounds[1], formerHealth - highestDamage - rounding)
+            ExpectHealthBetween('the health after a shot that was shown as ' .. shownCount .. ' at most', creep, bounds[1] - added, bounds[2])
+        end
+
+        doubleCount = shownCount > 1 and doubleCount + 1 or doubleCount
+
+        if doubleCount == 3 then
+            break
+        end
+
+        Testing.Refresh(creepID)
+        WaitFor('the next swing', 5, function() return IsSwinging(hero) end)
+    end
+
+    Expect('how many shots were shown as more than one projectile', doubleCount, 3)
+    Testing.Delete(creepID)
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@4|BrainGlaciusBot@3|BrainGlaciusBot@2|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Bots_Near_Each_Other_Share_A_Forecast()
     local bots = GetBots(object:GetTeam())
