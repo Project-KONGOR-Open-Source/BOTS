@@ -209,7 +209,7 @@ function Get-MatchResult {
                 $joined = @($players | Where-Object Team -eq $team).Count
 
                 if ($joined -ne $bots.Count) {
-                    throw "Only $joined Of The $($bots.Count) Bots Of ""$($bots -join '|')"" Joined The Match"
+                    throw "Only $joined Of The $($bots.Count) Bots Of ""$($bots -join '|')"" Joined The Match$($joined -eq 0 ? '. This Match Server May Be Too Old To Know Line-Ups' : '')"
                 }
             }
 
@@ -397,6 +397,11 @@ function Get-Summary {
         ''
         "Lane Creeps That Were Last Hit Or Denied: $([Math]::Round($sums[1].Sum / $sums[0].Sum * 100, 1))% In The Whole Match, And $([Math]::Round($sums[3].Sum / $sums[2].Sum * 100, 1))% In The $firstTenTitle"
         $playedLaneRows = @($laneRows | Where-Object Match -in $playedMatches.Match)
+
+        if (-not $playedLaneRows) {
+            '    Warning: The Logs Name No Lane For Any Of These Creeps, So All Figures For Single Lanes Are Missing. This Match Server May Be Too Old To Write Them'
+        }
+
         Get-LaneLine -Rows $playedLaneRows -Suffix '' -Title 'Whole Match'
         Get-LaneLine -Rows $playedLaneRows -Suffix 'InFirstTen' -Title $firstTenTitle
     }
