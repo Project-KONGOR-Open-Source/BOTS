@@ -53,9 +53,9 @@ local function SendToArena(player)
     return player:GetHeroUnit()
 end
 
--- Has The First Hero Of The Enemy Stand Somewhere In The Arena Without Doing Anything, And Returns Its Bot And The Number By Which "Testing" Knows It
-local function BringEnemy(position)
-    local enemy = GetBots(GetEnemyTeam())[1]
+-- Has A Hero Of The Enemy, Which Is The First One If No "index" Is Given, Stand Somewhere In The Arena Without Doing Anything, And Returns Its Bot And The Number By Which "Testing" Knows It
+local function BringEnemy(position, index)
+    local enemy = GetBots(GetEnemyTeam())[index or 1]
     local enemyID = Testing.GetPlayerHeroIndex(enemy:GetPlayerID())
 
     Testing.SetPosition(enemyID, position.x, position.y)
@@ -166,6 +166,22 @@ local function ControlHealth(healths)
 
         return lowest, highest or lowest
     end)
+end
+
+-- Has Each Enemy Hero Do A Little More Than Half Of The Damage That This Hero Does At Most, Which The Function Returns
+local function WeakenEnemies(hero, creep)
+    local GetDamage = object.attack.GetDamage
+    local _, damage = GetDamage(hero, creep)
+
+    Replace(object.attack, 'GetDamage', function(attacker, target)
+        if attacker ~= hero and attacker:IsHero() then
+            return damage * 0.6, damage * 0.6
+        end
+
+        return GetDamage(attacker, target)
+    end)
+
+    return damage
 end
 
 local function IsDead(creep)
@@ -472,6 +488,39 @@ function checks.Creep_Is_Not_Prepared_For_An_Enemy_Hero()
     WaitFor('the death of the creep once the enemy hero is gone', 10, function() return IsDead(creeps[1]) end)
     coroutine.yield()
     Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainGlaciusBot@5
+function checks.Creep_Is_Not_Prepared_For_Two_Enemy_Heroes_Together()
+    local hero = SendToArena(object)
+    local healths = {}
+
+    ControlHealth(healths)
+    Replace(object.brain, 'Act', function() end)
+    BringEnemy(arena + east * 700)
+
+    local _, secondID = BringEnemy(arena + east * 700 + north * 150, 2)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
+    }
+
+    local damage = WeakenEnemies(hero, creeps[1])
+
+    -- After A Hit Of The Hero, The Creep Withstands Another One Of Either Enemy Hero, But Not One Of Both
+    healths[creeps[1]] = function() return damage * 1.7 end
+    coroutine.yield()
+    Expect('how many swings are planned at a creep that the two enemy heroes would take', #object.brain.plan, 0)
+
+    Testing.Kill(secondID)
+    coroutine.yield()
+    coroutine.yield()
+
+    local swing = object.brain.plan[1]
+
+    Expect('whether a swing is planned once one of them is gone', swing ~= nil, true)
+    Expect('whether the hit takes the creep', swing.takes, false)
+    Testing.Delete(entityIDs[1])
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5 bots2:BrainGlaciusBot@5

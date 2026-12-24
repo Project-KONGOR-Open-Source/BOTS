@@ -290,15 +290,17 @@ local function FindTakingStep(creep, preparingCount, step)
     return bestStep, bestShare
 end
 
--- Returns Whether An Enemy Hero Could Take A Creep That The Hero Has Hit This Often From The First Step On, And Before The Last One
-local function IsLostToRival(creep, hitCount, firstStep, lastStep)
+-- Returns Whether The Enemy Heroes, With One Hit Of Each, Could Take A Creep That The Hero Has Hit This Often From The First Step On, And Before The Last One
+local function IsLostToRivals(creep, hitCount, firstStep, lastStep)
+    local rivalDamage = 0
+
     for _, threat in ipairs(creep.threats) do
-        if max(threat.step, firstStep, FindFall(creep, false, threat.damage + creep.highest * hitCount)) < lastStep then
-            return true
+        if threat.step < lastStep then
+            rivalDamage = rivalDamage + threat.damage
         end
     end
 
-    return false
+    return rivalDamage > 0 and max(firstStep, FindFall(creep, false, rivalDamage + creep.highest * hitCount)) < lastStep
 end
 
 -- Returns Whether A Hit That Lands In A Step And Only Prepares A Creep Lets The Hero Take It With One Of The Swings That Are Left After It, Either The Next One Or One After More Such Hits
@@ -306,7 +308,7 @@ local function IsPreparing(creep, preparingCount, landingStep, swingsLeft)
     for hitCount = preparingCount + 1, min(preparingLimit, preparingCount + swingsLeft) do
         local nextStep = landingStep + fighter.cooldownSteps
 
-        if IsLostToRival(creep, hitCount, landingStep, nextStep) then
+        if IsLostToRivals(creep, hitCount, landingStep, nextStep) then
             return false
         elseif FindTakingStep(creep, hitCount, nextStep) ~= nil then
             return true
