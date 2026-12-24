@@ -116,23 +116,45 @@ local function LookAt(actor, time)
     actor.canStrike = not unit:IsStunned() and not unit:IsDisarmed()
     actor.damages = {}
 
-    -- Only A Swing That Has Struck Costs A Cooldown, So This Is Whom The Unit Has Struck, Or Launched Its Projectile At, In The Last Step
-    local hasStruck = isKnown and actor.hitStep ~= nil and timing.impactTime == nil and timing.readyTime ~= nil
+    local readyTime, turningSteps = timing.readyTime, nil
 
-    actor.struckUnit = hasStruck and actor.targetUnit or nil
+    if timing.impactTime ~= nil or readyTime ~= nil then
+        actor.hiddenReadyTime = nil
+    elseif targetUnit ~= nil then
+        turningSteps = object.attack.CountStepsOfTurning(unit, targetUnit)
+    end
+
+    -- Whoever Can Swing Does So At Once, So An Enemy That Comes Into Sight Without A Swing Has Just Struck From The Fog, And The Game Does Not Tell When It Is Ready Again
+    local hasStruckUnseen = turningSteps == 0 and not isKnown and not actor.isOwn and actor.canStrike
+
+    if hasStruckUnseen then
+        actor.hiddenReadyTime = time - stepLength - actor.actionTime + actor.cooldown
+    end
+
+    if actor.hiddenReadyTime ~= nil and actor.hiddenReadyTime > time then
+        readyTime = actor.hiddenReadyTime
+    end
+
+    -- Only A Swing That Has Struck Costs A Cooldown, So This Is Whom The Unit Has Struck, Or Launched Its Projectile At, In The Last Step
+    local hasStruck = isKnown and actor.hitStep ~= nil and timing.impactTime == nil and readyTime ~= nil
+
+    actor.struckUnit = hasStruckUnseen and targetUnit or hasStruck and actor.targetUnit or nil
 
     -- Between Two Swings A Unit May Name No Target, But Goes On With The One It Had If It Goes On At All
-    if targetUnit ~= actor.targetUnit and (targetUnit ~= nil or timing.readyTime == nil) then
+    if targetUnit ~= actor.targetUnit and (targetUnit ~= nil or readyTime == nil) then
         actor.targetUnit, actor.nextUnit = targetUnit, nil
     end
 
     if timing.impactTime ~= nil then
         CountFromSwing(actor, timing.impactTime - actor.actionTime, time, true)
         actor.nextUnit = nil
-    elseif timing.readyTime ~= nil then
-        CountFromSwing(actor, timing.readyTime - actor.cooldown, time, false)
+    elseif readyTime ~= nil then
+        CountFromSwing(actor, readyTime - actor.cooldown, time, false)
     else
         CountFromSwing(actor, time - max(actor.duration, actor.cooldown), time, false)
+
+        -- A Unit Begins To Swing In The Very Step In Which It Has Turned Far Enough
+        actor.firstReadyStep = max(actor.firstReadyStep, (turningSteps or 0) - 1)
     end
 
     -- The Bot Sees What Happened In The Last Step
@@ -327,6 +349,15 @@ end
 -- Notes A Projectile That A Unit Has Launched In The Last Step, In Which Neither Of The Two Has Moved Since
 local function Launch(actor, target, time)
     local lowest, highest = sight.GetHit(actor, target)
+    local isSeen = actor.time == time
+
+    -- What The Same Unit Was Supposed To Have Launched A Little Earlier Is This Very Shot
+    for index = #target.flights, 1, -1 do
+        if isSeen and target.flights[index].source == actor and not target.flights[index].isSeen then
+            table.remove(target.flights, index)
+        end
+    end
+
     local flight = {
         source = actor,
         isOwn = actor.isOwn,
@@ -337,7 +368,7 @@ local function Launch(actor, target, time)
         lowest = lowest,
         highest = highest,
         -- What Was Launched Out Of Sight Is Only Supposed To Be There
-        isSeen = actor.time == time,
+        isSeen = isSeen,
         isListed = false
     }
 

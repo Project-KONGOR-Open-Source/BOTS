@@ -189,7 +189,8 @@ attack.CountSteps = CountSteps
 
 -- Returns In How Many Steps A Unit Turns Until It Looks No Farther Away From The Target Than It May
 local function CountTurningSteps(angle, allowedAngle, turningPerStep)
-    return angle > allowedAngle and math.ceil((angle - allowedAngle) / turningPerStep) or 0
+    -- Where A Unit Looks Is Not Exact To The Last Digit, So A Tiny Part Of A Step Is None
+    return math.max(0, math.ceil((angle - allowedAngle) / turningPerStep - 0.001))
 end
 
 -- Returns How Many Degrees Lie Between Where A Unit Looks And Where The Target Is
@@ -254,6 +255,22 @@ function attack.GetDamage(attacker, target)
     return (lowest + bonus) * share, (highest + bonus) * share
 end
 
+-- Returns How Far A Unit Has To Walk Until A Target Is In Its Reach, Which Is Not Above Zero If It Is There Already
+local function GetMissingDistance(attacker, target, distance)
+    return distance - attacker:GetAttackRange() - (attacker:GetBoundsRadius() + target:GetBoundsRadius()) * cornerDistance
+end
+
+-- Returns In How Many Steps A Unit Has Turned Far Enough To Swing At A Target In Its Reach, Or Nothing If The Target Is Not In Its Reach, Or If The Bot Cannot Know It
+function attack.CountStepsOfTurning(attacker, target)
+    local unitAttack, position, targetPosition = GetUnitAttack(attacker), attacker:GetPosition(), target:GetPosition()
+
+    if unitAttack == nil or position == nil or targetPosition == nil or GetMissingDistance(attacker, target, Vector3.Distance2D(position, targetPosition)) > 0 then
+        return nil
+    end
+
+    return CountTurningSteps(GetAngle(attacker, position, targetPosition), attacker:GetActionAngle(), unitAttack.turningPerStep)
+end
+
 -- Returns When A Hit Would Do Its Damage If The Attack Were Ordered Now And The Target Stayed Where It Is, Or Nothing If The Bot Cannot Know It
 function attack.GetLandingTime(attacker, target)
     local timing, targetPosition = attacker:GetAttackTiming(), target:GetPosition()
@@ -282,7 +299,7 @@ function attack.GetLandingTime(attacker, target)
     else
         -- A Swing At Another Target Would Be Broken Off, After Which The Unit Is Ready
         local waitingSteps = timing.impactTime == nil and timing.readyTime ~= nil and CountSteps(timing.readyTime - now) or 0
-        local missingDistance = distance - attacker:GetAttackRange() - (attacker:GetBoundsRadius() + target:GetBoundsRadius()) * cornerDistance
+        local missingDistance = GetMissingDistance(attacker, target, distance)
 
         if missingDistance > 0 then
             if not unitAttack.canWalk or attacker:IsImmobilized() then

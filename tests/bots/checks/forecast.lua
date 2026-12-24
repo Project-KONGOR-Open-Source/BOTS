@@ -475,6 +475,107 @@ function checks.Projectile_Lands_Though_Its_Hero_Is_Out_Of_Sight()
     Testing.Delete(creepID)
 end
 
+function checks.Creep_That_Has_To_Turn_Strikes_Later()
+    KeepHeroesAtHome()
+    PutHero(object, arena - Vector3.Create(0, 1000))
+
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', arena - east * 200)
+    local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Siege', arena)
+    local landingTimes = {}
+
+    Testing.Stun(creepID, 60000)
+
+    -- Walks Until It Looks Away From The Creep
+    Testing.OrderMove(attackerID, arena.x + 1000, arena.y)
+    WaitFor('the attacker to turn away', 5, function() return attacker:GetHeading().x > 0.99 end)
+    Testing.OrderAttack(attackerID, creepID)
+    WaitFor('the attacker to name the creep', 1, function() return attacker:GetAttackTarget() == creep end)
+
+    local health, damage = creep:GetHealth(), object.attack.GetDamage(attacker, creep)
+
+    while not IsSwinging(attacker) do
+        object.forecast.Update()
+
+        local time = HoN.GetGameTime()
+
+        repeat
+            time = time + object.attack.stepLength
+        until object.forecast.GetHealth(creep, time) < health - damage / 2
+
+        table.insert(landingTimes, time)
+        coroutine.yield()
+    end
+
+    ExpectAtLeast('for how many steps the attacker turns', #landingTimes, 5)
+    WaitFor('the hit', 5, function() return creep:GetHealth() < health - damage / 2 end)
+
+    for step, time in ipairs(landingTimes) do
+        Expect('when the hit was forecast in step ' .. step .. ' of turning', time, HoN.GetGameTime())
+    end
+
+    Testing.Delete(attackerID)
+    Testing.Delete(creepID)
+end
+
+function checks.Attacker_That_Strikes_From_The_Fog_Is_Not_Ready_Again()
+    KeepHeroesAtHome()
+    PutHero(object, riverbed - Vector3.Create(0, 600))
+
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', riverbed)
+
+    -- The Enemy Sees Down Through A Courier, And Nobody On The Bot's Team Sees Up The Hill, But Whoever Strikes Comes Into Sight For A Moment
+    local courierID = Testing.SpawnUnit('Pet_FlyngCourier', -1, GetEnemyTeam(), riverbed.x, riverbed.y)
+    local attackerName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionSiege' or 'Creep_HellbourneSiege'
+    local attackerID = Testing.SpawnUnit(attackerName, -1, GetEnemyTeam(), hilltop.x, hilltop.y)
+
+    Testing.Stun(creepID, 60000)
+
+    -- An Order To Attack What The Enemy Does Not See Yet Is Lost
+    WaitUntil(HoN.GetGameTime() + 500)
+    Testing.OrderAttack(attackerID, creepID)
+
+    local attacker = WaitFor('the attacker to strike', 10, function()
+        for _, unit in pairs(HoN.GetUnitsInRadius(hilltop, 100, units + alive)) do
+            if unit:GetTypeName() == attackerName then
+                return unit
+            end
+        end
+    end)
+
+    local damage, health, time = object.attack.GetDamage(attacker, creep), creep:GetHealth(), HoN.GetGameTime()
+
+    Expect('whether the game tells that the attacker is not ready', attacker:GetAttackTiming().readyTime, nil)
+
+    -- The First Shot Has Landed At The One Time, And The Second One At The Other
+    local cooldown = attacker:GetAdjustedAttackCooldown()
+    local soon, later = time + cooldown - 300, time + cooldown + 1300
+    local count = 0
+
+    while attacker:GetAttackTarget() == creep do
+        object.forecast.Update()
+
+        local lowest, highest = object.forecast.GetHealth(creep, soon)
+        local laterLowest, laterHighest = object.forecast.GetHealth(creep, later)
+
+        ExpectAtLeast('the lowest health after the first shot', lowest, health - 1.5 * damage)
+        ExpectAtMost('the highest health after the first shot', highest, health - 0.5 * damage)
+        ExpectAtLeast('the lowest health after the second shot', laterLowest, health - 2.5 * damage)
+        ExpectAtMost('the highest health after the second shot', laterHighest, health - 1.5 * damage)
+        count = count + 1
+        coroutine.yield()
+    end
+
+    ExpectAtLeast('for how many steps the attacker was seen without a swing', count, 5)
+    WaitUntil(soon)
+    ExpectHealthBetween('the health after the first shot', creep, health - 1.5 * damage, health - 0.5 * damage)
+    WaitUntil(later)
+    ExpectHealthBetween('the health after the second shot', creep, health - 2.5 * damage, health - 1.5 * damage)
+
+    Testing.Delete(attackerID)
+    Testing.Delete(courierID)
+    Testing.Delete(creepID)
+end
+
 function checks.Attacker_Out_Of_Sight_Goes_On()
     KeepHeroesAtHome()
     PutHero(object, arena - east * 1000)
