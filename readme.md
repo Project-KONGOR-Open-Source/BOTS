@@ -28,7 +28,7 @@ The documentation on CODEX explains [how bots fit together](https://codex.kongor
 
 ## Trying A Change
 
-This needs a match server and [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell). Whatever lies in a match server's `KONGOR/extensions` folder takes the place of the released file with the same path, and COMPEL leaves this folder alone when it synchronises. So a change can be tried without packing anything.
+This needs [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) and a match server, which is one of the distributions of the game. [COMPEL](https://codex.kongor.net/docs/utilities/compel), the launcher for match servers, downloads it. Whatever lies in a match server's `KONGOR/extensions` folder takes the place of the released file with the same path, and COMPEL leaves this folder alone when it synchronises. So a change can be tried without packing anything.
 
 The command below deletes the whole `KONGOR/extensions/bots` folder each time before it copies, and `-Remove` deletes it too. Keep your own scripts in the checkout, under `source/bots`, and change them only there. As long as a folder is there that the command did not create, it changes nothing and ends with an error: move your files from there into the checkout, and then delete the empty folder.
 
@@ -60,12 +60,12 @@ A line-up is a list of bots with `|` between them. Each is named as in its defin
 
 The line-ups swap sides after every match, so play an even number of matches. Otherwise one of them profits from the better side. Windows may ask once whether the match server may use the network.
 
-To measure your own scripts, copy them to the match server first, as described above. Copy them again after `Test-Bots.ps1`, which takes the copy away, and change nothing there during a run, or the run ends with an error.
+To measure your own scripts, copy them to the match server first, as described above. Copy them again after `Test-Bots.ps1`, which takes the copy away, and change nothing there during a run, or the run ends with an error. Both line-ups play the same scripts, so a changed bot can meet the released one only under another name, with a definition and a hero script of its own.
 
 The match server must be recent enough to know line-ups. Such a server has the setting `sv_botAutoMatchSettings`.
 
 - **`-Map` and `-Casual`** choose another map, and Casual rules instead of Normal ones.
-- **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority. The default leaves room for other work on the computer.
+- **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority, and needs more than half a gigabyte of memory. The default leaves room for other work on the computer, but it goes by the cores alone.
 - **`-MinuteLimit`** ends a match that takes longer, in minutes of the match. A low limit is a quick way to look at the lanes only.
 - **`-StartPort`** is the first of the ports that the match servers use, two for each match that runs at the same time. Two runs at the same time need different ones.
 - **`-ReportPath`** is the folder for the report, which must not exist yet. Without it, the tool makes a new one in the temporary folder, and says where.
