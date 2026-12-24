@@ -749,6 +749,8 @@ function checks.Enemy_Tower_Reaches_As_Far_As_It_Attacks()
     local direction = Vector3.Normalize(map.GetLanePosition('middle', towerDistance - 1000) - tower:GetPosition())
     local start = tower:GetPosition() + direction * 1200
 
+    -- At Night, A Tower Does Not See As Far As It Attacks, So A New Day Begins With This Check
+    Testing.SetTimeOfDawn(math.max(0, HoN.GetMatchTime()))
     Replace(object.brain, 'Act', function() end)
     Expect('whether the own tower counts', map.IsUnderEnemyTower(FindOutermostTower(object:GetTeam(), 'middle'):GetPosition(), hero), false)
 
