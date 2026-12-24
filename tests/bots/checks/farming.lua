@@ -1,0 +1,419 @@
+-- Checks Of How A Bot Takes Creeps, By Last Hits And By Denies
+
+local object = getfenv(0).object
+local checks = object.checks
+local checking = object.checking
+local Expect, WaitFor, Replace, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.GetBots
+
+-- What "HoN.GetUnitsInRadius" Is Asked For
+local units, alive = 0x01, 0x20
+
+-- Even Ground Away From The Lanes, With Room To The East, Where Nobody Disturbs A Fight
+local arena = Vector3.Create(9600, 3500)
+local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
+
+-- Who Attacks A Creep, From The Slowest Loss Of Health To The Fastest
+local attackerGroups = {
+    { 'Melee' },
+    { 'Ranged' },
+    { 'Melee', 'Melee' },
+    { 'Melee', 'Ranged' },
+    { 'Melee', 'Melee', 'Melee' },
+    { 'Melee', 'Melee', 'Ranged' },
+    { 'Melee', 'Melee', 'Melee', 'Melee' },
+    { 'Melee', 'Melee', 'Melee', 'Ranged' }
+}
+
+local function GetEnemyTeam()
+    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
+end
+
+-- Has This Bot Stand In The Arena And Take The Creeps That The Check Puts There, While All Other Heroes Stay In Their Bases, And Returns Its Hero
+local function SendToArena(player)
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        for _, bot in ipairs(GetBots(team)) do
+            local heroID = WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() and Testing.GetPlayerHeroIndex(bot:GetPlayerID()) end)
+
+            Testing.Kill(heroID)
+            coroutine.yield()
+            Testing.RespawnHero(heroID)
+
+            if bot == player then
+                Testing.SetPosition(heroID, arena.x, arena.y)
+            else
+                Replace(bot.brain, 'Act', function() end)
+            end
+        end
+    end
+
+    -- The Hero Stands Where The Lane Tells It To
+    Replace(player.map, 'GetCreepMeeting', function() return Vector3.Create(arena.x, arena.y) end)
+    coroutine.yield()
+
+    return player:GetHeroUnit()
+end
+
+-- Puts Creeps Where They Stay, Each Given As "team", "kind", And "position", And Returns Them Once The Bot Sees Them, With The Numbers By Which "Testing" Knows Them
+local function SpawnCreeps(descriptions)
+    local creeps, entityIDs = {}, {}
+
+    for index, description in ipairs(descriptions) do
+        local typeName = (description.team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. description.kind
+
+        entityIDs[index] = Testing.SpawnUnit(typeName, -1, description.team, description.position.x, description.position.y)
+        Testing.OrderHold(entityIDs[index])
+    end
+
+    WaitFor('the creeps to come into sight', 5, function()
+        for index, description in ipairs(descriptions) do
+            creeps[index] = nil
+
+            for _, unit in pairs(HoN.GetUnitsInRadius(description.position, 10, units + alive)) do
+                creeps[index] = unit
+            end
+
+            if creeps[index] == nil then
+                return false
+            end
+        end
+
+        return true
+    end)
+
+    return creeps, entityIDs
+end
+
+-- Takes Health From A Creep Until It Has Hardly More Than This; Damage Counts Only At The End Of A Frame
+local function LowerHealth(creep, entityID, health)
+    while creep:GetHealth() > health + 1 do
+        Testing.DamageEntity(entityID, creep:GetHealth() - health)
+        coroutine.yield()
+    end
+end
+
+-- Lets Creeps Attack A Creep Of This Team At A Place, Either All At Once Or One After Another, And Returns The Creep And A Function That Takes All Of Them Away
+local function StartFight(place, team, kind, health, attackerKinds, isTogether)
+    local attackerTeam = team == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
+    local descriptions = { { team = team, kind = kind, position = place } }
+
+    for index, attackerKind in ipairs(attackerKinds) do
+        local direction = 2 * math.pi * index / #attackerKinds
+        local distance = attackerKind == 'Melee' and 100 or 350
+
+        table.insert(descriptions, { team = attackerTeam, kind = attackerKind, position = place + Vector3.Create(math.cos(direction), math.sin(direction)) * distance })
+    end
+
+    local creeps, entityIDs = SpawnCreeps(descriptions)
+
+    -- An Order To Attack Is Dropped While The Team Of The Attacker Does Not See The Target Yet
+    local function Attack(index, targetIndex)
+        WaitFor('creep ' .. index .. ' of a fight to attack', 5, function()
+            if creeps[index]:GetAttackTarget() == nil then
+                Testing.OrderAttack(entityIDs[index], entityIDs[targetIndex])
+            end
+
+            return creeps[index]:GetAttackTarget() ~= nil
+        end)
+    end
+
+    LowerHealth(creeps[1], entityIDs[1], health)
+
+    if isTogether then
+        for index = 2, #entityIDs do
+            Testing.OrderAttack(entityIDs[index], entityIDs[1])
+        end
+    end
+
+    -- The Forecast Has A Creep Without A Target Walk On, As One Of A Lane Does, So The First Creep Attacks Too
+    for index = 1, #entityIDs do
+        Attack(index, index == 1 and 2 or 1)
+    end
+
+    return creeps[1], entityIDs[1], function()
+        for _, entityID in ipairs(entityIDs) do
+            if Testing.GameEntityExists(entityID) then
+                Testing.Delete(entityID)
+            end
+        end
+
+        coroutine.yield()
+        coroutine.yield()
+    end
+end
+
+local function IsDead(creep)
+    return not creep:IsValid() or creep:IsAlive() == false
+end
+
+-- Has A Hero Meet One Creep After Another, Each Of Which Loses Health In Its Own Way, And Returns Which Of Them Others Have Killed
+local function MissCreeps(hero, count)
+    local missed = {}
+
+    for index = 1, count do
+        local group = attackerGroups[index % #attackerGroups + 1]
+        local kind = index % 3 == 0 and 'Ranged' or 'Melee'
+        local health = 100 + 50 * #group + index * 37 % 100
+        local kills = hero:GetCreepKills()
+        local creep, _, End = StartFight(arena + east * 350, GetEnemyTeam(), kind, health, group, index % 2 == 0)
+
+        WaitFor('the death of creep ' .. index, 30, function() return IsDead(creep) end)
+        coroutine.yield()
+
+        if hero:GetCreepKills() == kills then
+            table.insert(missed, index)
+        end
+
+        End()
+    end
+
+    return missed
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Single_Creep_Is_Always_Taken()
+    Expect('the creeps that others have killed', table.concat(MissCreeps(SendToArena(object), 40), ' '), '')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Two_Creeps_At_Once_Are_Both_Taken()
+    local hero = SendToArena(object)
+    local missed = {}
+
+    -- Both Creeps Of A Pair Lose The Same Health At The Same Time, So Both Can Only Be Taken If One Of Them Is Hit Before
+    for index = 1, 8 do
+        local health = 260 + index * 20
+        local kills = hero:GetCreepKills()
+        local first, _, EndFirst = StartFight(arena + east * 300 + north * 250, GetEnemyTeam(), 'Melee', health, { 'Melee', 'Melee', 'Melee' }, true)
+        local second, _, EndSecond = StartFight(arena + east * 300 - north * 250, GetEnemyTeam(), 'Melee', first:GetHealth(), { 'Melee', 'Melee', 'Melee' }, true)
+
+        WaitFor('the death of both creeps', 30, function() return IsDead(first) and IsDead(second) end)
+        coroutine.yield()
+
+        if hero:GetCreepKills() - kills < 2 then
+            table.insert(missed, health)
+        end
+
+        EndFirst()
+        EndSecond()
+    end
+
+    Expect('the healths of the pairs of which the hero did not get both', table.concat(missed, ' '), '')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Own_Creep_Is_Denied()
+    local hero = SendToArena(object)
+
+    for index = 1, 5 do
+        local denies = hero:GetCreepDenies()
+        local creep, _, End = StartFight(arena + east * 350, object:GetTeam(), 'Melee', 240 + index * 15, { 'Melee', 'Melee', 'Melee' }, false)
+
+        WaitFor('the death of the creep', 30, function() return IsDead(creep) end)
+        coroutine.yield()
+        Expect('the denies for creep ' .. index, hero:GetCreepDenies() - denies, 1)
+        End()
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Own_Creep_Is_Not_Attacked_Before_It_Can_Be_Denied()
+    local hero = SendToArena(object)
+    local denies = hero:GetCreepDenies()
+    local plannedCount = 0
+
+    -- Both Creeps Lose The Same Health At The Same Time, So One Of Them Has To Be Hit In Advance
+    local first, _, EndFirst = StartFight(arena + east * 300 + north * 250, object:GetTeam(), 'Melee', 330, { 'Melee', 'Melee' }, true)
+    local second, _, EndSecond = StartFight(arena + east * 300 - north * 250, object:GetTeam(), 'Melee', first:GetHealth(), { 'Melee', 'Melee' }, true)
+
+    WaitFor('the death of both creeps', 30, function()
+        for _, swing in ipairs(object.brain.plan) do
+            local _, health = object.forecast.GetHealth(swing.target, swing.time)
+
+            if health ~= nil then
+                plannedCount = plannedCount + 1
+
+                if health >= swing.target:GetMaxHealth() / 2 then
+                    error('a swing is planned at a creep that will have ' .. health .. ' health')
+                end
+            end
+        end
+
+        return IsDead(first) and IsDead(second)
+    end)
+
+    coroutine.yield()
+    Expect('how many creeps the hero has denied', hero:GetCreepDenies() - denies, 2)
+    Expect('whether any swing was planned', plannedCount > 0, true)
+    EndFirst()
+    EndSecond()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Swing_Is_Broken_Off_When_The_Creep_Dies_Early()
+    local hero = SendToArena(object)
+    local creep, creepID, End
+
+    -- Returns Whether One Of The Creeps Strikes Before The Hero's Hit Can Land, And Not Before The Hero Has Had A Frame To Break Off
+    local function IsStruckBefore(landingTime)
+        for _, attacker in pairs(HoN.GetUnitsInRadius(creep:GetPosition(), 150, units + alive)) do
+            local impactTime = attacker:GetAttackTiming().impactTime
+
+            if attacker:GetAttackTarget() == creep and impactTime ~= nil and impactTime < landingTime and impactTime > HoN.GetGameTime() + object.attack.stepLength then
+                return true
+            end
+        end
+
+        return false
+    end
+
+    WaitFor('a swing that another creep can beat', 120, function()
+        if creep == nil or IsDead(creep) then
+            if End ~= nil then
+                End()
+            end
+
+            creep, creepID, End = StartFight(arena + east * 350, GetEnemyTeam(), 'Melee', 200, { 'Melee', 'Melee', 'Melee' }, false)
+        end
+
+        return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creep and IsStruckBefore(object.attack.GetLandingTime(hero, creep))
+    end)
+
+    LowerHealth(creep, creepID, 5)
+    coroutine.yield()
+
+    Expect('whether the creep still lives', IsDead(creep), false)
+    Expect('when the swing strikes', hero:GetAttackTiming().impactTime, nil)
+    Expect('until when the hero cannot swing', hero:GetAttackTiming().readyTime, nil)
+    End()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hit_That_Wins_Nothing_Is_Not_Made()
+    local hero = SendToArena(object)
+
+    -- Nobody Else Attacks The First Creep, And The Second One Has Far Too Much Health To Die Soon
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 },
+        { team = object:GetTeam(), kind = 'Melee', position = arena + east * 250 }
+    }
+
+    Testing.OrderAttack(entityIDs[1], entityIDs[2])
+
+    local health = creeps[1]:GetHealth()
+
+    for _ = 1, 100 do
+        coroutine.yield()
+    end
+
+    -- A Creep Heals On Its Own
+    if creeps[1]:GetHealth() < health then
+        error('the hero has hit a creep that nobody else attacks')
+    end
+
+    Expect('whom the hero attacks', hero:GetAttackTarget(), nil)
+
+    for _, entityID in ipairs(entityIDs) do
+        Testing.Delete(entityID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_That_Nobody_Else_Would_Kill_Is_Taken()
+    local hero = SendToArena(object)
+    local kills = hero:GetCreepKills()
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
+    }
+
+    -- More Than One Hit Of The Hero Does, And Less Than Two
+    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 1.8)
+    WaitFor('the death of the creep', 10, function() return IsDead(creeps[1]) end)
+    coroutine.yield()
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Out_Of_Reach_Is_Walked_To_In_Time()
+    local hero = SendToArena(object)
+    local kills = hero:GetCreepKills()
+    local creep, _, End = StartFight(arena + east * 1000, GetEnemyTeam(), 'Melee', 250, { 'Melee', 'Melee' }, false)
+    local swing
+
+    WaitFor('the hero to swing at the creep', 30, function()
+        if hero:GetAttackTiming().impactTime == nil or hero:GetAttackTarget() ~= creep then
+            swing = object.brain.plan[1]
+
+            return false
+        end
+
+        return true
+    end)
+
+    -- The Plan Of The Frame Before Tells When The Swing Begins, When It Strikes, And From How Far Away
+    Expect('whom the plan names', swing.target, creep)
+    Expect('whether the hit takes the creep', swing.takes, true)
+    Expect('when the swing began', swing.time, HoN.GetGameTime() - object.attack.stepLength)
+
+    local distance = Vector3.Distance2D(hero:GetPosition(), creep:GetPosition())
+
+    if distance > swing.reach then
+        error('the hero swings from ' .. distance .. ' away, where the plan says ' .. swing.reach)
+    end
+
+    WaitFor('the death of the creep', 5, function() return IsDead(creep) end)
+    Expect('how long after the planned time the creep died', HoN.GetGameTime() - swing.landingTime, object.attack.stepLength)
+    coroutine.yield()
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+    End()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Order_Is_Given_Only_When_It_Changes_Something()
+    local hero = SendToArena(object)
+    local orders = {}
+
+    for _, name in ipairs { 'Order', 'OrderPosition', 'OrderEntity' } do
+        local Give = object[name]
+
+        Replace(object, name, function(bot, unit, order, ...)
+            table.insert(orders, order)
+
+            return Give(bot, unit, order, ...)
+        end)
+    end
+
+    local kills = hero:GetCreepKills()
+    local creep, _, End = StartFight(arena + east * 350, GetEnemyTeam(), 'Melee', 330, { 'Melee', 'Melee' }, false)
+
+    -- The Hero Stands Within Reach, And One Hit At The Right Time Is Enough
+    orders = {}
+    WaitFor('the death of the creep', 30, function() return IsDead(creep) end)
+    coroutine.yield()
+
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+    Expect('the orders for one creep', table.concat(orders, ' '), 'Attack Hold')
+    End()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Easy_Takes_Fewer_Than_Master_And_Not_None()
+    local bots = GetBots(object:GetTeam())
+    local count = 24
+    local acts, taken = {}, {}
+
+    for index, bot in ipairs(bots) do
+        acts[index] = bot.brain.Act
+    end
+
+    for index, bot in ipairs(bots) do
+        local hero = SendToArena(bot)
+
+        Replace(bot.brain, 'Act', acts[index])
+        taken[index] = count - #MissCreeps(hero, count)
+    end
+
+    if taken[2] == 0 or taken[2] >= taken[1] then
+        error('of ' .. count .. ' creeps, Master took ' .. taken[1] .. ', and Easy ' .. taken[2])
+    end
+end

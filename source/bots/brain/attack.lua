@@ -97,6 +97,9 @@ local function ReadUnitAttack(definition)
         turningPerStep = turns and (tonumber(attributes.turnrate) or 0) * stepLength / 1000 or 0,
         canWalk = attributes.movespeed ~= nil and attributes.ismobile ~= 'false',
         aggroRange = tonumber(attributes.aggrorange),
+        lowestGold = ReadLevels(attributes.goldbountymin, tonumber),
+        highestGold = ReadLevels(attributes.goldbountymax, tonumber),
+        experience = ReadLevels(attributes.experiencebounty, tonumber),
         piercing = piercing ~= nil and ReadAction(piercing) or nil,
         actionsAgainstHeroes = actionsAgainstHeroes
     }
@@ -319,4 +322,17 @@ function attack.GetProjectile(unit)
     end
 
     return projectile, GetForLevel(unitAttack.forwardOffsets, unit) or 0
+end
+
+-- Returns The Gold That Whoever Kills A Unit Gets On Average, And The Experience That The Heroes Nearby Get, Which Are Nothing If The Bot Cannot Know Them
+function attack.GetBounty(unit)
+    local unitAttack = GetUnitAttack(unit)
+
+    if unitAttack == nil then
+        return 0, 0
+    end
+
+    local lowest, highest = GetForLevel(unitAttack.lowestGold, unit) or 0, GetForLevel(unitAttack.highestGold, unit) or 0
+
+    return (lowest + highest) / 2, GetForLevel(unitAttack.experience, unit) or 0
 end
