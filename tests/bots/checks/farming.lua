@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.GetBots
+local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, alive = 0x01, 0x20
@@ -33,9 +33,14 @@ end
 
 -- Has This Bot Stand In The Arena And Take The Creeps That The Check Puts There, While All Other Heroes Stay In Their Bases, And Returns Its Hero
 local function SendToArena(player)
+    ClearMap()
+
+    -- The Hero Stands Where The Lane Tells It To
+    Replace(player.map, 'GetCreepMeeting', function() return Vector3.Create(arena.x, arena.y) end)
+
     for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
         for _, bot in ipairs(GetBots(team)) do
-            local heroID = WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() and Testing.GetPlayerHeroIndex(bot:GetPlayerID()) end)
+            local heroID = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
 
             Testing.Kill(heroID)
             coroutine.yield()
@@ -49,8 +54,6 @@ local function SendToArena(player)
         end
     end
 
-    -- The Hero Stands Where The Lane Tells It To
-    Replace(player.map, 'GetCreepMeeting', function() return Vector3.Create(arena.x, arena.y) end)
     coroutine.yield()
 
     return player:GetHeroUnit()
