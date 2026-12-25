@@ -849,10 +849,15 @@ function checks.Definition_That_Raises_An_Error_Does_Not_Keep_The_Rest_From_Bein
     local broken, last = hero:GetAbility(0):GetTypeName(), hero:GetAbility(3):GetTypeName()
     local errors = 0
 
-    for _, bot in ipairs(GetBots(object:GetTeam())) do
-        Replace(bot.knowledge, 'Update', function() end)
+    -- The Other Team Would Read The Broken Definition Too
+    for _, team in ipairs({ HoN.GetLegionTeam(), HoN.GetHellbourneTeam() }) do
+        for _, bot in ipairs(GetBots(team)) do
+            Replace(bot.knowledge, 'Update', function() end)
+        end
     end
 
+    -- A Reading That Has Begun Already Can Be Past The Broken One
+    Replace(object.knowledge.shared, 'readingAhead', nil)
     Replace(HoN.GetTeamBotBrain(), 'readings', {})
     Replace(HoN, 'GetDefinition', function(typeName)
         local definition = GetDefinition(typeName)
