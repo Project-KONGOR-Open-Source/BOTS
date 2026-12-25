@@ -340,10 +340,10 @@ local function GetWorthOfGoingHome(expected)
     return -healthWorth * math.log(share) - health.secondWorth * (2 * walkingSeconds + (1 - share) / well.rate)
 end
 
--- Returns What It Costs To Go Home By A Place, With What The Hero Loses Until It Is Some Way Past It, And How Much Damage It Takes Until Then On Average
+-- Returns What It Costs To Go Home By A Place, With What The Hero Loses Until It Is Some Way Nearer To Its Home, And How Much Damage It Takes Until Then On Average; On A Detour, Whoever Chases The Hero Has More Time
 local function GetCostOfWay(place, now, position, distance)
     local length, left = Vector3.Distance2D(position, place), Vector3.Distance2D(place, well.position)
-    local nextPlace = place + (well.position - place) * math.min(1, detour / math.max(1, left))
+    local nextPlace = place + (well.position - place) * math.min(1, (left - math.max(0, distance - 2 * detour)) / math.max(1, left))
     local speed = hero:GetMoveSpeed()
     local damage, average = object.positioning.GetDamageOnWay(position, place, now)
     local nextDamage, nextAverage = object.positioning.GetDamageOnWay(place, nextPlace, now + length / speed * 1000)

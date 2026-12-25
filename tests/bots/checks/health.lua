@@ -229,7 +229,7 @@ function checks.Leaves_A_Tree_Alone_Where_It_Would_Die()
 
         local function SpawnCreeps()
             for index = 1, 5 do
-                creepIDs[index] = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), tree.x + (place.x - tree.x) * 0.2, tree.y + (place.y - tree.y) * 0.2 + index * 80 - 240)
+                creepIDs[index] = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), tree.x + (place.x - tree.x) * 0.4, tree.y + (place.y - tree.y) * 0.4 + index * 60 - 180)
                 Testing.OrderHold(creepIDs[index])
             end
 
@@ -370,6 +370,37 @@ function checks.Goes_Home_And_Comes_Back()
     end
 
     WaitFor('the hero to come back to the lane', 60, function() return Vector3.Distance2D(hero:GetPosition(), place) < 1500 end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Does_Not_Run_Away_From_Its_Home()
+    local well = GetWell():GetPosition()
+    local hero, heroID = PutHero(arena, {})
+    local health = hero:GetMaxHealth() * 0.3
+    local homeward = Vector3.Normalize(well - arena)
+
+    -- Somebody Chases The Hero, And Somebody Else Hits It Once Unless It Goes Back
+    Replace(object.brain, 'Act', function() end)
+    Replace(object.positioning, 'IsDeadly', function() return true end)
+    Replace(HoN, 'GetPathLength', function(from, to) return Vector3.Distance2D(from, to) end)
+
+    Replace(object.positioning, 'GetDamageOnWay', function(from, to)
+        local way = Vector3.Normalize(to - from)
+        local isStart = Vector3.Distance2D(from, hero:GetPosition()) < 1
+        local damage = health * (Vector3.Distance2D(from, to) / 3600 + (isStart and way.x * homeward.x + way.y * homeward.y > -0.1 and 0.2 or 0))
+
+        return damage, damage
+    end)
+
+    object:Order(hero, 'Hold')
+    LowerHealth(hero, heroID, health)
+    WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+
+    local wayPoint = object.health.GetWayHome()
+
+    if Vector3.Distance2D(wayPoint, well) > Vector3.Distance2D(hero:GetPosition(), well) then
+        error('the hero runs to a place that is ' .. Vector3.Distance2D(wayPoint, well) - Vector3.Distance2D(hero:GetPosition(), well) .. ' farther away from its home')
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
