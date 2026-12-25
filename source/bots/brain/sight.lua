@@ -22,6 +22,17 @@ local sharedDistance = 500
 
 local ceil, floor, max, sqrt = math.ceil, math.floor, math.max, math.sqrt
 
+local neutralTeam = HoN.GetNeutralTeam()
+
+-- How A Unit Ranks Its Targets While The Game Does Not Tell It, Since The Bot Does Not See Them: The Nearest Creep Comes First, Then A Tower, And A Player's Unit Never
+local unknownRanksOfCreeps = { aggro = 0, attack = 0, current = 1, proximity = 0 }
+local unknownRanksOfBuildings = { aggro = -2, attack = -2, current = -2, proximity = -2 }
+local unknownRanksOfPlayers = { aggro = -math.huge, attack = -math.huge, current = -math.huge, proximity = -math.huge }
+
+-- What The Match Server Does, But No Call Tells: Towers And Ranged Creeps Help A Hero Against Whoever Attacks It, Whom They Rank Higher By This Much From The Beginning Of A Swing Until So Many Steps After Its End
+local helpingRank = 30
+local helpingStepsOfTowers, helpingStepsOfCreeps = CountSteps(1000), CountSteps(2000)
+
 -- Returns What Is Known About A Unit, With What Never Changes About It
 local function GetActor(known, unit)
     local uniqueID = unit:GetUniqueID()
@@ -32,12 +43,16 @@ local function GetActor(known, unit)
 
     local projectileSpeed = object.attack.GetProjectileSpeed(unit)
     local _, forwardOffset = object.attack.GetProjectile(unit)
+    local aggroRange, proximityRange = object.attack.GetNoticingRanges(unit)
 
     known[uniqueID] = {
         unit = unit,
+        typeName = unit:GetTypeName(),
         isBuilding = unit:IsBuilding(),
         corner = unit:GetBoundsRadius() * object.attack.cornerDistance,
-        aggroRange = object.attack.GetAggroRange(unit) or 0,
+        aggroRange = aggroRange or 0,
+        proximityRange = proximityRange or 0,
+        helpingSteps = unit:IsBuilding() and helpingStepsOfTowers or object.attack.IsRangedLaneCreep(unit) and helpingStepsOfCreeps or 0,
         projectileDistance = projectileSpeed ~= nil and projectileSpeed * stepLength / 1000 or nil,
         forwardOffset = forwardOffset,
         projectileNames = object.attack.GetProjectileNames(unit),
@@ -84,35 +99,71 @@ local function LookAt(actor, time)
     actor.isOwn = actor.team == object:GetTeam()
     actor.isPlayers = not actor.isBuilding and (unit:IsHero() or unit:GetOwnerPlayerID() ~= nil)
     actor.isCreep = not actor.isBuilding and not actor.isPlayers
+    actor.isOfLane = actor.isCreep and actor.team ~= neutralTeam
+
+    -- Units Of A Kind Rank Their Targets In The Same Way, And Are Ranked In The Same Way, But What A Player Controls Is Of Another Kind
+    actor.kind = actor.isPlayers and actor.typeName .. ' Of A Player' or actor.typeName
 
     actor.startX, actor.startY = position.x, position.y
     actor.headingX, actor.headingY = heading.x, heading.y
     actor.stride = (actor.isBuilding or unit:IsImmobilized()) and 0 or unit:GetMoveSpeed() * stepLength / 1000
     actor.health, actor.maxHealth = unit:GetHealth(), unit:GetMaxHealth()
     actor.healing = unit:GetHealthRegen() * stepLength / 1000
-    actor.reach = unit:GetAttackRange() + actor.corner
+    actor.attackRange = unit:GetAttackRange()
+    actor.reach = actor.attackRange + actor.corner
     actor.actionTime, actor.duration, actor.cooldown = unit:GetAdjustedAttackActionTime(), unit:GetAdjustedAttackDuration(), unit:GetAdjustedAttackCooldown()
     actor.actionSteps, actor.durationSteps, actor.cooldownSteps = CountSteps(actor.actionTime), CountSteps(actor.duration), CountSteps(actor.cooldown)
     actor.canStrike = not unit:IsStunned() and not unit:IsDisarmed()
     actor.damages = {}
 
-    -- Only A Swing That Has Struck Costs A Cooldown, So This Is Whom The Unit Has Struck, Or Launched Its Projectile At, In The Last Step
-    local hasStruck = isKnown and actor.hitStep ~= nil and timing.impactTime == nil and timing.readyTime ~= nil
+    local readyTime, turningSteps = timing.readyTime, nil
 
-    actor.struckUnit = hasStruck and actor.targetUnit or nil
+    if timing.impactTime ~= nil or readyTime ~= nil then
+        actor.hiddenReadyTime = nil
+    elseif targetUnit ~= nil then
+        turningSteps = object.attack.CountStepsOfTurning(unit, targetUnit)
+    end
+
+    -- Whoever Can Swing Does So At Once, So An Enemy That Comes Into Sight Without A Swing Has Just Struck From The Fog, And The Game Does Not Tell When It Is Ready Again
+    -- One That Was Out Of Sight Only For A Moment Is Still Not Ready After The Same Strike
+    local isStillWaiting = actor.hiddenReadyTime ~= nil and actor.hiddenReadyTime > time
+    local hasStruckUnseen = turningSteps == 0 and not isKnown and not isStillWaiting and not actor.isOwn and actor.canStrike
+
+    if hasStruckUnseen then
+        -- The Game Shows Whoever Has Struck Only In The Step After Its Shot
+        actor.hiddenReadyTime = time - 2 * stepLength - actor.actionTime + actor.cooldown
+    end
+
+    if actor.hiddenReadyTime ~= nil and actor.hiddenReadyTime > time then
+        readyTime = actor.hiddenReadyTime
+    end
+
+    -- Only A Swing That Has Struck Costs A Cooldown, So This Is Whom The Unit Has Struck, Or Launched Its Projectile At, In The Last Step
+    local hasStruck = isKnown and actor.hitStep ~= nil and timing.impactTime == nil and readyTime ~= nil
+
+    actor.hasStruckUnseen = hasStruckUnseen
+    actor.struckUnit = hasStruckUnseen and targetUnit or hasStruck and actor.targetUnit or nil
 
     -- Between Two Swings A Unit May Name No Target, But Goes On With The One It Had If It Goes On At All
-    if targetUnit ~= actor.targetUnit and (targetUnit ~= nil or timing.readyTime == nil) then
+    if targetUnit ~= actor.targetUnit and (targetUnit ~= nil or readyTime == nil) then
         actor.targetUnit, actor.nextUnit = targetUnit, nil
     end
 
     if timing.impactTime ~= nil then
         CountFromSwing(actor, timing.impactTime - actor.actionTime, time, true)
         actor.nextUnit = nil
-    elseif timing.readyTime ~= nil then
-        CountFromSwing(actor, timing.readyTime - actor.cooldown, time, false)
+    elseif readyTime ~= nil then
+        CountFromSwing(actor, readyTime - actor.cooldown, time, false)
     else
         CountFromSwing(actor, time - max(actor.duration, actor.cooldown), time, false)
+
+        -- A Unit Begins To Swing In The Very Step In Which It Has Turned Far Enough
+        actor.firstReadyStep = max(actor.firstReadyStep, (turningSteps or 0) - 1)
+    end
+
+    -- The Bot Sees What Happened In The Last Step
+    if actor.isPlayers and actor.freeStep > 0 and targetUnit ~= nil and targetUnit:IsHero() then
+        actor.heroAttackTime = time - stepLength
     end
 
     -- Whoever Attacks Is Seen Again With Its Next Hit, Or At Least Its Projectile Is, So A Player's Unit That Is Not Has Stopped
@@ -139,6 +190,14 @@ local function Remember(actor, time)
     return true
 end
 
+-- Returns Whether A Hit Can Miss, As A Shot Does Now And Then That Goes Uphill; Creeps Of A Lane Never Miss Each Other
+-- The Chance Is That From Where Both Stand Now, Even For A Hit That Lands Much Later
+local function CanMiss(actor, foe)
+    local missChance = not (actor.isOfLane and foe.isOfLane) and actor.unit:GetMissChance(foe.unit) or 0
+
+    return missChance > 0
+end
+
 -- Returns The Lowest And The Highest Damage That A Hit Does, Where One That Cannot Be Known Goes From Nothing To The Most That The Unit Was Seen To Do, Or To Any Damage At All
 function sight.GetHit(actor, foe)
     local damage = actor.damages[foe]
@@ -148,6 +207,7 @@ function sight.GetHit(actor, foe)
 
         if lowest ~= nil then
             actor.highestDamage = max(actor.highestDamage or 0, highest)
+            lowest = CanMiss(actor, foe) and 0 or lowest
         else
             lowest, highest = 0, actor.highestDamage or math.huge
         end
@@ -160,7 +220,7 @@ function sight.GetHit(actor, foe)
 end
 
 -- Returns Where A Unit Is Once The Units Have Walked In A Step
-function sight.GetPlace(actor, step)
+local function GetPlace(actor, step)
     local walkStep = actor.walkStep
 
     if walkStep == nil or walkStep > step then
@@ -172,38 +232,92 @@ function sight.GetPlace(actor, step)
     return actor.x + actor.strideX * count, actor.y + actor.strideY * count
 end
 
--- Returns Whom A Unit Attacks By Itself, Which Is The Nearest Enemy Creep Or Else A Tower, And How Far Away That Is, Or Nothing And How Many Steps It Takes Until Somebody Can Be Near Enough
-function sight.FindFoe(actors, actor, x, y, step)
-    local team = actor.team
-    local limit = actor.isBuilding and actor.reach or actor.aggroRange + actor.corner
-    local creep, creepDistance = nil, math.huge
-    local tower, towerDistance = nil, math.huge
+sight.GetPlace = GetPlace
 
-    for index = 1, #actors do
-        local other = actors[index]
+-- Returns How A Unit Ranks Another One As A Target, Which The Game Is Asked Only Once For Every Two Kinds
+local function GetRanks(actor, other)
+    local ranks = actor.ranks[other.kind]
 
-        -- Nobody Attacks What Is Out Of The Sight Of Its Team
-        if other.team ~= team and other.deathStep == nil and not other.isPlayers and (other.isInSight or not actor.isOwn) then
-            local otherX, otherY = sight.GetPlace(other, step)
+    if ranks == nil and actor.isInSight and other.isInSight then
+        ranks = actor.unit:GetTargetPriorities(other.unit)
+        actor.ranks[other.kind] = ranks
+    end
+
+    return ranks or other.isBuilding and unknownRanksOfBuildings or other.isPlayers and unknownRanksOfPlayers or unknownRanksOfCreeps
+end
+
+-- Returns Whether A Unit Goes On With Its Target As Long As That Is In Reach, Since Nobody Around Can Have A Higher Rank For It
+function sight.IsFaithful(actor, target)
+    return GetRanks(actor, target).current >= actor.enemies.highestRank
+end
+
+-- Returns Whom A Unit Attacks By Itself When It Looks Around, And How Far Away That Is, Or Nothing And How Many Steps It Takes Until A Creep Can Be Near Enough, And Whether That Depends On How Long A Player Goes On Attacking A Hero
+-- Each Rank Counts Within A Range Of Its Own, And Loses The Share Of That Range Which Lies Between The Two, But The One Of The Present Target Loses Nothing
+function sight.FindFoe(actor, target, x, y, step)
+    local enemies, corner, helpingSteps = actor.enemies, actor.corner, actor.helpingSteps
+    local attackRange, aggroRange, proximityRange = actor.attackRange, actor.aggroRange, actor.proximityRange
+    local limit = actor.isBuilding and attackRange or aggroRange
+    local foe, foeDistance, highestRank = nil, nil, -math.huge
+    local nextCreep, nextDistance = nil, math.huge
+    local isOpen = false
+
+    for index = 1, #enemies, 2 do
+        local other, ranks = enemies[index], enemies[index + 1]
+
+        if other.deathStep == nil then
+            local otherX, otherY = GetPlace(other, step)
             local distance = sqrt((otherX - x) * (otherX - x) + (otherY - y) * (otherY - y)) - other.corner
+            local gap = distance - corner
 
-            if other.isBuilding then
-                if distance < towerDistance then
-                    tower, towerDistance = other, distance
+            if gap <= limit then
+                local rank = -math.huge
+
+                if gap < 0 then
+                    gap = 0
                 end
-            elseif distance < creepDistance then
-                creep, creepDistance = other, distance
+
+                if gap <= aggroRange then
+                    rank = ranks.aggro - gap / aggroRange
+                end
+
+                if gap <= attackRange then
+                    local attackRank = ranks.attack - gap / attackRange
+
+                    if other == target and ranks.current > attackRank then
+                        attackRank = ranks.current
+                    end
+
+                    if attackRank > rank then
+                        rank = attackRank
+                    end
+                end
+
+                if gap <= proximityRange and ranks.proximity - gap / proximityRange > rank then
+                    rank = ranks.proximity - gap / proximityRange
+                end
+
+                if helpingSteps > 0 and other.heroAttackStep ~= nil then
+                    isOpen = isOpen or other.isAttackingHero
+
+                    if step - other.heroAttackStep < helpingSteps then
+                        rank = rank + helpingRank
+                    end
+                end
+
+                if rank > highestRank then
+                    foe, foeDistance, highestRank = other, distance, rank
+                end
+            elseif other.isCreep and distance < nextDistance then
+                nextCreep, nextDistance = other, distance
             end
         end
     end
 
-    if creepDistance <= limit then
-        return creep, creepDistance
-    elseif towerDistance <= limit and actor.isCreep then
-        return tower, towerDistance
+    if foe ~= nil then
+        return foe, foeDistance, isOpen
     end
 
-    return nil, creep ~= nil and ceil((creepDistance - limit) / (actor.stride + creep.stride)) or math.huge
+    return nil, nextCreep ~= nil and ceil((nextDistance - corner - limit) / (actor.stride + nextCreep.stride)) or math.huge, isOpen
 end
 
 -- Returns How Many Steps A Projectile Needs That Follows Its Target
@@ -240,6 +354,22 @@ end
 -- Notes A Projectile That A Unit Has Launched In The Last Step, In Which Neither Of The Two Has Moved Since
 local function Launch(actor, target, time)
     local lowest, highest = sight.GetHit(actor, target)
+    local isSeen = actor.time == time
+
+    for index = #target.flights, 1, -1 do
+        local flight = target.flights[index]
+
+        if isSeen and flight.source == actor then
+            if not flight.isSeen then
+                -- What The Same Unit Was Supposed To Have Launched A Little Earlier Is This Very Shot
+                table.remove(target.flights, index)
+            elseif actor.hasStruckUnseen then
+                -- The Bot Has Seen This Very Shot Before The Unit
+                return
+            end
+        end
+    end
+
     local flight = {
         source = actor,
         isOwn = actor.isOwn,
@@ -250,11 +380,11 @@ local function Launch(actor, target, time)
         lowest = lowest,
         highest = highest,
         -- What Was Launched Out Of Sight Is Only Supposed To Be There
-        isSeen = actor.time == time,
+        isSeen = isSeen,
         isListed = false
     }
 
-    Fly(flight, target, actor.forwardOffset)
+    Fly(flight, target, actor.forwardOffset + (isSeen and actor.hasStruckUnseen and flight.distance or 0))
     table.insert(target.flights, flight)
 end
 
@@ -433,10 +563,59 @@ local function ShowsSurroundings(scene, actor)
     return sqrt(deltaX * deltaX + deltaY * deltaY) + actor.aggroRange + 2 * actor.corner <= scene.radius
 end
 
+-- Returns Whom A Unit Can Attack, Each Followed By How The Unit Ranks It, With The Highest Of These Ranks
+local function FindEnemies(actors, actor)
+    local enemies, highestRank = {}, -math.huge
+
+    for _, other in ipairs(actors) do
+        -- Nobody Attacks What Is Out Of The Sight Of Its Team
+        if other.team ~= actor.team and (other.isInSight or not actor.isOwn) then
+            local ranks = GetRanks(actor, other)
+
+            enemies[#enemies + 1] = other
+            enemies[#enemies + 1] = ranks
+            highestRank = max(highestRank, ranks.aggro, ranks.attack, ranks.proximity)
+
+            -- Whoever Attacks A Hero Can Come Before Everybody Else
+            if actor.helpingSteps > 0 and other.heroAttackStep ~= nil then
+                highestRank = math.huge
+            end
+        end
+    end
+
+    enemies.highestRank = highestRank
+
+    return enemies
+end
+
+-- Finds The Enemies Of Everybody Who Chooses Targets By Itself, Which Are The Same For All Units Of A Kind
+local function FindAllEnemies(scene)
+    local kinds = {}
+
+    -- The Game Tells How A Unit Ranks Another One Only If The Bot Sees Both
+    for _, actor in ipairs(scene.actors) do
+        kinds[actor.team] = kinds[actor.team] or {}
+
+        if kinds[actor.team][actor.kind] == nil or actor.isInSight then
+            kinds[actor.team][actor.kind] = actor
+        end
+    end
+
+    for _, actor in ipairs(scene.actors) do
+        if not actor.isPlayers then
+            local like = kinds[actor.team][actor.kind]
+
+            scene.enemies[like] = scene.enemies[like] or FindEnemies(scene.actors, like)
+            scene.enemies[actor] = scene.enemies[like]
+            actor.enemies = scene.enemies[actor]
+        end
+    end
+end
+
 -- Looks At Everybody Who Can Take Part In The Fights Around A Place
 local function LookAround(shared, centre, radius)
-    local time, neutralTeam = HoN.GetGameTime(), HoN.GetNeutralTeam()
-    local scene = { time = time, x = centre.x, y = centre.y, radius = radius, actors = {}, byUnit = {}, courses = {} }
+    local time = HoN.GetGameTime()
+    local scene = { time = time, x = centre.x, y = centre.y, radius = radius, actors = {}, byUnit = {}, enemies = {}, courses = {} }
     local known = shared.actors
 
     for _, unit in pairs(HoN.GetUnitsInRadius(centre, radius, units + buildings + heroes + alive)) do
@@ -482,14 +661,26 @@ local function LookAround(shared, centre, radius)
         -- From Here On, The Fight Is Played Forward
         actor.x, actor.y, actor.walkStep, actor.deathStep = actor.startX, actor.startY, nil, nil
         actor.isInSight = actor.time == time
+        shared.ranks[actor.kind] = shared.ranks[actor.kind] or {}
+        actor.ranks = shared.ranks[actor.kind]
+        actor.isAttackingHero = actor.heroAttackTime == time - stepLength
+        actor.lastHeroAttackStep = actor.heroAttackTime ~= nil and (actor.heroAttackTime - time) / stepLength or nil
+
+        -- What Is Longer Ago Draws Nobody Any More
+        if actor.lastHeroAttackStep ~= nil and actor.lastHeroAttackStep + max(helpingStepsOfTowers, helpingStepsOfCreeps) <= 0 then
+            actor.heroAttackTime, actor.lastHeroAttackStep = nil, nil
+        end
+
+        actor.heroAttackStep = actor.lastHeroAttackStep
     end
 
     shared.projectiles = shared.projectiles or GetProjectiles()
+    FindAllEnemies(scene)
 
     for _, actor in ipairs(scene.actors) do
         -- A Unit That Has No Target Any More Chooses Another One As Soon As Its Swing Is Over, And Goes On With That Until It Can Swing Again, But Names It Only Then
         if actor.targetUnit ~= nil and scene.byUnit[actor.targetUnit] == nil and scene.byUnit[actor.nextUnit] == nil and actor.freeStep == 0 and actor.firstReadyStep > 0 and not actor.isPlayers and ShowsSurroundings(scene, actor) then
-            local foe = sight.FindFoe(scene.actors, actor, actor.x, actor.y, 0)
+            local foe = sight.FindFoe(actor, nil, actor.x, actor.y, 0)
 
             actor.nextUnit = foe ~= nil and foe.unit or nil
         end
@@ -508,6 +699,7 @@ function sight.GetScene(shared, centre, radius)
 
     if shared.time ~= time then
         shared.time, shared.scenes, shared.actors, shared.projectiles = time, {}, shared.actors or {}, nil
+        shared.ranks = shared.ranks or {}
     end
 
     for _, scene in ipairs(shared.scenes) do

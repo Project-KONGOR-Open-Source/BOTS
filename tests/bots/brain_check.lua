@@ -58,8 +58,19 @@ end
 
 -- Gives A Field Of A Table Another Value Until The Check Is Over, Whether Or Not It Passes
 local function Replace(owner, field, value)
-    table.insert(BrainCheck.replaced, { owner = owner, field = field, value = rawget(owner, field) })
+    local formerValue = rawget(owner, field)
+
+    table.insert(BrainCheck.replaced, function() owner[field] = formerValue end)
     owner[field] = value
+end
+
+-- Gives A Setting Of The Match Server Another Value Until The Check Is Over, Whether Or Not It Passes
+local function ReplaceSetting(name, value)
+    local setting = Cvar.GetCvar(name)
+    local formerValue = setting:GetString()
+
+    table.insert(BrainCheck.replaced, function() setting:Set(formerValue) end)
+    setting:Set(value)
 end
 
 -- Returns The Bots Of A Team, In The Order Of Its Line-Up
@@ -91,7 +102,7 @@ local function ReloadScripts()
     WaitFor('the scripts to be read again', 30, function() return BrainCheck.bots[BrainCheck.playerID] ~= reloaded end)
 end
 
-object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, GetBots = GetBots, ReloadScripts = ReloadScripts }
+object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, ReplaceSetting = ReplaceSetting, GetBots = GetBots, ReloadScripts = ReloadScripts }
 
 local checks = {}
 
@@ -118,11 +129,9 @@ runfile(checkScript:GetString())
 BrainCheck.names = BrainCheck.names or object.chosenChecks
 
 local function EndCheck(result)
-    -- The Last Value That Was Replaced Comes First, Since A Field Can Have Been Replaced More Than Once
+    -- The Last Value That Was Replaced Comes First, Since The Same One Can Have Been Replaced More Than Once
     for index = #BrainCheck.replaced, 1, -1 do
-        local replaced = BrainCheck.replaced[index]
-
-        replaced.owner[replaced.field] = replaced.value
+        BrainCheck.replaced[index]()
     end
 
     BrainCheck.replaced = {}

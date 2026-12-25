@@ -121,6 +121,7 @@ Each `Match` comment above a check holds the settings of a match in which the ch
 - **`Expect(what, actual, expected)`** fails the check unless the two values are equal.
 - **`WaitFor(what, seconds, condition)`** lets the match go on until the condition holds, and returns what the condition returned. The check fails after that many seconds of the match. To wait for the next frame only, call `coroutine.yield()`.
 - **`Replace(owner, field, value)`** gives a field of a table another value until the check is over, such as a part of the brain that the check wants to watch or to keep still.
+- **`ReplaceSetting(name, value)`** does the same with a setting of the match server.
 - **`GetBots(team)`** returns the bots of a team in the order of its line-up, each with everything that its brain knows.
 - **`ReloadScripts()`** has the match server read all scripts again.
 

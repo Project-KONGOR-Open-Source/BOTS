@@ -21,8 +21,8 @@ local healing = 0.1
 -- The Checks Replace It
 local GetDefinition = HoN.GetDefinition
 
--- Even Ground Away From The Lanes, With Room To The East, Where Nobody Disturbs A Duel
-local arena = Vector3.Create(9600, 3500)
+-- Even Ground Away From The Lanes And From The Camps Of The Jungle, With Room To The East, Where Nobody Disturbs A Duel
+local arena = Vector3.Create(11700, 6300)
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
 
 local function GetEnemyTeam()
@@ -166,7 +166,8 @@ end
 local function ExpectHitsInTime(who, attacker, target, targetID, hitCount)
     local hits, answers, errors = {}, {}, {}
 
-    -- What An Enemy Has Struck Out Of Sight, Nobody Tells The Bot, So It Can Seem Ready When It Is Not
+    -- What An Enemy Has Struck Out Of Sight, Nobody Tells The Bot, So It Can Seem Ready When It Is Not, And Its First Projectile May Have Left Before The Bot Saw It
+    WaitForHit(target)
     WaitForHit(target)
     Testing.Refresh(targetID)
 
@@ -250,6 +251,9 @@ function checks.Swing_Lands_When_Worked_Out()
         Testing.Refresh(heroID)
         Testing.Refresh(creepID)
         Testing.SetPosition(heroID, place.x, place.y)
+
+        -- On Its Walk, The Hero May Have Lost Sight Of The Creep
+        WaitFor('the hero to see the creep again', 1, function() return creep:GetPosition() ~= nil end)
 
         local expectedTime = object.attack.GetLandingTime(hero, creep)
 
@@ -500,27 +504,33 @@ function checks.Only_What_Turns_Takes_Time_For_It()
     Delete(turretID)
 
     local rider, riderID = SpawnUnit(object:GetTeam(), 'Hero_Nitro', arena + east * 300)
-    local errors = {}
 
-    for _ = 1, 3 do
-        -- Walks Until It Looks Away From The Creep
-        Testing.OrderMove(riderID, arena.x + 1200, arena.y)
+    for _, name in ipairs { 'a hero that rides', 'the same hero on foot' } do
+        local errors = {}
 
-        for _ = 1, 45 do
-            coroutine.yield()
+        for _ = 1, 3 do
+            -- Walks Until It Looks Away From The Creep
+            Testing.OrderMove(riderID, arena.x + 1200, arena.y)
+
+            for _ = 1, 45 do
+                coroutine.yield()
+            end
+
+            Testing.Refresh(creepID)
+            Testing.SetPosition(riderID, arena.x + 300, arena.y)
+
+            local expectedTime = object.attack.GetLandingTime(rider, creep)
+
+            Testing.OrderAttack(riderID, creepID)
+            table.insert(errors, WaitForHit(creep) - expectedTime)
         end
 
-        Testing.Refresh(creepID)
-        Testing.SetPosition(riderID, arena.x + 300, arena.y)
-
-        local expectedTime = object.attack.GetLandingTime(rider, creep)
-
-        Testing.OrderAttack(riderID, creepID)
-        table.insert(errors, WaitForHit(creep) - expectedTime)
+        ExpectSmallErrors(name, errors, standingTolerance)
+        Testing.ClearActiveModifier(riderID)
+        coroutine.yield()
     end
 
     Delete(riderID, creepID)
-    ExpectSmallErrors('a hero that rides', errors, standingTolerance)
 end
 
 -- The Projectile Of This Unit Starts Far In Front Of It
