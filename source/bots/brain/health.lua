@@ -184,8 +184,8 @@ local function GetWorthOfEffect(effect, expected)
 end
 
 -- Returns What It Costs To Walk To A Tree, To Use An Item There, And To Walk Back
-local function GetCostOfTree(tree, effect, now)
-    local position, place = hero:GetPosition(), tree:GetPosition()
+local function GetCostOfTree(place, effect, now)
+    local position = hero:GetPosition()
     local walkingTime = Vector3.Distance2D(position, place) / hero:GetMoveSpeed() * 1000
     local arrivalTime = now + walkingTime
     local leavingTime = arrivalTime + effect.usingTime
@@ -208,7 +208,7 @@ local function FindTree(effect, now)
 
         -- The Walk Alone Can Cost Too Much Already
         if walkingTime < latestWalk and health.secondWorth * 2 * walkingTime / 1000 < bestCost then
-            local cost = GetCostOfTree(tree, effect, now)
+            local cost = GetCostOfTree(tree:GetPosition(), effect, now)
 
             if cost < bestCost then
                 best, bestCost = tree, cost
@@ -255,7 +255,7 @@ local function IsUsingItem(now)
 
     trip.nextTime = now + usingInterval
 
-    if trip.tree:IsValid() and GetWorthOfEffect(trip.effect, remaining + GetPendingHealth()) > GetCostOfTree(trip.tree, trip.effect, now) then
+    if GetWorthOfEffect(trip.effect, remaining + GetPendingHealth()) > GetCostOfTree(trip.place, trip.effect, now) then
         return true
     end
 
@@ -276,7 +276,7 @@ function health.UseItem()
     end
 
     object:OrderItemEntity(choice.item, choice.tree or hero)
-    trip = choice.tree ~= nil and { tree = choice.tree, effect = choice.effect, nextTime = now + usingInterval } or nil
+    trip = choice.tree ~= nil and { place = choice.tree:GetPosition(), effect = choice.effect, nextTime = now + usingInterval } or nil
     choice = nil
 
     return trip ~= nil

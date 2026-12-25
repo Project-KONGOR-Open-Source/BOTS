@@ -290,6 +290,35 @@ function checks.Leaves_A_Tree_Alone_Where_It_Would_Die()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Tree_Can_Disappear_On_The_Way()
+    local OrderItemEntity = object.OrderItemEntity
+    local tree = GetNearestTree(arena)
+    local isGone = false
+
+    -- A Tree That Somebody Fells Has No Position Any More
+    local fellableTree = { GetPosition = function() return not isGone and tree:GetPosition() or nil end, IsValid = function() return true end }
+
+    local hero, heroID = PutHero(tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 550, { 'Item_RunesOfTheBlight' })
+    local mistakes = {}
+
+    Replace(HoN, 'GetTreesInRadius', function() return isGone and {} or { fellableTree } end)
+    Replace(object, 'OrderItemEntity', function(bot, item, target) return OrderItemEntity(bot, item, target == fellableTree and tree or target) end)
+    Replace(object.farming, 'Plan', function() return {} end)
+    Replace(object.farming, 'Act', function() return false end)
+    Replace(object.health, 'IsGoingHome', function() return false end)
+    Replace(_G, 'Echo', function(text) table.insert(mistakes, text) end)
+    LowerHealth(hero, heroID, 60)
+    WaitFor('the hero to walk to the tree', 5, function() return hero:GetBehavior() ~= nil and hero:GetBehavior():GetType() == 'Ability' end)
+    isGone = true
+
+    for _ = 1, 15 do
+        coroutine.yield()
+    end
+
+    Expect('what was logged', table.concat(mistakes, ' '), '')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Goes_Home_And_Comes_Back()
     local well = GetWell():GetPosition()
     local place = object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', well) + 5000)
