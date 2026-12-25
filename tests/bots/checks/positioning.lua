@@ -128,6 +128,52 @@ function checks.Never_Stands_Under_An_Enemy_Tower_For_Nothing()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Never_Walks_Past_An_Enemy_Tower_For_Nothing()
+    local tower, direction = GetEnemyTower()
+    local position = tower:GetPosition()
+
+    -- Behind The Tower, Where It Does Not Reach The Hero Any More
+    local meeting = position - direction * 1500
+    local hero = PutHero(object, position + direction * 1400, function() return Vector3.Create(meeting.x, meeting.y) end)
+
+    for _ = 1, 160 do
+        coroutine.yield()
+
+        if object.map.IsUnderEnemyTower(hero:GetPosition(), hero) then
+            error('the hero walks under the tower on its way to a place behind it')
+        end
+    end
+
+    -- Expects That A Place Costs The Hero Something, Although Nobody Would Hit It There
+    local function ExpectLoss(name, place)
+        local lookCount = object.positioning.GetLookCount()
+
+        WaitFor('the bot to look around', 5, function() return object.positioning.GetLookCount() > lookCount + 1 end)
+
+        local now = HoN.GetGameTime()
+
+        Expect('whether it costs something ' .. name, object.positioning.GetLoss(place.x, place.y, now, now + 2000) > 0, true)
+    end
+
+    local front, beyond = position + direction * 950, position - direction * 950
+    local side
+
+    for angle = 80, 120, 10 do
+        for _, turn in ipairs { math.rad(angle), math.rad(-angle) } do
+            local place = position + Vector3.Create(direction.x * math.cos(turn) - direction.y * math.sin(turn), direction.y * math.cos(turn) + direction.x * math.sin(turn)) * 950
+
+            side = side or HoN.IsWalkable(place) and place or nil
+        end
+    end
+
+    ExpectLoss('to go behind the tower', beyond)
+    PutHero(object, beyond, function() return Vector3.Create(beyond.x, beyond.y) end)
+    ExpectLoss('to stay behind the tower', beyond)
+    PutHero(object, side, function() return Vector3.Create(front.x, front.y) end)
+    ExpectLoss('to walk from the side of the tower to its front', front)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_Is_Worth_A_Hit_From_A_Tower_But_Not_Death()
     local tower, direction = GetEnemyTower()
     local start = tower:GetPosition() + direction * 1000

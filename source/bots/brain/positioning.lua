@@ -30,6 +30,9 @@ local shortestStay, longestStay = 2000, 5000
 -- How Far Behind The Place From Where It Strikes The Hero Waits At Most, And How Far Behind The Creeps It Is Safe, In Game Units
 local waitingDistance, safeDistance = 400, 1200
 
+-- How Far Back On Its Lane The Hero Is Safe From Every Tower That It Has Passed, In Game Units
+local retreatingDistance = 3000
+
 -- How Far The Hero Steps Aside For A Creep Of The Own Team, In Game Units
 local sideStep = 100
 
@@ -66,6 +69,9 @@ local isDeadly = false
 
 -- Where The Hero Expects The Next Creeps, On Which Lane, And Where They Have Jumped To Since When
 local focus, focusLane, jumpedTo, jumpedTime
+
+-- Where The Hero Goes Back To From Every Place Sooner Or Later
+local retreat
 
 -----------------------------------------------------------------------------
 -- What The Hero Loses At A Place
@@ -201,6 +207,48 @@ local function FindTurningTime(danger, gap)
     return turningTime
 end
 
+-- Returns Where On A Straight Way Of This Length Something Begins And Ends To Reach The Hero, As Distances From The Beginning, And How Near The Way Leads To It, Or Nothing If It Does Not Reach That Way
+local function FindReachOnWay(fromX, fromY, toX, toY, length, x, y, reach)
+    if length == 0 then
+        return nil
+    end
+
+    local along = ((x - fromX) * (toX - fromX) + (y - fromY) * (toY - fromY)) / length
+    local besideSquare = max(0, (x - fromX) ^ 2 + (y - fromY) ^ 2 - along ^ 2)
+
+    if besideSquare >= reach ^ 2 then
+        return nil
+    end
+
+    local half = sqrt(reach ^ 2 - besideSquare)
+    local beginning, ending = max(0, along - half), min(length, along + half)
+
+    if beginning >= ending then
+        return nil
+    end
+
+    return beginning, ending, sqrt(besideSquare)
+end
+
+-- Returns How Much Damage A Tower Does To A Hero At Most That Walks Past It On A Straight Way
+local function GetDamageOnWay(danger, fromX, fromY, toX, toY, startTime)
+    local length = sqrt((toX - fromX) ^ 2 + (toY - fromY) ^ 2)
+    local beginning, ending, nearest = FindReachOnWay(fromX, fromY, toX, toY, length, danger.x, danger.y, danger.range + danger.corner)
+
+    if beginning == nil then
+        return 0
+    end
+
+    local strikingTime = max(startTime + beginning / heroSpeed, FindTurningTime(danger, max(0, nearest - danger.corner)), danger.readyTime) + danger.actionTime
+    local endingTime = startTime + ending / heroSpeed
+
+    if strikingTime > endingTime then
+        return 0
+    end
+
+    return danger.damage * (floor((endingTime - strikingTime) / danger.cooldown) + 1)
+end
+
 -- Returns How Much Damage A Unit Does To A Hero At Most That Stands No Farther From A Place Than "tolerance", From When It Arrives There Until It Leaves
 local function GetDamageOf(danger, x, y, arrivalTime, leavingTime, tolerance)
     local gap = max(0, sqrt((x - danger.x) ^ 2 + (y - danger.y) ^ 2) - danger.corner - tolerance)
@@ -209,7 +257,8 @@ local function GetDamageOf(danger, x, y, arrivalTime, leavingTime, tolerance)
     if danger.speed ~= nil then
         walkingTime = max(0, gap - danger.range) / danger.speed
     elseif gap > danger.range then
-        return 0
+        -- The Hero Can Pass The Tower On Its Way To The Place, And On Its Way Back
+        return GetDamageOnWay(danger, heroX, heroY, x, y, now) + (retreat ~= nil and GetDamageOnWay(danger, x, y, retreat.x, retreat.y, leavingTime) or 0)
     else
         -- The Hero Has To Walk Into The Reach Of A Tower And Out Of It Again
         local crossingTime = (danger.range - gap) / heroSpeed
@@ -244,11 +293,26 @@ local function IsUnderUnseenTower(x, y, tolerance)
     return false
 end
 
+-- Returns Whether A Straight Way Leads Past A Tower That Nobody Of The Team Sees; A Hero That Is Already Under It Has To Get Away
+local function PassesUnseenTower(fromX, fromY, toX, toY)
+    local length = sqrt((toX - fromX) ^ 2 + (toY - fromY) ^ 2)
+
+    for _, tower in ipairs(unseenTowers) do
+        local beginning = FindReachOnWay(fromX, fromY, toX, toY, length, tower.x, tower.y, tower.reach)
+
+        if beginning ~= nil and beginning > 0 then
+            return true
+        end
+    end
+
+    return false
+end
+
 -- Returns What The Hero Loses At Most Near A Place, In Gold, Where Nothing Is Worth Its Death; Stops Counting Once It Is More Than "limit"
 local function AddLosses(x, y, arrivalTime, leavingTime, tolerance, limit)
     local damage, loss = 0, 0
 
-    if IsUnderUnseenTower(x, y, tolerance) then
+    if IsUnderUnseenTower(x, y, tolerance) or PassesUnseenTower(heroX, heroY, x, y) or retreat ~= nil and PassesUnseenTower(x, y, retreat.x, retreat.y) then
         return huge
     end
 
@@ -280,12 +344,8 @@ function positioning.GetLossOnWay(from, to, startTime)
     local pieceTime = distance / pieceCount / heroSpeed
     local damage = 0
 
-    for index = 1, pieceCount do
-        local place = from + (to - from) * (index / pieceCount)
-
-        if IsUnderUnseenTower(place.x, place.y, 0) then
-            return huge
-        end
+    if PassesUnseenTower(from.x, from.y, to.x, to.y) then
+        return huge
     end
 
     for _, danger in ipairs(dangers) do
@@ -313,7 +373,7 @@ function positioning.Update()
     hero = object:GetHeroUnit()
 
     if scene == nil or scene.byUnit[hero] == nil then
-        hero, dangers, unseenTowers, chosen, place, focus, nextLookingTime = nil, {}, {}, nil, nil, nil, 0
+        hero, dangers, unseenTowers, chosen, place, focus, retreat, nextLookingTime = nil, {}, {}, nil, nil, nil, nil, 0
 
         return
     end
@@ -388,13 +448,17 @@ local function FindTargets(plan)
     return targets
 end
 
--- Returns The Direction In Which The Lane Leads Home From A Place
+-- Returns The Direction In Which The Lane Leads Home From A Place, And Notes Where The Hero Goes Back To From There
 local function GetWayBack(lane, position)
     local distance = map.GetLaneDistance(lane, position)
 
     if distance == nil then
+        retreat = nil
+
         return 0, 0
     end
+
+    retreat = map.GetLanePosition(lane, max(0, distance - retreatingDistance))
 
     local here, behind = map.GetLanePosition(lane, distance), map.GetLanePosition(lane, max(0, distance - safeDistance))
     local length = Vector3.Distance2D(here, behind)
