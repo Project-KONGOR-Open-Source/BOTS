@@ -31,6 +31,9 @@ local searchingRadius, detour, arrivingDistance = 600, 900, 100
 -- Which Share Of The Damage On Its Way Another Way Has To Have At Most, Until The Hero Turns Around Although It Would Die On Both
 local turningShare = 0.5
 
+-- A Hero That Is Chased Does Not Turn Around By More Than This Angle, Of Which This Is The Cosine
+local sharpestTurn = math.cos(math.rad(120))
+
 -- How Much Longer Than A Straight Line The Walk To The End Of A Detour Can Be, As A Share Of It
 local longestWalk = 1.2
 
@@ -315,9 +318,9 @@ end
 -- The Way Home
 -----------------------------------------------------------------------------
 
--- Whether The Hero Goes Home Or Heals There, Whether It Does So Only Because Its Place Was Deadly, By Which Place It Goes, And What That Way Cost When It Was Chosen
+-- Whether The Hero Goes Home Or Heals There, Whether It Does So Only Because Its Place Was Deadly, By Which Place It Goes, Where Its Detour Began, And What That Way Cost When It Was Chosen
 local isGoingHome, isFleeing = false, false
-local wayPoint, wayCost
+local wayPoint, wayStart, wayCost
 
 -- Returns Where The Team Heals, With How Far Away That Works, As "radius", And Which Share Of All Its Health A Hero Gets There In A Second, As "rate", Or FALSE If There Is None
 function health.GetWell()
@@ -372,6 +375,14 @@ local function IsReachable(place, position)
     return length ~= nil and length <= Vector3.Distance2D(position, place) * longestWalk
 end
 
+-- Returns Whether A Hero That Is Chased Must Not Go To A Place, Since That Is Farther Away From Its Home, Or Back Where It Comes From
+local function LeadsBack(place, position, distance)
+    local walked, way = position - wayStart, place - position
+
+    return Vector3.Distance2D(place, well.position) > distance
+        or walked.x * way.x + walked.y * way.y < sharpestTurn * Vector3.Distance2D(position, wayStart) * Vector3.Distance2D(place, position)
+end
+
 -- Returns Where The Hero Goes To Get Home, Which Is Around The Creeps Of The Enemy If They Stand In Its Way, And Where It Stays Once It Is There; If It Would Die On Every Way, It Takes The One With The Least Damage
 function health.GetWayHome()
     local now, position = HoN.GetGameTime(), hero:GetPosition()
@@ -387,15 +398,21 @@ function health.GetWayHome()
 
     nextWaySearchingTime = now + waySearchingInterval
 
+    -- Only A Detour Is Straight, While The Way Home Can Lead Around Anything
+    if wayPoint == nil or wayPoint == well.position then
+        wayStart = position
+    end
+
     local direction = (well.position - position) / distance
     local length = math.min(distance, detour)
+    local isChased = object.positioning.IsChased()
     local formerPoint, formerCost, formerAverage, leastAverage = wayPoint, nil, nil, nil
 
     -- Two Ways Can Cost Nearly The Same, And The Hero Must Not Turn Around Between Them
-    if formerPoint ~= nil and Vector3.Distance2D(position, formerPoint) > arrivingDistance then
-        formerCost, formerAverage = GetCostOfWay(formerPoint == well.position and position + direction * length or formerPoint, now, position, distance)
+    if formerPoint ~= nil and formerPoint ~= well.position and Vector3.Distance2D(position, formerPoint) > arrivingDistance and not (isChased and LeadsBack(formerPoint, position, distance)) then
+        formerCost, formerAverage = GetCostOfWay(formerPoint, now, position, distance)
 
-        if formerPoint ~= well.position and formerCost < math.huge and formerCost <= wayCost then
+        if formerCost < math.huge and formerCost <= wayCost then
             return wayPoint
         end
     end
@@ -403,7 +420,15 @@ function health.GetWayHome()
     for _, angle in ipairs { 0, 45, -45, 90, -90, 135, -135 } do
         local cosine, sine = math.cos(math.rad(angle)), math.sin(math.rad(angle))
         local place = position + Vector3.Create(direction.x * cosine - direction.y * sine, direction.y * cosine + direction.x * sine) * length
-        local cost, average = GetCostOfWay(place, now, position, distance)
+        local cost, average = math.huge, math.huge
+
+        if not (isChased and LeadsBack(place, position, distance)) then
+            cost, average = GetCostOfWay(place, now, position, distance)
+        end
+
+        if angle == 0 and formerPoint == well.position then
+            formerCost, formerAverage = cost, average
+        end
 
         if angle == 0 or (cost < wayCost or cost == wayCost and average < leastAverage) and IsReachable(place, position) then
             wayPoint, wayCost, leastAverage = angle == 0 and well.position or place, cost, average
@@ -417,6 +442,10 @@ function health.GetWayHome()
 
     if formerCost == math.huge and wayCost == math.huge and leastAverage > formerAverage * turningShare then
         wayPoint = formerPoint
+    end
+
+    if wayPoint ~= formerPoint then
+        wayStart = position
     end
 
     return wayPoint

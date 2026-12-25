@@ -48,6 +48,9 @@ local spareReach, pieceLength = 20, 200
 -- The Meeting Of The Creeps Can Move By This Much Before The Hero Follows, In Game Units, And When It Jumps Farther Than It Can Walk, It Has To Stay There For This Long, In Milliseconds
 local followingDistance, jumpingDistance, settlingTime = 250, 700, 2000
 
+-- Whoever Has Attacked The Hero Can Turn Away For A Moment, And Still Chases It For This Long, In Milliseconds
+local chasingTime = 2000
+
 -- Which Shares Of A Time Are Tried When The Bot Asks How Long Nobody Hits The Hero
 local quietShares = { 1, 0.5, 0.25 }
 
@@ -66,8 +69,8 @@ local towerFronts = {}
 -- The Creeps Of The Own Team That Are Walking, With Where To
 local walkers = {}
 
--- How Many Units Attacked The Hero At The Last Look, And How Many Looks There Were
-local attackerCount, lookCount = 0, 0
+-- How Many Units Attacked The Hero At The Last Look, How Many Looks There Were, And When Somebody Who Can Walk Has Attacked It Last
+local attackerCount, lookCount, chasedTime = 0, 0, -huge
 
 -- The Place That Was Chosen Last, For Which Act The Hero Misjudges It, Where It Goes Because Of That, And Whether It Dies Wherever It Stands
 local chosen, act, place
@@ -165,6 +168,7 @@ local function LookAtDangers(scene, heroActor)
             end
 
             attackerCount = attackerCount + (isAttacking and 1 or 0)
+            chasedTime = isAttacking and not actor.isBuilding and scene.time or chasedTime
 
             table.insert(dangers, {
                 actor = actor,
@@ -369,6 +373,11 @@ function positioning.GetLoss(x, y, arrivalTime, leavingTime)
     return AddLosses(x, y, arrivalTime, leavingTime, 0, huge)
 end
 
+-- Returns Whether Somebody Attacks The Hero Who Can Go Along With It, Or Did So A Moment Ago
+function positioning.IsChased()
+    return now - chasedTime < chasingTime
+end
+
 -- Returns How Much Damage The Hero Takes At Most On A Straight Way That It Begins At This Time, And How Much It Takes On Average, Which Tells Two Ways Apart That Are Both Deadly
 function positioning.GetDamageOnWay(from, to, startTime)
     local distance = Vector3.Distance2D(from, to)
@@ -411,7 +420,7 @@ function positioning.Update()
     hero = object:GetHeroUnit()
 
     if scene == nil or scene.byUnit[hero] == nil then
-        hero, dangers, unseenTowers, towerFronts, chosen, place, focus, retreat, isDeadly, nextLookingTime = nil, {}, {}, {}, nil, nil, nil, nil, false, 0
+        hero, dangers, unseenTowers, towerFronts, chosen, place, focus, retreat, isDeadly, nextLookingTime, chasedTime = nil, {}, {}, {}, nil, nil, nil, nil, false, 0, -huge
 
         return
     end

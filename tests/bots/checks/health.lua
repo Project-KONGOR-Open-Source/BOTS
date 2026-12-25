@@ -576,31 +576,88 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Does_Not_Run_Away_From_Its_Home()
     local well = GetWell():GetPosition()
-    local hero, heroID = PutHero(arena, {})
-    local health = hero:GetMaxHealth() * 0.3
-    local homeward = Vector3.Normalize(well - arena)
 
-    -- Somebody Chases The Hero, And Somebody Else Hits It Once Unless It Goes Back
-    Replace(object.brain, 'Act', function() end)
-    Replace(object.positioning, 'IsDeadly', function() return true end)
-    Replace(HoN, 'GetPathLength', function(from, to) return Vector3.Distance2D(from, to) end)
+    -- While Somebody Chases The Hero, It Would Die On Every Way
+    for _, case in ipairs { { isChased = false, hitShare = 0.2 }, { isChased = true, hitShare = 0.5 } } do
+        local hero, heroID = PutHero(arena, {})
+        local health = hero:GetMaxHealth() * 0.3
+        local homeward = Vector3.Normalize(well - arena)
 
-    Replace(object.positioning, 'GetDamageOnWay', function(from, to)
-        local way = Vector3.Normalize(to - from)
-        local isStart = Vector3.Distance2D(from, hero:GetPosition()) < 1
-        local damage = health * (Vector3.Distance2D(from, to) / 3600 + (isStart and way.x * homeward.x + way.y * homeward.y > -0.1 and 0.2 or 0))
+        -- The Longer The Way, The More The Hero Is Hit, And Once More Unless It Goes Back
+        Replace(object.brain, 'Act', function() end)
+        Replace(object.positioning, 'IsDeadly', function() return true end)
+        Replace(object.positioning, 'IsChased', function() return case.isChased end)
+        Replace(HoN, 'GetPathLength', function(from, to) return Vector3.Distance2D(from, to) end)
 
-        return damage, damage
-    end)
+        Replace(object.positioning, 'GetDamageOnWay', function(from, to)
+            local way = Vector3.Normalize(to - from)
+            local isStart = Vector3.Distance2D(from, hero:GetPosition()) < 1
+            local damage = health * (Vector3.Distance2D(from, to) / 3600 + (isStart and way.x * homeward.x + way.y * homeward.y > -0.1 and case.hitShare or 0))
 
-    object:Order(hero, 'Hold')
-    LowerHealth(hero, heroID, health)
-    WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+            return case.isChased and math.huge or damage, damage
+        end)
 
-    local wayPoint = object.health.GetWayHome()
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, health)
+        WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
 
-    if Vector3.Distance2D(wayPoint, well) > Vector3.Distance2D(hero:GetPosition(), well) then
-        error('the hero runs to a place that is ' .. Vector3.Distance2D(wayPoint, well) - Vector3.Distance2D(hero:GetPosition(), well) .. ' farther away from its home')
+        local added = Vector3.Distance2D(object.health.GetWayHome(), well) - Vector3.Distance2D(hero:GetPosition(), well)
+
+        if added > 0 then
+            error('the hero runs to a place that is ' .. added .. ' farther away from its home' .. (case.isChased and ' while somebody chases it' or ''))
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Chased_Hero_Does_Not_Turn_Back()
+    local well = GetWell():GetPosition()
+
+    -- Somebody Begins To Chase The Hero In The Middle Of A Detour, Or At The End Of One
+    for _, share in ipairs { 0.5, 1 } do
+        local hero, heroID = PutHero(arena, {})
+        local isChased = false
+
+        Replace(object.brain, 'Act', function() end)
+        Replace(object.positioning, 'IsDeadly', function() return true end)
+        Replace(object.positioning, 'IsChased', function() return isChased end)
+        Replace(HoN, 'GetPathLength', function(from, to) return Vector3.Distance2D(from, to) end)
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+
+        local start = hero:GetPosition()
+        local homeward = Vector3.Normalize(well - start)
+
+        -- At First, The Hero Can Only Get Away If It Goes Back, And Then It Would Die On Every Way
+        Replace(object.positioning, 'GetDamageOnWay', function(from, to)
+            local way = Vector3.Normalize(to - from)
+            local isBlocked = Vector3.Distance2D(from, start) < 1 and way.x * homeward.x + way.y * homeward.y > -0.5
+
+            return (isChased or isBlocked) and math.huge or 0, isChased and 100 or 0
+        end)
+
+        WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+
+        local detour = object.health.GetWayHome() - start
+
+        Expect('whether the hero goes back at first', detour.x * homeward.x + detour.y * homeward.y < 0, true)
+        Testing.SetPosition(heroID, start.x + detour.x * share, start.y + detour.y * share)
+        isChased = true
+
+        for _ = 1, 15 do
+            coroutine.yield()
+            object.health.GetWayHome()
+        end
+
+        local position = hero:GetPosition()
+        local wayPoint = object.health.GetWayHome()
+        local came, way = Vector3.Normalize(detour), Vector3.Normalize(wayPoint - position)
+
+        if Vector3.Distance2D(wayPoint, well) > Vector3.Distance2D(position, well) then
+            error('the hero goes on to a place that is farther away from its home after a share of its detour of ' .. share)
+        elseif came.x * way.x + came.y * way.y < -0.5 then
+            error('the hero turns back by ' .. math.deg(math.acos(came.x * way.x + came.y * way.y)) .. ' degrees after a share of its detour of ' .. share)
+        end
     end
 end
 
