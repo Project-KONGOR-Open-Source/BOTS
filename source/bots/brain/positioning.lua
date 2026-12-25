@@ -57,6 +57,9 @@ local dangers = {}
 -- The Towers Nearby That Nobody Of The Team Sees, So That Nobody Knows Whom They Attack
 local unseenTowers = {}
 
+-- Where The Hero Stands On Its Lane Just Out Of The Reach Of Each Tower Nearby
+local towerFronts = {}
+
 -- The Creeps Of The Own Team That Are Walking, With Where To
 local walkers = {}
 
@@ -96,7 +99,7 @@ local function GetRank(actor, ranks, gap, isTarget)
     return rank
 end
 
--- Returns Whom A Unit Can Attack Instead Of The Hero, Each With Its "rank" And With When It Is Dead At The Earliest, As "deathTime", And How The Unit Ranks The Hero
+-- Returns Whom A Unit Can Attack Instead Of The Hero, Each With Its "rank" And With When It Is Dead At The Earliest, As "deathTime", Which Nobody Knows Beyond The Forecast, And How The Unit Ranks The Hero
 local function FindGuards(actor, heroActor, deathTimes)
     local enemies, guards, heroRanks = actor.enemies, {}, nil
 
@@ -111,7 +114,7 @@ local function FindGuards(actor, heroActor, deathTimes)
 
             if rank > -huge then
                 -- Many Units Can Have The Same Guard
-                deathTimes[other] = deathTimes[other] or other.isCreep and forecast.GetDeathTime(other.unit) or huge
+                deathTimes[other] = deathTimes[other] or other.isCreep and forecast.GetDeathTime(other.unit) or now + sight.horizon
                 table.insert(guards, { rank = rank, deathTime = deathTimes[other] })
             end
         end
@@ -124,11 +127,20 @@ end
 local function LookAtDangers(scene, heroActor)
     local damages, deathTimes = {}, {}
 
-    dangers, unseenTowers, walkers, attackerCount = {}, {}, {}, 0
+    dangers, unseenTowers, towerFronts, walkers, attackerCount = {}, {}, {}, {}, 0
 
     for _, tower in ipairs(map.GetEnemyTowers()) do
-        if scene.byUnit[tower.unit] == nil and Vector3.Distance2D(tower.position, hero:GetPosition()) < seeingDistance then
-            table.insert(unseenTowers, { x = tower.position.x, y = tower.position.y, reach = tower.reach + heroActor.corner })
+        if Vector3.Distance2D(tower.position, hero:GetPosition()) < seeingDistance then
+            local reach = tower.reach + heroActor.corner
+            local distance = object.brain.lane and map.GetLaneDistance(object.brain.lane, tower.position)
+
+            if scene.byUnit[tower.unit] == nil then
+                table.insert(unseenTowers, { x = tower.position.x, y = tower.position.y, reach = reach })
+            end
+
+            if distance then
+                table.insert(towerFronts, map.GetLanePosition(object.brain.lane, max(0, distance - reach - 2 * positioning.tolerance)))
+            end
         end
     end
 
@@ -207,8 +219,10 @@ local function FindTurningTime(danger, gap)
     return turningTime
 end
 
--- Returns Where On A Straight Way Of This Length Something Begins And Ends To Reach The Hero, As Distances From The Beginning, And How Near The Way Leads To It, Or Nothing If It Does Not Reach That Way
-local function FindReachOnWay(fromX, fromY, toX, toY, length, x, y, reach)
+-- Returns Where On A Straight Way Something Begins And Ends To Reach The Hero, As Distances From The Beginning, And How Near The Way Leads To It, Or Nothing If It Does Not Reach That Way
+local function FindReachOnWay(fromX, fromY, toX, toY, x, y, reach)
+    local length = sqrt((toX - fromX) ^ 2 + (toY - fromY) ^ 2)
+
     if length == 0 then
         return nil
     end
@@ -230,16 +244,16 @@ local function FindReachOnWay(fromX, fromY, toX, toY, length, x, y, reach)
     return beginning, ending, sqrt(besideSquare)
 end
 
--- Returns How Much Damage A Tower Does To A Hero At Most That Walks Past It On A Straight Way
-local function GetDamageOnWay(danger, fromX, fromY, toX, toY, startTime)
-    local length = sqrt((toX - fromX) ^ 2 + (toY - fromY) ^ 2)
-    local beginning, ending, nearest = FindReachOnWay(fromX, fromY, toX, toY, length, danger.x, danger.y, danger.range + danger.corner)
+-- Returns How Much Damage A Tower Does To A Hero At Most That Walks Past It On A Straight Way, Once Nobody Keeps It Busy Any More, Or At Once If That Does Not Count
+local function GetDamageOnWay(danger, fromX, fromY, toX, toY, startTime, isKeptBusy)
+    local beginning, ending, nearest = FindReachOnWay(fromX, fromY, toX, toY, danger.x, danger.y, danger.range + danger.corner)
 
     if beginning == nil then
         return 0
     end
 
-    local strikingTime = max(startTime + beginning / heroSpeed, FindTurningTime(danger, max(0, nearest - danger.corner)), danger.readyTime) + danger.actionTime
+    local turningTime = isKeptBusy and FindTurningTime(danger, max(0, nearest - danger.corner)) or now
+    local strikingTime = max(startTime + beginning / heroSpeed, turningTime, danger.readyTime) + danger.actionTime
     local endingTime = startTime + ending / heroSpeed
 
     if strikingTime > endingTime then
@@ -257,13 +271,19 @@ local function GetDamageOf(danger, x, y, arrivalTime, leavingTime, tolerance)
     if danger.speed ~= nil then
         walkingTime = max(0, gap - danger.range) / danger.speed
     elseif gap > danger.range then
-        -- The Hero Can Pass The Tower On Its Way To The Place, And On Its Way Back
-        return GetDamageOnWay(danger, heroX, heroY, x, y, now) + (retreat ~= nil and GetDamageOnWay(danger, x, y, retreat.x, retreat.y, leavingTime) or 0)
+        -- The Hero Can Pass The Tower On Its Way To The Place, And On Its Way Back, When Nobody Knows Whether The Creeps That Keep The Tower Busy Still Live
+        return GetDamageOnWay(danger, heroX, heroY, x, y, now, true) + (retreat ~= nil and GetDamageOnWay(danger, x, y, retreat.x, retreat.y, leavingTime) or 0)
     else
-        -- The Hero Has To Walk Into The Reach Of A Tower And Out Of It Again
-        local crossingTime = (danger.range - gap) / heroSpeed
+        -- The Hero Has To Walk Into The Reach Of A Tower And Out Of It Again, Which Takes Longer From Behind The Tower
+        local reach, shortest = danger.range + danger.corner, danger.range - gap
+        local beginning, ending = FindReachOnWay(heroX, heroY, x, y, danger.x, danger.y, reach)
+        local entering, leaving = beginning ~= nil and max(shortest, ending - beginning) or shortest, shortest
 
-        arrivalTime, leavingTime = max(now, arrivalTime - crossingTime), leavingTime + crossingTime
+        if retreat ~= nil then
+            leaving = max(leaving, select(2, FindReachOnWay(x, y, retreat.x, retreat.y, danger.x, danger.y, reach)) or 0)
+        end
+
+        arrivalTime, leavingTime = max(now, arrivalTime - entering / heroSpeed), leavingTime + leaving / heroSpeed
     end
 
     -- Most Units Are Too Far Away, Whomever They Attack
@@ -295,10 +315,8 @@ end
 
 -- Returns Whether A Straight Way Leads Past A Tower That Nobody Of The Team Sees; A Hero That Is Already Under It Has To Get Away
 local function PassesUnseenTower(fromX, fromY, toX, toY)
-    local length = sqrt((toX - fromX) ^ 2 + (toY - fromY) ^ 2)
-
     for _, tower in ipairs(unseenTowers) do
-        local beginning = FindReachOnWay(fromX, fromY, toX, toY, length, tower.x, tower.y, tower.reach)
+        local beginning = FindReachOnWay(fromX, fromY, toX, toY, tower.x, tower.y, tower.reach)
 
         if beginning ~= nil and beginning > 0 then
             return true
@@ -373,7 +391,7 @@ function positioning.Update()
     hero = object:GetHeroUnit()
 
     if scene == nil or scene.byUnit[hero] == nil then
-        hero, dangers, unseenTowers, chosen, place, focus, retreat, nextLookingTime = nil, {}, {}, nil, nil, nil, nil, 0
+        hero, dangers, unseenTowers, towerFronts, chosen, place, focus, retreat, nextLookingTime = nil, {}, {}, {}, nil, nil, nil, nil, 0
 
         return
     end
@@ -530,6 +548,11 @@ local function FindPlaces(targets, x, y, reach, backX, backY)
 
     Add(x + backX * (reach + waitingDistance), y + backY * (reach + waitingDistance))
     Add(x + backX * safeDistance, y + backY * safeDistance)
+
+    -- Creeps That Meet At A Tower Or Behind It Leave None Of The Places Above Out Of Its Reach
+    for _, position in ipairs(towerFronts) do
+        Add(position.x, position.y)
+    end
 
     return places
 end

@@ -96,6 +96,17 @@ local function WaitUntil(time)
     WaitFor('the time to pass', 30, function() return HoN.GetGameTime() >= time end)
 end
 
+-- Expects That It Costs The Hero Something To Be At A Place For This Long, In Milliseconds, Although Nobody Would Hit It There At First
+local function ExpectLoss(name, place, duration)
+    local lookCount = object.positioning.GetLookCount()
+
+    WaitFor('the bot to look around', 5, function() return object.positioning.GetLookCount() > lookCount + 1 end)
+
+    local now = HoN.GetGameTime()
+
+    Expect('whether it costs something ' .. name, object.positioning.GetLoss(place.x, place.y, now, now + (duration or 2000)) > 0, true)
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Never_Stands_Under_An_Enemy_Tower_For_Nothing()
     local tower, direction = GetEnemyTower()
@@ -144,17 +155,6 @@ function checks.Never_Walks_Past_An_Enemy_Tower_For_Nothing()
         end
     end
 
-    -- Expects That A Place Costs The Hero Something, Although Nobody Would Hit It There
-    local function ExpectLoss(name, place)
-        local lookCount = object.positioning.GetLookCount()
-
-        WaitFor('the bot to look around', 5, function() return object.positioning.GetLookCount() > lookCount + 1 end)
-
-        local now = HoN.GetGameTime()
-
-        Expect('whether it costs something ' .. name, object.positioning.GetLoss(place.x, place.y, now, now + 2000) > 0, true)
-    end
-
     local front, beyond = position + direction * 950, position - direction * 950
     local side
 
@@ -171,6 +171,62 @@ function checks.Never_Walks_Past_An_Enemy_Tower_For_Nothing()
     ExpectLoss('to stay behind the tower', beyond)
     PutHero(object, side, function() return Vector3.Create(front.x, front.y) end)
     ExpectLoss('to walk from the side of the tower to its front', front)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Does_Not_Go_Behind_A_Tower_That_Creeps_Keep_Busy()
+    local tower, direction = GetEnemyTower()
+    local position = tower:GetPosition()
+    local behind = position - direction * 900
+
+    -- Behind The Tower, With No Place In Front Of It That Is Near
+    local meeting = position - direction * 700
+
+    -- Returns The Hero At This Place, And Two Creeps That The Tower Attacks First
+    local function PutHeroAndGuards(place)
+        local hero, guards = PutHero(object, place, function() return Vector3.Create(meeting.x, meeting.y) end), {}
+
+        for index = 1, 2 do
+            guards[index] = SpawnCreep(object:GetTeam(), 'Melee', position + direction * 450 + Vector3.Create(-direction.y, direction.x) * (index * 200 - 300))
+        end
+
+        return hero, guards
+    end
+
+    -- The Creeps Do Not Live For Ever, And Then The Hero Would Not Get Away Any More
+    PutHeroAndGuards(behind)
+    ExpectLoss('to stay behind the busy tower for no time at all', behind, 0)
+
+    local hero, guards = PutHeroAndGuards(position + direction * 300)
+    local health = hero:GetHealth()
+
+    ExpectLoss('to go behind the busy tower', behind)
+    ExpectLoss('to go behind the busy tower where it still reaches the hero', position - direction * 650)
+
+    local function IsBusy()
+        for _, guard in ipairs(guards) do
+            if guard:IsValid() and guard:IsAlive() then
+                return true
+            end
+        end
+
+        return false
+    end
+
+    -- The Tower Kills The Creeps One After The Other, And Then Nobody Keeps It Busy Any More
+    WaitFor('the tower to kill the creeps', 40, function()
+        local place = hero:GetPosition()
+
+        if Vector3.Dot(place - position, direction) < 0 then
+            error('the hero goes behind the tower')
+        end
+
+        return not IsBusy()
+    end)
+
+    WaitUntil(HoN.GetGameTime() + 3000)
+    Expect('whether the hero is under the tower', object.map.IsUnderEnemyTower(hero:GetPosition(), hero), false)
+    Expect('whether the tower has hit the hero more than once', hero:GetHealth() < health - 120, false)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
