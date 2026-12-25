@@ -10,6 +10,7 @@ local brain = object.brain
 runfile '/bots/brain/levels.lua'
 runfile '/bots/brain/map.lua'
 runfile '/bots/brain/attack.lua'
+runfile '/bots/brain/knowledge.lua'
 runfile '/bots/brain/sight.lua'
 runfile '/bots/brain/forecast.lua'
 runfile '/bots/brain/farming.lua'
@@ -98,6 +99,7 @@ end
 function brain.Observe()
     brain.heroUnit = object:GetHeroUnit()
     object.forecast.Update()
+    object.knowledge.Update()
 end
 
 -- Decides What The Hero Does Next
