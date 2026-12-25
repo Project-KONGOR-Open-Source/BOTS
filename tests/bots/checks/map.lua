@@ -291,6 +291,9 @@ function checks.Creeps_Meet_Where_Forecast()
     -- How Far The Place Of The First Contact Varies, And A Margin
     local contactTolerance = 150
 
+    -- Creeps Do Not Leave Exactly At Their Spawner, And Walk Beside Their Line In A Bend; This Is How Far That Moves The Meeting, And A Margin
+    local walkingTolerance = 100
+
     local watched = WatchMeetings()
     local FindFights = MakeFightFinder()
     local lanes = object.map.GetLanes()
@@ -314,7 +317,7 @@ function checks.Creeps_Meet_Where_Forecast()
                 for index, meetings in ipairs(watched) do
                     local name = ' of team ' .. index .. ' on ' .. lane
 
-                    ExpectWithin('how far the meeting' .. name .. ' has moved while the creeps walked', Vector3.Distance2D(meetings[lane], forecasts[index][lane]), contactTolerance)
+                    ExpectWithin('how far the meeting' .. name .. ' has moved while the creeps walked', Vector3.Distance2D(meetings[lane], forecasts[index][lane]), walkingTolerance)
 
                     if fight ~= nil then
                         ExpectWithin('how far along the lane the forecast' .. name .. ' was from the first fight', math.abs(maps[index].GetLaneDistance(lane, forecasts[index][lane]) - GetAverageDistance(maps[index], lane, fight)), contactTolerance)
