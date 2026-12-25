@@ -920,9 +920,23 @@ function checks.Enemy_Tower_Reaches_As_Far_As_It_Attacks()
     Expect('whether the team brain says so too', HoN.GetTeamBotBrain().map.IsUnderEnemyTower(hero:GetPosition(), hero), true)
     Expect('whether the tower reaches a place a little farther away', map.IsUnderEnemyTower(hero:GetPosition() + direction * 45, hero), false)
 
+    local function IsListed()
+        for _, standing in ipairs(map.GetEnemyTowers()) do
+            Expect('the team of a tower of the enemy', standing.unit:GetTeam(), GetEnemyTeam())
+
+            if standing.unit == tower then
+                return true
+            end
+        end
+
+        return false
+    end
+
+    Expect('whether the tower is one of those that stand', IsListed(), true)
     Testing.Kill(FindEntityID(tower:GetPosition()))
     coroutine.yield()
     Expect('whether a fallen tower counts', map.IsUnderEnemyTower(hero:GetPosition(), hero), false)
+    Expect('whether a fallen tower is one of those that stand', IsListed(), false)
 
     -- Takes The Hero Home Again
     Testing.Kill(heroID)

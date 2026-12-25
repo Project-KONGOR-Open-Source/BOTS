@@ -462,6 +462,19 @@ function map.FindCreepMeeting(laneName)
     return Vector3.Create(lane.meeting.x, lane.meeting.y, lane.meeting.z)
 end
 
+-- Returns The Towers Of The Enemy That Still Stand, Each With Its "unit", Its "position", And How Far It Reaches, As "reach", Whether Or Not The Team Sees Them
+function map.GetEnemyTowers()
+    local standing = {}
+
+    for _, tower in ipairs(GetTowers()) do
+        if not tower.isOwn and IsStanding(tower) then
+            table.insert(standing, tower)
+        end
+    end
+
+    return standing
+end
+
 -- Returns Whether An Enemy Tower Would Reach A Unit At A Position
 function map.IsUnderEnemyTower(position, unit)
     local unitReach = unit:GetBoundsRadius() * math.sqrt(2)
