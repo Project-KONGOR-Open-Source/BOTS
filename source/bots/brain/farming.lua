@@ -5,7 +5,7 @@ local object = getfenv(0).object
 object.farming = {}
 
 local farming = object.farming
-local attack, forecast, levels, map = object.attack, object.forecast, object.levels, object.map
+local attack, forecast, levels, positioning = object.attack, object.forecast, object.levels, object.positioning
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, heroes, alive = 0x01, 0x04, 0x20
@@ -154,8 +154,7 @@ local function LookAtCreep(creep, isOwn)
     local distance = sqrt((position.x - fighter.x) ^ 2 + (position.y - fighter.y) ^ 2)
     local strikingPlace = GetStrikingPlace(position, distance, reach)
 
-    -- No Creep Is Worth A Walk Under An Enemy Tower Here
-    if landingTime == nil or distance > reach and map.IsUnderEnemyTower(strikingPlace, hero) then
+    if landingTime == nil then
         return false
     end
 
@@ -167,6 +166,8 @@ local function LookAtCreep(creep, isOwn)
     creep.landingStep = floor((landingTime - now) / stepLength + 0.5)
     -- A Shot Can Miss That Goes Uphill
     creep.hitShare = 1 - (hero:GetMissChance(unit, strikingPlace) or 0)
+    creep.strikingX, creep.strikingY = strikingPlace.x, strikingPlace.y
+    creep.flightSteps = CountFlight(fighter, min(distance, reach))
     creep.lowestHealths, creep.highestHealths, creep.openings = {}, {}, {}
     creep.preparingCount, creep.isTaken = 0, false
     creep.threats = FindThreats(unit, position, misjudgement)
@@ -331,6 +332,19 @@ local function IsPreparing(creep, preparingCount, landingStep, swingsLeft)
     return false
 end
 
+-- Returns What The Hero Loses Where It Strikes At A Creep, Until It Has Struck
+local function GetLoss(creep)
+    if creep.lookCount ~= positioning.GetLookCount() then
+        local opening = GetOpenings(creep, 0)[1]
+        local strikingTime = now + ((opening < stepCount and max(opening, creep.landingStep) or creep.landingStep) - creep.flightSteps) * stepLength
+
+        creep.lookCount = positioning.GetLookCount()
+        creep.loss = positioning.GetLoss(creep.strikingX, creep.strikingY, strikingTime - fighter.actionSteps * stepLength, strikingTime)
+    end
+
+    return creep.loss
+end
+
 -----------------------------------------------------------------------------
 -- In Which Order The Hero Takes The Most
 -----------------------------------------------------------------------------
@@ -396,7 +410,7 @@ local function TryCreep(depth, creep, x, y, walkingStep, swingStep, worth, worth
         local takingWorth = creep.judgedWorth * share * hitsShare * (1 - doubt * takingStep / stepCount) + (takingStep == landingStep and stayingWorth or 0)
 
         creep.isTaken = true
-        AddSwing(depth, creep, true, takingStep, takingStep - swingSteps, x, y, worth + takingWorth, worthLeft - creep.judgedWorth)
+        AddSwing(depth, creep, true, takingStep, takingStep - swingSteps, x, y, worth + takingWorth - creep.loss, worthLeft - creep.judgedWorth)
         creep.isTaken = false
     end
 
@@ -410,7 +424,7 @@ local function TryCreep(depth, creep, x, y, walkingStep, swingStep, worth, worth
         local cost = max(0, preparingCost * creep.judgedWorth - stayingWorth)
 
         creep.preparingCount = preparingCount + 1
-        AddSwing(depth, creep, false, landingStep, landingStep - swingSteps, x, y, worth - cost, worthLeft)
+        AddSwing(depth, creep, false, landingStep, landingStep - swingSteps, x, y, worth - cost - creep.loss, worthLeft)
         creep.preparingCount = preparingCount
     end
 end
@@ -449,7 +463,8 @@ local function FindCreeps()
 
             seen[unit] = creep
 
-            if LookAtCreep(creep, team == ownTeam) and GetOpenings(creep, preparingLimit)[1] < stepCount then
+            -- A Creep Can Be Worth A Hit From A Tower, But Not More Than It Brings
+            if LookAtCreep(creep, team == ownTeam) and GetOpenings(creep, preparingLimit)[1] < stepCount and GetLoss(creep) < creep.judgedWorth then
                 local lastHealth = GetHealth(creep, stepCount)
 
                 -- Others Are Still Wearing The Creep Down When The Forecast Ends, So A Single Hit Will Take It Then, And A Hit In Advance Would Only Push The Lane
@@ -466,7 +481,7 @@ local function FindCreeps()
     table.sort(creeps, function(first, second) return first.deathStep < second.deathStep end)
 end
 
--- Returns The Next Swings In Their Order, Each With Its "target", The "time" At Which It Starts, The "landingTime" Of Its Hit, Whether It "takes" The Creep Or Only Prepares It, And From How Far Away, As "reach"
+-- Returns The Next Swings In Their Order, Each With Its "target", The "time" At Which It Starts, The "landingTime" Of Its Hit, Whether It "takes" The Creep Or Only Prepares It, From How Far Away, As "reach", And What The Creep Is Worth, As "worth"
 function farming.Plan()
     local plan = {}
 
@@ -502,7 +517,8 @@ function farming.Plan()
             time = now + (step - fighter.actionSteps - CountFlight(fighter, min(distance, creep.reach))) * stepLength,
             landingTime = now + step * stepLength,
             takes = bestTakes[index],
-            reach = creep.reach
+            reach = creep.reach,
+            worth = creep.judgedWorth
         }
     end
 

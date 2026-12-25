@@ -123,15 +123,14 @@ local function IsStanding(tower)
     return tower.unit:IsValid() and tower.unit:IsAlive()
 end
 
--- Returns How Far Along A Line Creeps Meet That Leave The Spawners Of The Two Teams Together, Which Is Where Both Have Walked Equally Far, Each On A Line Of Its Own
-local function FindMiddle(line, enemyLine)
-    local nearest, farthest = 0, line.length
-
-    -- Halves The Stretch In Which The Place Lies Until Hardly Anything Is Left Of It
+-- Returns How Far Along The Own Line The Creeps Of The Two Teams Meet, Which Lies In The Stretch Between The Two Given Distances; Each Walks On A Line Of Its Own, And Those Of The Enemy Have Walked Farther On Theirs By The Lead
+-- In A Bend, The Nearest Point Of The Own Line Jumps While A Creep Of The Enemy Walks On, So The Place Where The Two Meet Has To Be Looked For, And Is Not Just Halfway Between Them
+local function FindMeeting(ownLine, enemyLine, lead, nearest, farthest)
+    -- Halves The Stretch Until Hardly Anything Is Left Of It
     while farthest - nearest > 1 do
         local distance = (nearest + farthest) / 2
 
-        if FindOnLine(line, GetPoint(enemyLine, distance)) > distance then
+        if FindOnLine(ownLine, GetPoint(enemyLine, distance + lead)) > distance then
             nearest = distance
         else
             farthest = distance
@@ -148,7 +147,7 @@ local function MakeLane(spawner, enemySpawner)
     -- Where The Creeps Of Each Team Come From, On The Line Of The Other Team's Creeps, Whose Way Goes On From There Into The Base
     lane.enemyStart = FindOnLine(lane.ownLine, enemySpawner.position)
     lane.ownStart = FindOnLine(lane.enemyLine, spawner.position)
-    lane.middle = FindMiddle(lane.ownLine, lane.enemyLine)
+    lane.middle = FindMeeting(lane.ownLine, lane.enemyLine, 0, 0, lane.ownLine.length)
 
     -- The Towers That Creeps Come Across On The Lane
     for _, tower in ipairs(GetTowers()) do
@@ -221,15 +220,15 @@ local function FindCreepLane(isOwnCreep, position)
     return isInBase and nearestOpenLane or nearestLane
 end
 
--- Returns How Far Along A Lane A Creep Of The Enemy Is, Which Is Less Than Nothing Behind The Spawner Of The Bot's Own Team
+-- Returns How Far Along A Lane A Creep Of The Enemy Is, Which Is Less Than Nothing Behind The Spawner Of The Bot's Own Team, And How Far It Has Walked On Its Own Line
 local function FindEnemyDistance(lane, position)
     local walkedDistance = FindOnLine(lane.enemyLine, position)
 
     if walkedDistance > lane.ownStart then
-        return lane.ownStart - walkedDistance
+        return lane.ownStart - walkedDistance, walkedDistance
     end
 
-    return (FindOnLine(lane.ownLine, position))
+    return FindOnLine(lane.ownLine, position), walkedDistance
 end
 
 -- Returns Whether A Creep Attacks What Stands In A Base, Which Can Be In Front Of The Spawners; Between Two Swings, A Creep May Name No Target, But Goes On With It
@@ -281,15 +280,17 @@ local function LookAtCreeps()
                     lane.ownFront, lane.ownFrontPosition = creep.distance, position
                 end
             else
-                creep.distance = FindEnemyDistance(lane, position)
+                local walkedDistance
+
+                creep.distance, walkedDistance = FindEnemyDistance(lane, position)
 
                 if IsAttackingBase(creep, unit:GetAttackTarget()) or creep.distance < 0 then
                     lane.isInOwnBase = true
                 end
 
-                if lane.enemyFront == nil or creep.distance < lane.enemyFront then
-                    lane.enemyFront, lane.enemyFrontPosition = creep.distance, position
-                    lane.lastEnemyFront, lane.lastEnemyTime = creep.distance, time
+                if lane.enemyFront == nil or walkedDistance > lane.enemyWalkedDistance then
+                    lane.enemyFront, lane.enemyWalkedDistance, lane.enemyFrontPosition = creep.distance, walkedDistance, position
+                    lane.lastEnemyWalkedDistance, lane.lastEnemyTime = walkedDistance, time
                 end
             end
 
@@ -320,47 +321,49 @@ local function LookAtCreeps()
     end
 end
 
--- Returns How Far Along The Lane The Foremost Creeps Of The Enemy Should Be While The Team Sees None Of Them
-local function GuessEnemyFront(lane, own, untilNextWave)
+-- Returns How Far Along A Lane Creeps Of The Enemy Are That Have Walked This Far On Their Own Line, Which Is At Their Spawner If They Are Still To Leave It
+local function GetEnemyDistance(lane, walkedDistance)
+    return (FindOnLine(lane.ownLine, GetPoint(lane.enemyLine, walkedDistance)))
+end
+
+-- Returns How Far The Foremost Creeps Of The Enemy Should Have Walked On Their Own Line While The Team Sees None Of Them, Which Is Less Than Nothing If They Are Still To Leave Their Spawner
+local function GuessEnemyWalkedDistance(lane, own, untilNextWave)
     local waveDistance = creepSpeed * HoN.GetCreepWaveSpawnInterval() / 1000
 
-    -- Where The Enemy's Creeps Would Have To Start On The Bot's Own Line, To Reach The Middle Together With Those Of The Bot's Own Team
-    local start = lane.middle * 2
-
     -- The First Wave Has Left When The Match Began, And Nothing Has Come Farther
-    local farthest = math.max(own, start - creepSpeed * (HoN.GetMatchTime() / 1000 + 1))
+    local farthest = creepSpeed * (HoN.GetMatchTime() / 1000 + 1)
 
     -- Creeps That Would Be In Sight In Spite Of A Delay Are Gone
-    local function CanBeAt(distance)
-        return distance > farthest and not HoN.CanSeePosition(GetPoint(lane.ownLine, distance + creepSpeed * delaySeconds))
+    local function CanHaveWalked(distance)
+        return distance < farthest and GetEnemyDistance(lane, distance) > own and not HoN.CanSeePosition(GetPoint(lane.enemyLine, distance - creepSpeed * delaySeconds))
     end
 
     -- The Next Wave Is Yet To Come, And Each Wave Before It Has Walked For Longer
-    local front = start + creepSpeed * untilNextWave
+    local walkedDistance = -creepSpeed * untilNextWave
 
-    for _ = 1, front < math.huge and math.ceil(front / waveDistance) or 0 do
-        if not CanBeAt(front - waveDistance) then
+    for _ = 1, untilNextWave < math.huge and math.ceil((lane.ownStart - walkedDistance) / waveDistance) or 0 do
+        if not CanHaveWalked(walkedDistance + waveDistance) then
             break
         end
 
-        front = front - waveDistance
+        walkedDistance = walkedDistance + waveDistance
     end
 
     -- Creeps That Were Held Up By A Fight Walk On From Where They Were Last Seen
-    if lane.lastEnemyFront ~= nil then
-        local lastFront = lane.lastEnemyFront - creepSpeed * (HoN.GetGameTime() - lane.lastEnemyTime) / 1000
+    if lane.lastEnemyWalkedDistance ~= nil then
+        local lastWalkedDistance = lane.lastEnemyWalkedDistance + creepSpeed * (HoN.GetGameTime() - lane.lastEnemyTime) / 1000
 
-        if CanBeAt(lastFront) then
-            front = math.min(front, lastFront)
+        if CanHaveWalked(lastWalkedDistance) then
+            walkedDistance = math.max(walkedDistance, lastWalkedDistance)
         else
-            lane.lastEnemyFront = nil
+            lane.lastEnemyWalkedDistance = nil
         end
     end
 
-    return front
+    return walkedDistance
 end
 
--- Returns Where The Foremost Creeps Of The Two Teams Will Meet On A Lane, Or Fight Already; Both Walk Equally Fast, So It Is In The Middle Between Them
+-- Returns Where The Foremost Creeps Of The Two Teams Will Meet On A Lane, Or Fight Already; Both Walk Equally Fast
 local function ForecastMeeting(lane)
     -- Before The First Wave, And While Nothing Is Known About Any Creep, Both Teams' Creeps Are Still To Leave Their Spawners
     if creepSpeed == nil then
@@ -377,13 +380,20 @@ local function ForecastMeeting(lane)
     -- In A Match Without Creeps, No Wave Is Ever To Come, And A Creep That Is There Anyway Walks On Until Something Stands In Its Way
     local untilNextWave = HoN.GetTimeUntilCreepWaveSpawn() or math.huge
     local own = lane.ownFrontToMeet or -creepSpeed * untilNextWave
-    local enemy = lane.enemyFront or GuessEnemyFront(lane, own, untilNextWave)
+    local enemy, enemyWalkedDistance = lane.enemyFront, lane.enemyWalkedDistance
 
-    if own == -math.huge and enemy == math.huge then
+    if enemy == nil then
+        enemyWalkedDistance = GuessEnemyWalkedDistance(lane, own, untilNextWave)
+        enemy = GetEnemyDistance(lane, enemyWalkedDistance)
+    end
+
+    if own == -math.huge and enemyWalkedDistance == -math.huge then
         return GetPoint(lane.ownLine, lane.middle)
     end
 
-    local meeting = (own + enemy) / 2
+    -- Creeps That Are Yet To Leave Their Spawner Are Not Met Behind It
+    local nearest, farthest = math.max(0, math.min(own, enemy)), math.min(lane.enemyStart, math.max(own, enemy))
+    local meeting = FindMeeting(lane.ownLine, lane.enemyLine, enemyWalkedDistance - own, nearest, farthest)
 
     -- Creeps Stop At A Tower Of The Other Team To Fight It, And Wait There For Those That They Would Have Met Behind It
     for _, tower in ipairs(lane.towers) do
@@ -396,8 +406,7 @@ local function ForecastMeeting(lane)
         end
     end
 
-    -- Creeps That Are Yet To Leave Their Spawner Are Not Met Behind It
-    return GetPoint(lane.ownLine, math.max(0, math.min(lane.enemyStart, meeting)))
+    return GetPoint(lane.ownLine, meeting)
 end
 
 -- Returns The Names Of The Lanes In A Fixed Order, Which Is An Empty List On A Map Without Lanes
@@ -460,6 +469,19 @@ function map.FindCreepMeeting(laneName)
 
     -- A Copy, Which The Caller May Change
     return Vector3.Create(lane.meeting.x, lane.meeting.y, lane.meeting.z)
+end
+
+-- Returns The Towers Of The Enemy That Still Stand, Each With Its "unit", Its "position", And How Far It Reaches, As "reach", Whether Or Not The Team Sees Them
+function map.GetEnemyTowers()
+    local standing = {}
+
+    for _, tower in ipairs(GetTowers()) do
+        if not tower.isOwn and IsStanding(tower) then
+            table.insert(standing, tower)
+        end
+    end
+
+    return standing
 end
 
 -- Returns Whether An Enemy Tower Would Reach A Unit At A Position
