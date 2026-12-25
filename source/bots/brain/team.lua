@@ -3,6 +3,7 @@
 local object = getfenv(0).object
 
 runfile '/bots/brain/map.lua'
+runfile '/bots/brain/knowledge.lua'
 
 -- The Bots Ask Their Team Brain, Which Has Nobody Else To Ask
 object.map.GetCreepMeeting = object.map.FindCreepMeeting

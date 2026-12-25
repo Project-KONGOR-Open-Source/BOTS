@@ -5,9 +5,12 @@
 --     targets         The Target Scheme Of The Units It Can Be Used On, In Lower Case, Or Nothing
 --     levels          The Highest Level
 --     cooldown, manaCost, range, castTime, castActionTime, channelTime
---                     What The API Calls By These Names, Or Nothing Where The Definition Has None
+--                     What The API Calls By These Names, Or Nothing Where The Definition Has None; What Something Else Than Its Use Sets Off Does Not Come Again Before Its Cooldown Is Over Either
 --     effects         What It Does To A Hero That It Meets, In No Particular Order
---     unread          The Names Of Whatever Else It Does, Which No Effect Tells
+--     unread          The Names Of Whatever Else It Does, Which No Effect Tells: Of Actions, Events, And Attributes
+--                     Further "repetition" If It Begins Again And Again, "depth" If It Is Too Long To Follow, And "error" If It Could Not Be Read At All
+--     projectiles, areas
+--                     Lists Of The Names Of The Projectiles And The Areas That Come From It, By Which Somebody Who Sees One Can Tell What Was Used
 --     modifiers       A Set Of The Modifiers That Would Change Any Of This, Which "Read" Takes As Its Second Parameter To Tell What It Does With Them
 --                     With One That Brings A Second Use, "target" Still Means The Unit That The First Use Was On
 --                     One That Has No Effect But Makes Such A Modifier Hold For Others Has "modifierkey" In "unread"
@@ -15,7 +18,8 @@
 -- Each Number Is A List With One Value For Each Level, Of Which The Last Holds For Any Level Above As Well; Times Are In Milliseconds, And Distances And Speeds Are Those Of The Map
 --
 -- An Ability Does Exactly What Its Effects Say If "unread" Is Empty And No Effect Has "unknown" Or "condition", And Does Nothing To A Hero If "effects" Is Empty Too
--- What It Does Only To Creeps, Bosses, Buildings, Trees, Or Copies Is Neither In "effects" Nor In "unread"
+-- What It Does Only To Creeps, Bosses, Buildings, Trees, Copies, Or The Hero's Own Units Is Neither In "effects" Nor In "unread"
+-- One That Is Disabled Is Told Like Any Other
 --
 -- An Effect Always Has The First Three Of These Fields, And The Others Where They Mean Something:
 --     kind            "damage", "heal", "mana", "state", "push", "move" Of The Hero By Itself, "summon", "sight", "dispel" Of States, "interrupt" Of What Is Channelled, "disjoint" From The Projectiles On Their Way, Or "block" Of A Hit
@@ -26,13 +30,13 @@
 --     side            "enemy" Or "ally" If It Only Comes When The Ability Is Used On One Of Them, Although It Can Be Used On Both
 --     speed           Of The Projectile, The Area, Or The Hero That Has To Arrive First
 --     impactDistance  How Close It Has To Come, If That Is Much
---     around          Where The Area Has Its Centre, Or The Line Its Beginning: "self", Or "target" For The Chosen Unit Or Position; For The Use "self" With A "range", That Is The Place So Far Ahead
+--     around          Where The Area Has Its Centre, Or The Line Its Beginning: "self" For Wherever The Hero Is By Then, Which Can Be Where A "move" Has Brought It, Or "target" For The Chosen Unit Or Position; For The Use "self" With A "range", That Is The Place So Far Ahead
 --     radius          How Far It Reaches At Most, Which Is "math.huge" If That Is Everywhere, And For A Line Half Its Width; "radiusAtStart" Is There If It Changes
 --     arc             The Angle In Which It Meets Anybody, Half Of It On Each Side Of Where The Hero Looks, If That Is Not Everywhere
---     length          Of A Line; Without It, The Line Ends At The Target
+--     length          Of A Line; Without It, The Line Ends At The Target, Or At The Hero Or At The Second Chosen Position If It Begins There
 --     areaDuration    How Long An Area Stays To Catch Whoever Is In It Or Comes Into It
 --     isOnce          TRUE If Such An Area Meets Everybody Only Once; Otherwise What It Does Begins Again As Long As Somebody Is There
---     targetCount     How Many Units It Meets At Most
+--     targetCount     How Many Units It Meets At Most, Apart From Some That Stand Side By Side
 --     amount          Of Damage, Healing, Or Mana Altogether, Where Mana That Is Taken Is Below Zero; For A Push The Distance, Which Is Below Zero Towards Its Source
 --     type            Of The Damage: "Magic", "Physical", "SuperiorMagic", "SuperiorPhysical", Or "None" If No Armour Counts
 --     duration        Of A State, A Push, A Summoned Unit, Or Sight, And For An Amount The Time Over Which It Is Spread
@@ -44,8 +48,9 @@
 --     slow            The Part Of Its Speed That A Unit Loses, Which Falls Or Rises To "slowAtEnd" If That Is There
 --     strengthens, weakens
 --                     What Else The State Changes For Its Unit, By The Name And With The Value That The Definition Has; "incomingdamagemultiplier" And "outgoingdamagemultiplier" Are The Change Of All Damage
+--                     "revealed" In "weakens" Means That No Invisibility Hides The Unit, And "sighted" That The Hero's Team Sees It Wherever It Is
 --     removes         The Type Of States That Are Dispelled
---     unit            The Name Of The Definition Of A Summoned Unit, Whose Own Attacks Are Not Told; "count" Is How Many Come
+--     unit            The Name Of The Definition Of A Summoned Unit, Whose Own Attacks And Abilities Are Not Told; "count" Is How Many Come
 --     isIllusion      TRUE For A Summoned Copy Of A Hero
 --     trigger         What Sets It Off If It Does Not Come From The Use: "always", "attack", "attacked", "hitting" With An Attack Or A Spell, "hit" By One, "damage", "damaged", "kill", "death", Or The Name Of Another Event Without Its "on"
 --     within          For How Long After The Use The Trigger Counts
@@ -54,8 +59,10 @@
 --
 -- A Field In "unknown" Has What Must Be Added To The Known Part: The Name Of A Value Of The Match, With The Factors It Is Multiplied By, Or With FALSE If It Counts In Another Way
 -- An "amount" Of 10 With "unknown.amount.target_health" Of 0.05 Is 10 And A Twentieth Of The Target's Health; "source_" Always Means Whoever Uses The Ability, And "target_" The Unit It Meets
--- "charges" There Means The Charges That Have Been Collected, "hits" How Often It Meets The Unit, "arrival" The Time Until Something Has Got There, And "level" That The Values Are Those Of Another Level
--- "removal" Means That Something Else Ends A State: The Known Time Beside It Is The Longest, Or There Is None If It Is Zero
+-- "charges" There Means The Charges That Have Been Collected, "hits" How Often It Meets The Unit, "impacts" How Many Units It Meets, "arrival" The Time Until Something Has Got There, And "random" A Number From Nothing To One
+-- "param" Means That The Known Part Is That For The First Unit It Meets, Or The First Time, And "accumulator" Something That It Has Counted
+-- What "level" Has There Is The Name Of The Level At Which The Values Really Are, Such As "ability_level" For That Of Another Ability Of The Hero
+-- "removal" Means That Something Else Ends A State: The Known Time Beside It Is The Longest, Or There Is None If It Is Zero, And An Amount Over This Time Is The Most
 -- What Is Unknown In "strengthens" Or "weakens" Stands In "unknown" By The Name That It Has There
 --
 -- "GetEffects" And "GetUse" Tell The Same For An Ability Or An Item Of The Bot As It Is Now, With A Number In The Place Of Each List
@@ -73,14 +80,11 @@ local deepest = 5
 -- The Match Goes On In Steps Of This Length, In Milliseconds
 local stepLength = HoN.GetFrameLength()
 
--- What This Bot Has Read While It Had No Team Brain
+-- What A Bot Has Read While It Had No Team Brain
 local ownReadings = {}
 
 -- From This Distance On, It Matters How Close A Projectile Has To Come, In Game Units
 local leastImpactDistance = 100
-
--- From This Distance On, It Matters How Far From A Unit Something Begins, In Game Units
-local leastOffset = 300
 
 -- The Reading In Progress, With What It Has Found So Far
 local walk = nil
@@ -122,11 +126,12 @@ end
 local strengths = MakeSet([[
     agility armor armormultiplier attackrange attackspeed basedamagemultiplier castspeed criticalchance damage deflection deflectionchance evasion
     healthregen healthregenmultiplier healthregenpercent incominghealmultiplier intelligence lifesteal magicarmor magicarmormultiplier manaregen
-    manaregenmultiplier manaregenpercent maxhealth maxhealthmultiplier maxmana movespeed movespeedmultiplier slowresistance strength
-    totaldamagemultiplier totalhealmultiplier
+    attackspeedmultiplier criticalmultiplier manaregenmultiplier manaregenpercent maxhealth maxhealthmultiplier maxmana maxmovespeed movespeed
+    movespeedmultiplier slowresistance strength totaldamagemultiplier totalhealmultiplier
 ]])
 local weaknesses = MakeSet('attackspeedslow debuffdurationmultiplier healthregenreduction incomingdamagemultiplier manaregenreduction misschance stunneddurationmultiplier')
 local protections = MakeSet('invulnerable truestrike unkillable')
+local exposures = MakeSet('revealed sighted')
 
 local disables = {
     stunned = 'stunned', silenced = 'silenced', disarmed = 'disarmed', perplexed = 'perplexed', restrained = 'restrained',
@@ -135,6 +140,39 @@ local disables = {
 
 -- Many Immunities Only Keep An Effect From Coming Twice; These Keep Others Away
 local immunities = MakeSet('MagicImmunity1 PhysicalImmunity AttackImmunity DisableImmunity AllImmunity')
+
+-- The Attributes That Change Nothing For A Fight, Or That Are Read Elsewhere; Any Other One That No Effect Tells Is Noted As Unread
+local plainAttributes = MakeSet([[
+    actiontype baselevel castactiontime casttime channeltime condition cooldowntime disabled forcerange impactdelay impactinterval ischanneling key manacost
+    maxlevel modifierkey modifierkey2 modpriority modprioroity name projectile range radius targetradius targetscheme
+
+    activatescheme allowautocast allowoutofboundscast allowoutofrangecast allowoutofrangecastonposition attackoffset autotoggleoffwhendisabled cooldowntype
+    counter counterpercharge deferchannelcost deferchannelimpact dontspendmanacost doubleactivate exclusive frontqueue ignorecooldown ignoreinvulnerable
+    ignorepets inheritmovement initialcharges keeptoggleonwhendead maxaccumulator maxcharges nobreakchannel noforce nonaggressive noninterrupting
+    nopassivebroken noperplex norangeclamp noshuffle nosilence nostopanim nostun notargetignoreinvulnerable notargetradius notargetscheme noturntotarget
+    proxyselectionmethod proxyselectionradius proxytargetscheme storepetsonplayer targetoffset targetpriorities usepathforrange useproxy
+
+    allowtransfer alwaystransmitdata casteffecttype deathpersist duration effecttype frozen hidden inheritstatemodifierwhencopy inheritvisibilityfromowner
+    life lifetime modifier noassist norefresh priority propagatetoillusions proxyeffecttype serverentity stunneddurationunmodifiable
+
+    armorduration armormid armormidpos magicarmorduration magicarmorend magicarmormid magicarmormidpos movespeedduration movespeedmid movespeedmidpos
+    movespeedslowduration movespeedslowend movespeedslowmid movespeedslowmidpos
+
+    allowcomponentsubstitutes allowdisassemble allowsharing autoassemble bindonpickup canusewardslot carryscheme category chargecost clonescheme components
+    cost destroyonempty dropondeath initialstock initialstockdelay maxowned maxstock new nodrop nopurchase nosell nostash nosteal passcharges rechargeable
+    requiredlevel restockdelay shopaccess undestroyable unlockstash
+
+    anim areacastmaterial bridgeeffect casteffect checkcostinvalidstr checkcostinvalidvoice conecastmaterial conecastrange conecastwidth description
+    displaylevel displayname dontshowhovercast dontshowpersistentindicator dynamicprecache effectdescription effectinheritsstart effectkey0 effectkey1
+    effectkey2 effectkey3 forceanim hidehealthbar hoverareacastrange icon impacteffect interface ishidden keyeffect1 keyslot linecastmaxrange linecastrange
+    linecastwidth maxlinecastrange model negativeeffect norender noresponse notargetmaterial notooltooltip novoiceresponse passiveeffect persistareacast
+    portraitcampos proxytargetmaterial renderonunitnotrendered responsetype shield showareacast showconecast showlinecast showneutralspawnblockrange
+    showrangeandradiusintooltip statuseffectheader statuseffectheader2 statuseffecttooltip statuseffecttooltip2 statuseffecttooltip3 subslot targetmaterial
+    usespamstyle visibility
+
+    morphattackactioneffect morphattackimpacteffect morphattacknumanims morphattackoffset morpheffectscale morphmapicon morphmapiconsize morphmodel
+    morphmodelscale morphpreglobalscale morphpriority
+]])
 
 -- The Events Of An Ability Or An Item That Come From Its Use Are Read One By One, And Those Which Nobody Has To Know Are Left Out Here
 local ignoredEvents = MakeSet([[
@@ -159,7 +197,7 @@ local harmless = MakeSet([[
     killillusions killtrees lookat pausetimer pausevoiceovers ping play2dsound playanim playeffect playeffectdynamic playsound playtauntsound popup popupmessage
     removecharge replaceinselectionsets resettimer retarget savehealth setattackactioneffect setattackimpacteffect setchannelvolume setdeathanim setgameplaystat
     setgameplaystate setlevel setprojectilebounds setprojectileorbitacceleration setprojectileorbitradius setprojectileorbitspeed setscriptvalue setselectedupgrademodifierkey
-    setstr0 setstr1 setuseportraiticon showchannelbar startcooldown startexpire startfade starttimer stopanim stopeffect stopeffectdynamic unbind updatehealth updatemana upgradeselected
+    setstr0 setstr1 setuseportraiticon showchannelbar startexpire startfade starttimer stopanim stopeffect stopeffectdynamic unbind updatehealth updatemana upgradeselected
     selectentity pushentitysearch pushentitybyname pushprojectiletarget invalidate toggleoff setattackeffecttype seteffecttype
 ]])
 
@@ -171,6 +209,7 @@ local notes = MakeSet([[
 ]])
 
 local noteActions = MakeSet('setaccumulator changeaccumulator accumulatedamage')
+local parameterActions = MakeSet('setparam')
 
 -- The Events That Come First For Anything That Has Them
 local beginnings = MakeSet('oninflict onspawn')
@@ -186,8 +225,8 @@ local unitEvents = MakeSet('onspawn onframe onexpired ondeath onkilled')
 local certainTypes = MakeSet('alive all hero organic persistent player_controlled unit visible')
 local uncertainTypes = MakeSet('agility full intelligence melee moving ranged strength owned')
 
--- The Values Of A Match That Are The Same As Long As Nothing Special Goes On
-local usualValues = { combat_attackability = 1, combat_negated = 0, dispelled = 0, player_mastery_level = 0, player_restrict_teleport_effect = 0 }
+-- The Values Of A Match That Are The Same As Long As Nothing Special Goes On, Such As An Attack That Is An Ability Itself, Or One That Has Bounced From Somebody Else
+local usualValues = { bounce_count = 0, combat_attackability = 0, combat_negated = 0, dispelled = 0, player_mastery_level = 0, player_restrict_teleport_effect = 0 }
 
 -- Counts The Work That Is Done, And Goes On In The Next Frame If That Was Enough For This One And The Reading Is One That Nobody Waits For
 local function Work(steps)
@@ -203,8 +242,8 @@ local function Work(steps)
 end
 
 local function GetReadings()
-    local teamBrain = HoN.GetTeamBotBrain()
-    local readings = teamBrain ~= nil and teamBrain.readings or ownReadings
+    -- The Team's Brain Has No Other One, And Uses Its Own Readings, Which Are Those Of Its Bots
+    local readings = (HoN.GetTeamBotBrain() or object).readings or ownReadings
 
     -- No Definition Has This Name, So It Is Never Taken For A Unit's
     readings.knowledge = readings.knowledge or { definitions = {}, abilities = {}, readingTime = 0 }
@@ -249,13 +288,14 @@ local function GetDefinition(typeName)
     return definition
 end
 
--- Returns The Definition As It Is With The Modifiers That Hold, Of Which Each Replaces What It Has Itself, In The Order Of Their Priorities
+-- Returns The Definition As It Is With The Modifiers That Hold, In The Order Of Their Priorities
+-- An Attribute Is Only Replaced By One With A Higher Priority, And So Is An Aura By One Of The Same Name, While Of Two Scripts For The Same Event The Later One Counts
 local function ApplyModifiers(definition, Holds)
     local holding = {}
 
     for index, modifier in ipairs(definition.modifiers) do
         if Holds(modifier) then
-            table.insert(holding, { modifier = modifier, index = index, priority = tonumber(modifier.attributes.modpriority) or 1 })
+            table.insert(holding, { modifier = modifier, index = index, priority = math.floor(tonumber(modifier.attributes.modpriority) or 1) })
         end
     end
 
@@ -272,6 +312,7 @@ local function ApplyModifiers(definition, Holds)
     end)
 
     local changed = { name = definition.name, tag = definition.tag, attributes = {}, events = {}, auras = {}, order = {} }
+    local priorities, auraPriorities = {}, {}
 
     for name, value in pairs(definition.attributes) do
         changed.attributes[name] = value
@@ -287,17 +328,30 @@ local function ApplyModifiers(definition, Holds)
     end
 
     for _, held in ipairs(holding) do
-        local auras = {}
-
         for name, value in pairs(held.modifier.attributes) do
-            changed.attributes[name] = value
+            if held.priority > (priorities[name] or definition.attributes[name] ~= nil and 0 or -1) then
+                changed.attributes[name] = value
+                priorities[name] = held.priority
+            end
         end
 
         for _, child in ipairs(held.modifier.children) do
             local name = child.name:lower()
 
             if name == 'aura' then
-                table.insert(auras, child)
+                local auraName = child.attributes.name or ''
+                local former = nil
+
+                -- One Without A Name Never Takes The Place Of Another
+                for index, aura in ipairs(auraName ~= '' and changed.auras or {}) do
+                    former = aura.attributes.name == auraName and index or former
+                end
+
+                if former == nil or held.priority > (auraPriorities[auraName] or 0) then
+                    table.remove(changed.auras, former or #changed.auras + 1)
+                    table.insert(changed.auras, child)
+                    auraPriorities[auraName] = held.priority
+                end
             elseif name:sub(1, 2) == 'on' and not ignoredEvents[name] then
                 if changed.events[name] == nil then
                     table.insert(changed.order, name)
@@ -305,10 +359,6 @@ local function ApplyModifiers(definition, Holds)
 
                 changed.events[name] = child
             end
-        end
-
-        if #auras > 0 then
-            changed.auras = auras
         end
     end
 
@@ -463,6 +513,26 @@ local function IsBelowZero(value)
     return isBelow
 end
 
+local function IsAlike(first, second)
+    if type(first) ~= 'table' or type(second) ~= 'table' then
+        return first == second
+    end
+
+    for name, value in pairs(first) do
+        if not IsAlike(value, second[name]) then
+            return false
+        end
+    end
+
+    for name in pairs(second) do
+        if first[name] == nil then
+            return false
+        end
+    end
+
+    return true
+end
+
 local function IsSame(first, second)
     for level = 1, walk.levels do
         if first.known[level] ~= second.known[level] then
@@ -549,7 +619,8 @@ local function GetScheme(name)
     if scheme == nil then
         local words = {}
 
-        for word in name:gmatch('[^_]+') do
+        -- Some Have Another One For Each Level
+        for word in name:gmatch('[^_,]+') do
             words[word] = true
         end
 
@@ -561,9 +632,12 @@ local function GetScheme(name)
             or words.trees or words.corpses or words.gadgets or words.gadget or words.illusions or words.well or words.structure or words.markers or words.nothing or words.null }
         scheme.isUncertain = words.melee or words.ranged or words.stationary or words.injured or words['not'] and words.rooted
 
-        if name == 'self' or name == 'owner' or name == 'owned' or words.my and meansHeroes then
+        if name == 'self' or name == 'owner' or name == 'owned' then
             scheme.isKnown = true
             scheme.self = true
+        elseif words.my then
+            -- Some Leave Out The Hero Itself, And Mean Nothing But Its Creeps And Helpers
+            scheme.self = meansHeroes and not words.other
         elseif meansHeroes then
             local isForAll = not (words.enemy or words.ally or words.allied or words.friendly) and not words.self
             local isWithFriends = isForAll or words.ally or words.allied or words.friendly or words.willing
@@ -626,7 +700,7 @@ local function AddUnread(name)
     end
 end
 
--- Returns Whoever Is Met Within A Radius Of A Place, Or Nothing If That Cannot Be A Hero
+-- Returns Whoever Is Met Within A Radius Of A Place, Or Nothing If That Cannot Be A Hero; The Hero Itself Comes Second If It Is Met Besides Its Enemies, But Without Its Friends
 local function MakeArea(place, radius, schemeName, source, fields)
     local scheme = GetScheme((schemeName or ''):lower())
     local isTurned = source.side == 'enemy'
@@ -648,6 +722,7 @@ local function MakeArea(place, radius, schemeName, source, fields)
     -- An Area Around Each Unit In Another One, Or Somewhere In It, Reaches Further
     local reach = place.reach ~= nil and Calculate('add', place.reach, radius) or radius
     local area = Copy(fields or {}, { around = place.around or 'target', radius = reach, reach = reach, isRandom = place.isRandom or fields ~= nil and fields.isRandom or nil })
+    local hero = nil
 
     if isEnemy then
         local way = place.role == 'line' and place or place.way
@@ -659,6 +734,10 @@ local function MakeArea(place, radius, schemeName, source, fields)
             area.length = way.length
             area.speed = way.speed
         end
+
+        if scheme.self and not isAlly and not isTurned then
+            hero = Copy(user, { areaDuration = area.areaDuration })
+        end
     elseif isAlly then
         area.role = 'allies'
         area.side = 'ally'
@@ -667,7 +746,7 @@ local function MakeArea(place, radius, schemeName, source, fields)
         return Copy(user, { areaDuration = area.areaDuration })
     end
 
-    return area
+    return area, hero
 end
 
 -----------------------------------------------------------------------------
@@ -725,13 +804,21 @@ local function AddEffect(kind, target, context, fields)
     effect.side = context.side
     effect.isForAll = target.side == 'any' and target.role ~= 'target' and kind ~= 'sight' or nil
 
-    if context.isLevelUnknown then
+    if context.unknownLevel then
         effect.unknown = effect.unknown or {}
-        effect.unknown.level = { target_level = false }
+        effect.unknown.level = context.unknownLevel
+    end
+
+    local counted = kind == 'summon' and 'count' or effect.amount ~= nil and kind ~= 'push' and kind ~= 'move' and 'amount' or nil
+
+    -- What Is Done To Somebody Else For Each One That Is Met Comes As Often As There Are Such Units
+    if counted ~= nil and (context.isInLoops or context.loop ~= nil and target.loop ~= context.loop) then
+        effect.unknown = effect.unknown or {}
+        effect.unknown[counted] = Copy(effect.unknown[counted] or {}, { impacts = false })
     end
 
     table.insert(walk.effects, effect)
-    walk.origins[effect] = { state = context.state, former = context.formerState }
+    walk.origins[effect] = { state = context.state, former = context.formerState, giver = context.giver }
 
     return effect
 end
@@ -781,9 +868,9 @@ local function AddAmount(kind, target, context, amount, fields)
     AddEffect(kind, target, context, effect)
 end
 
--- Returns What Attributes Do To The Unit Of A State, An Ability, Or An Item, Or Nothing If They Do Nothing To It
+-- Returns What Attributes Do To The Unit Of A State, An Ability, Or An Item, Or Nothing If They Do Nothing To It; The Names Of Those That Are Not Read Come Second
 local function ReadChanges(attributes, levels)
-    local effect = {}
+    local effect, unread = {}, {}
     local hasFound = false
 
     local function PutInto(field, name, content)
@@ -804,10 +891,19 @@ local function ReadChanges(attributes, levels)
             if text == 'true' then
                 PutInto('strengthens', name, true)
             end
+        elseif exposures[name] then
+            if text == 'true' then
+                PutInto('weakens', name, true)
+            end
         elseif name == 'stealthtype' and text ~= '' or name == 'immunitytype' and immunities[text] then
             PutInto('strengthens', name, text)
         elseif field == 'movespeedslow' or strengths[field] or weaknesses[field] then
             local value = ReadNumbers(text, levels)
+
+            -- Of What Changes As Time Goes By, Only The Beginning Is Told, Except For A Slow
+            if name:sub(-5) == 'start' and field ~= 'movespeedslow' then
+                table.insert(unread, name)
+            end
 
             if value ~= nil and not IsZero(value) then
                 local known = isPerCharge and MakeList(0) or value.known
@@ -836,6 +932,8 @@ local function ReadChanges(attributes, levels)
                     end
                 end
             end
+        elseif not plainAttributes[name] and text ~= '' and text ~= 'false' and tonumber(text) ~= 0 then
+            table.insert(unread, name)
         end
     end
 
@@ -847,7 +945,7 @@ local function ReadChanges(attributes, levels)
         end
     end
 
-    return hasFound and effect or nil
+    return hasFound and effect or nil, unread
 end
 
 -----------------------------------------------------------------------------
@@ -860,8 +958,12 @@ local Execute, RunEvent, ApplyState, ApplyAuras, SpawnUnit
 
 local tests = {}
 
--- Returns The Name By Which A Value Of A Unit Is Known To Whoever Reads The Effects
+-- Returns The Name By Which A Value Of A Unit, Or Of Another Ability, Is Known To Whoever Reads The Effects
 local function GetValueName(owner, name)
+    if owner ~= nil and owner.isAbility then
+        return 'ability_' .. name
+    end
+
     return (owner ~= nil and owner.role == 'self' and 'source_' or 'target_') .. name
 end
 
@@ -898,6 +1000,11 @@ local function Resolve(name, environment)
     end
 
     return environment.places[name]
+end
+
+-- Returns Whose Enemies And Friends An Action Means, Which Are Those Of The Script's Source Unless It Names Another
+local function GetViewer(node, environment)
+    return node.attributes.source ~= nil and Resolve(node.attributes.source, environment) or environment.source or user
 end
 
 -- Returns The Object Whose Notes An Action Changes, Which Is Its Own Unless It Names Another
@@ -1042,6 +1149,18 @@ local function Multiply(context, hits, hitDuration)
     return Change(context, { hits = hits, hitDuration = hitDuration })
 end
 
+-- Returns The Context For What Is Done For Each One Of Those Who Are Met
+local function ForEach(context, met)
+    if met.role == 'self' or met.role == 'target' or met.targetCount ~= nil and IsSame(met.targetCount, MakeValue(1)) then
+        return context
+    end
+
+    -- A Part Of Them, Such As The Enemies, Is Still Known By The Same Mark
+    met.loop = met.loop or {}
+
+    return Change(context, { loop = met.loop, isInLoops = context.isInLoops or context.loop ~= nil })
+end
+
 local function AddCondition(context, condition, chance)
     local isThere = condition ~= nil and chance == nil and (' and ' .. (context.condition or '') .. ' and '):find(' and ' .. condition .. ' and ', 1, true) ~= nil
 
@@ -1052,12 +1171,14 @@ local function AddCondition(context, condition, chance)
     return Change(context, { condition = context.condition ~= nil and context.condition .. ' and ' .. condition or condition, chance = chance ~= nil and chance.unknown == nil and chance.known or context.chance })
 end
 
--- Returns The Context For What Happens Within A Definition That Is Reached From Here, Or Nothing If It Was Reached On This Way Already, Or If The Way Is Too Long
+-- Returns The Context For What Happens Within A Definition That Is Reached From Here, Or Nothing If It Was Reached On This Way Already And Begins Again, Or If The Way Is Too Long
 local function Enter(context, typeName)
     local step = context.path
 
     while step ~= nil do
         if step.typeName == typeName then
+            AddUnread('repetition')
+
             return nil
         end
 
@@ -1101,13 +1222,20 @@ end
 
 -- Returns The Definition Of Something That Appears Because Of The Ability, With The Object Which Its Scripts See, And The Context In Which They Run
 local function Appear(typeName, node, environment, unit, owner)
-    walk.appeared[typeName:lower()] = true
-
     local context = Enter(environment.context, typeName)
     local definition = context ~= nil and GetDefinition(typeName)
+    local isNew = not walk.appeared[typeName:lower()]
+
+    walk.appeared[typeName:lower()] = true
 
     if not definition then
         return nil
+    end
+
+    local names = definition.tag == 'projectile' and walk.projectiles or definition.tag:match('affector$') and walk.areas or nil
+
+    if isNew and names ~= nil then
+        table.insert(names, definition.attributes.name or typeName)
     end
 
     local proxies = {}
@@ -1130,17 +1258,23 @@ local function Appear(typeName, node, environment, unit, owner)
     return definition, this, context
 end
 
--- Returns The Levels Of Something That Appears, Which Are Those Of The Ability Unless An Attribute Names Others
+-- Returns The Levels Of Something That Appears, Which Are Those Of The Ability Unless An Attribute Names Others; What Decides Them In A Match Comes Second
 local function ReadLevels(text, node, environment)
     local value = ReadValue(text, node, environment)
 
     if value == nil then
-        return environment.levels, false
+        return environment.levels
     elseif value.unknown ~= nil then
-        return environment.levels, true
+        local names = {}
+
+        for name in pairs(value.unknown) do
+            names[name] = false
+        end
+
+        return environment.levels, names
     end
 
-    return value.known, false
+    return value.known
 end
 
 -- Runs Whatever Waits Until A Script Is Over, Because The Script Goes On To Change The Objects It Has Made
@@ -1201,6 +1335,11 @@ function RunEvent(definition, name, this, source, target, place, context, levels
         this.accumulator = nil
     end
 
+    -- What It Notes Each Time Is Only Known For The First Time
+    if (context.loop or context.isEachStep or context.hits) and this.param ~= nil and this.param.unknown == nil and HasAction(event.children, parameterActions) then
+        this.param = { known = this.param.known, unknown = { param = false }, assumed = this.param.known }
+    end
+
     local environment = MakeEnvironment(this, source, target, place or target, context, levels)
 
     Execute(event.children, environment)
@@ -1218,9 +1357,9 @@ local function RunTriggers(definition, this, bearer, context, levels, known)
             local inner = isDeath and context.trigger ~= 'always' and AddCondition(context, name) or Change(context, { trigger = trigger, event = name })
 
             other.around = bearer.side == 'enemy' and 'target' or other.around
-            RunEvent(definition, name, this, bearer, other, other, Change(inner, { span = false, hits = false, isEachStep = false }), levels)
+            RunEvent(definition, name, this, bearer, other, other, Change(inner, { span = false, hits = false, isEachStep = false, loop = false, isInLoops = false }), levels)
         elseif trigger == nil and name:sub(1, 10) == 'onactivate' or name == 'onabilityimpact' then
-            RunEvent(definition, name, this, bearer, bearer, bearer, Change(context, { trigger = name:sub(3), span = false, hits = false, isEachStep = false }), levels)
+            RunEvent(definition, name, this, bearer, bearer, bearer, Change(context, { trigger = name:sub(3), span = false, hits = false, isEachStep = false, loop = false, isInLoops = false }), levels)
         elseif trigger == nil and not known[name] and HasDeeds(definition.events[name].children) then
             AddUnread(name)
         end
@@ -1229,8 +1368,7 @@ end
 
 -- Adds What A State Does To Its Unit From Now On; Without A Duration, It Stays Until Something Ends It
 function ApplyState(typeName, target, duration, node, environment, levels, fields)
-    -- One Without Any Duration Is Only Used To Look At The One That Is There Already
-    if target == nil or target.role == 'place' or duration ~= nil and IsZero(duration) then
+    if target == nil or target.role == 'place' then
         return
     end
 
@@ -1265,7 +1403,20 @@ function ApplyState(typeName, target, duration, node, environment, levels, field
         RunEvent(definition, 'oninflict', this, user, target, target, context, levels)
 
         local changed = ApplyModifiers(definition, HoldsForWalk(this, target))
-        local effect = ReadChanges(changed.attributes, levels)
+
+        -- One Without Any Duration Ends In The Next Step, So Nothing Counts But What It Does At Its Beginning And At Its End; Some Scripts Only Use It To Look At The One That Is There Already
+        if duration ~= nil and IsZero(duration) then
+            RunEvent(changed, 'onexpired', this, user, target, target, Change(context, { span = false, state = false, stateName = false }), levels)
+
+            return
+        end
+
+        local effect, unread = ReadChanges(changed.attributes, levels)
+
+        -- What Is Only For Its Own Helpers Matters To Nobody
+        for _, name in ipairs(target.role ~= 'unit' and unread or {}) do
+            AddUnread(name)
+        end
 
         if effect ~= nil then
             if not isEndless then
@@ -1330,7 +1481,7 @@ function ApplyState(typeName, target, duration, node, environment, levels, field
         local lasting = isEndless and context.trigger ~= 'always' and { known = MakeList(0), unknown = { removal = false } } or span
         local given = { trigger = context.trigger, within = context.within, duration = lasting, stateName = context.stateName }
 
-        context = Change(context, { given = given, stateName = false, within = context.trigger == nil and lasting or nil })
+        context = Change(context, { given = given, giver = context.state, stateName = false, within = context.trigger == nil and lasting or nil })
         RunTriggers(changed, this, target, context, levels, stateEvents)
     end)
 end
@@ -1348,7 +1499,8 @@ function ApplyAuras(definition, this, bearer, context, levels)
         if states[1] ~= '' or gadgets[1] ~= '' then
             local radius = ReadNumbers(aura.attributes.radius, levels) or MakeValue(0)
             local area = MakeArea(bearer, radius, aura.attributes.targetscheme, bearer, { areaDuration = context.span or nil })
-            local environment = MakeEnvironment(this, user, area, area, Change(context, { span = false }), levels)
+            local given = Change(context, { span = false })
+            local environment = MakeEnvironment(this, user, area, area, area ~= nil and ForEach(given, area) or given, levels)
 
             if (aura.attributes.condition or '') ~= '' then
                 environment.context = AddCondition(environment.context, ReadTexts(aura.attributes.condition, levels)[walk.levels])
@@ -1412,7 +1564,7 @@ local function SpawnAffector(node, environment)
         return
     end
 
-    local levels, isLevelUnknown = ReadLevels(attributes.level, node, environment)
+    local levels, unknownLevel = ReadLevels(attributes.level, node, environment)
     local source = Resolve(attributes.owner or 'source_entity', environment) or user
     local definition, this, context = Appear(typeName, node, environment, place, source)
 
@@ -1429,8 +1581,8 @@ local function SpawnAffector(node, environment)
     local isAttached = (attributes.target or ''):lower():match('_entity%d?$') ~= nil
 
     Later(environment, function()
-        if isLevelUnknown then
-            context = Change(context, { isLevelUnknown = true })
+        if unknownLevel then
+            context = Change(context, { unknownLevel = unknownLevel })
         end
 
         context = Repeat(context)
@@ -1477,9 +1629,10 @@ local function SpawnAffector(node, environment)
             -- It Is Left Behind At One Of Many Places On The Way
             from = Copy(place, { isRandom = true })
         elseif span == nil and not isEndless then
+            -- It Goes Off Where Something Has Got To, And Not On All Of Its Way
             from = Copy(place, {})
-            from.way = nil
-        elseif place.way ~= nil and span ~= nil and place.way.speed ~= nil then
+            from.way = place.way ~= nil and place.way.isAhead and place.way or nil
+        elseif place.way ~= nil and span ~= nil and place.way.speed ~= nil and not place.way.endsAtUnit then
             local length = Calculate('div', Calculate('mult', place.way.speed, span), MakeValue(1000))
 
             from = Copy(place, { way = { speed = place.way.speed, length = place.way.length ~= nil and Calculate('min', place.way.length, length) or length } })
@@ -1487,7 +1640,7 @@ local function SpawnAffector(node, environment)
             from = { role = 'line', around = place.around, speed = speed, length = Calculate('div', Calculate('mult', speed, span), MakeValue(1000)) }
         end
 
-        local met = nil
+        local met, hero = nil, nil
 
         radius = radius or MakeValue(0)
 
@@ -1497,11 +1650,12 @@ local function SpawnAffector(node, environment)
             -- Without A Choice Of Targets, Only The One It Was Made For Is Hit
             met = place.role ~= 'place' and IsInScheme(own.targetscheme, source, place) ~= false and place or nil
         else
-            met = MakeArea(from, radius, own.targetscheme, source, { radiusAtStart = radiusAtStart, targetCount = count ~= nil and not IsZero(count) and count or nil, arc = ReadOrNothing(own.arc, levels) })
+            met, hero = MakeArea(from, radius, own.targetscheme, source, { radiusAtStart = radiusAtStart, targetCount = count ~= nil and not IsZero(count) and count or nil, arc = ReadOrNothing(own.arc, levels) })
         end
 
         if met ~= nil and (span ~= nil or isEndless) and met.role ~= 'line' then
             met = Copy(met, { areaDuration = span })
+            hero = hero and Copy(hero, { areaDuration = span })
         end
 
         if IsLeftOut(ignored, met) then
@@ -1542,16 +1696,18 @@ local function SpawnAffector(node, environment)
                     often = Multiply(hitting, isEachStep and perTarget or Calculate('min', hits, perTarget), hitDuration)
                 end
 
-                RunEvent(changed, 'onimpact', this, source, not isRandom and met or nil, met, isOnce and hitting or often, levels)
+                for _, unit in ipairs({ met, hero }) do
+                    RunEvent(changed, 'onimpact', this, source, not isRandom and unit or nil, unit, not isRandom and ForEach(isOnce and hitting or often, unit) or often, levels)
+                end
             end
         end
 
         if changed.events.onframeimpact ~= nil then
-            met = MakeArea(from, radius, own.targetscheme, source, { radiusAtStart = radiusAtStart, areaDuration = span, arc = ReadOrNothing(own.arc, levels) })
+            met, hero = MakeArea(from, radius, own.targetscheme, source, { radiusAtStart = radiusAtStart, areaDuration = span, arc = ReadOrNothing(own.arc, levels) })
         end
 
-        if met ~= nil then
-            RunEvent(changed, 'onframeimpact', this, source, met, met, Change(context, { span = span or false, isEachStep = true, isInArea = true }), levels)
+        for _, unit in ipairs({ met, hero }) do
+            RunEvent(changed, 'onframeimpact', this, source, unit, unit, ForEach(Change(context, { span = span or false, isEachStep = true, isInArea = true }), unit), levels)
         end
 
         if span ~= nil or isEndless then
@@ -1602,7 +1758,7 @@ local function SpawnLinearAffector(node, environment)
             local line = MakeArea({ role = 'place', around = around, way = way }, ReadRadius(own, levels) or MakeValue(0), own.targetscheme, source)
 
             if line ~= nil then
-                RunEvent(changed, 'onimpact', this, source, line, line, context, levels)
+                RunEvent(changed, 'onimpact', this, source, line, line, ForEach(context, line), levels)
             end
         end
 
@@ -1621,7 +1777,7 @@ local function SpawnProjectile(node, environment, typeName)
     local target = Resolve(attributes.target or 'target_position', environment)
     local bound = attributes.bind ~= nil and attributes.bind ~= '' and Resolve(attributes.bind, environment) or nil
     local boundState = ReadTexts(attributes.bindstate, environment.levels)[1]
-    local levels, isLevelUnknown = ReadLevels(attributes.level, node, environment)
+    local levels, unknownLevel = ReadLevels(attributes.level, node, environment)
     -- It Belongs To Whoever Began The Script, Wherever It Sets Out
     local owner = environment.source or user
     local definition, this, context = Appear(typeName or ReadTexts(attributes.name, environment.levels)[1], node, environment, nil, owner)
@@ -1634,7 +1790,10 @@ local function SpawnProjectile(node, environment, typeName)
         AddUnread('spawnprojectile')
     end
 
-    local way = { speed = ReadNumbers(definition.attributes.speed, levels), length = target ~= nil and target.role == 'place' and walk.forceRange or nil }
+    local way = {
+        speed = ReadNumbers(definition.attributes.speed, levels), length = target ~= nil and target.role == 'place' and walk.forceRange or nil,
+        endsAtUnit = target ~= nil and target.role ~= 'place' or nil
+    }
     local hasExactTime = definition.attributes.useexactlifetime == 'true'
 
     -- One That Flies For A Fixed Time Is As Fast As It Has To Be
@@ -1658,8 +1817,8 @@ local function SpawnProjectile(node, environment, typeName)
     end
 
     Later(environment, function()
-        if isLevelUnknown then
-            context = Change(context, { isLevelUnknown = true })
+        if unknownLevel then
+            context = Change(context, { unknownLevel = unknownLevel })
         end
 
         context = Repeat(context)
@@ -1717,7 +1876,7 @@ local function SpawnProjectile(node, environment, typeName)
                 from = { role = 'place', around = 'self', reach = ReadNumbers(own.orbitradius, levels) }
             end
 
-            local touched = MakeArea(from, touchRadius or MakeValue(0), own.touchtargetscheme, owner, { areaDuration = isAround and lifetime or nil, isOnce = own.maxtouchespertarget == '1' or own.maxtouches == '1' or nil })
+            local touched = MakeArea(from, touchRadius or MakeValue(0), own.touchtargetscheme, owner, { areaDuration = isAround and lifetime or nil, isOnce = own.maxtouchespertarget == '1' or nil, targetCount = ReadOrNothing(own.maxtouches, levels) })
 
             if touched ~= nil then
                 local touching = isAround and context or Change(context, { speed = from.speed })
@@ -1726,8 +1885,9 @@ local function SpawnProjectile(node, environment, typeName)
                     touching = Delay(touching, { known = MakeList(0), unknown = { arrival = false } })
                 end
 
+                touched.loop = { isOfProjectile = true }
                 this.unit = GetPlace(touched)
-                RunEvent(changed, 'ontouch', this, owner, touched, touched, touching, levels)
+                RunEvent(changed, 'ontouch', this, owner, touched, touched, ForEach(touching, touched), levels)
             end
         end
 
@@ -1757,7 +1917,7 @@ function SpawnUnit(node, environment, keptSpan)
     local attributes = node.attributes
     local typeName = ReadTexts(attributes.name, environment.levels)[1]
     local place = Resolve(attributes.target or 'target_position', environment)
-    local levels, isLevelUnknown = ReadLevels(attributes.level, node, environment)
+    local levels, unknownLevel = ReadLevels(attributes.level, node, environment)
     local owner = Resolve(attributes.source or 'source_entity', environment) or user
     local unit = { role = 'unit', typeName = typeName, side = owner.side == 'enemy' and 'enemy' or 'ally', around = place ~= nil and place.around or 'target', reach = place ~= nil and place.reach or nil }
     local definition, this, context = Appear(typeName, node, environment, unit, owner)
@@ -1770,7 +1930,7 @@ function SpawnUnit(node, environment, keptSpan)
     local count = ReadValue(attributes.count, node, environment)
 
     Later(environment, function()
-        context = Change(Repeat(context), { isLevelUnknown = isLevelUnknown or context.isLevelUnknown })
+        context = Change(Repeat(context), { unknownLevel = unknownLevel or context.unknownLevel })
 
         local changed = ApplyModifiers(definition, HoldsForWalk(this, unit))
         local own = changed.attributes
@@ -1799,7 +1959,14 @@ function SpawnUnit(node, environment, keptSpan)
             effect.unit = typeName
             Put(effect, 'count', count or MakeValue(1))
             AddEffect('summon', { role = 'place', around = where.around }, context, effect)
-        elseif sight ~= nil and not IsZero(sight) then
+        end
+
+        -- One That Stands In The Way, Or That Is A Corpse For Those Who Need One
+        if not canFight and ((tonumber(own.boundsradius) or 0) > 0 and own.unitwalking ~= 'true' or (own.unittype or ''):find('corpse', 1, true)) then
+            AddUnread('spawnunit')
+        end
+
+        if not canFight and sight ~= nil and not IsZero(sight) then
             AddEffect('sight', { role = 'area', side = 'any', around = where.around, radius = sight }, context, effect)
         end
 
@@ -1855,24 +2022,21 @@ end
 local function SetPlace(name)
     return function(node, environment)
         local attributes = node.attributes
-        local place = Resolve(attributes.position or attributes.target or 'target_position', environment)
+        local place = Resolve(attributes.entity or attributes.position or 'target_position', environment)
 
         if place ~= nil and attributes.positionmodifier == 'pointonline' then
             local value = ReadValue(attributes.positionvalue, node, environment)
-            local isKnown = value ~= nil and value.unknown == nil and value.known[1] >= 0
+            local isAhead = place.role == 'self' and value ~= nil and value.unknown == nil and value.known[1] >= 0
 
             if value ~= nil and value.unknown ~= nil and value.unknown.random ~= nil then
                 -- Somewhere Near It
                 place = { role = 'place', around = place.around, reach = Calculate('add', { known = value.known }, { known = value.unknown.random }), isRandom = true }
-            elseif isKnown and place.role == 'self' and walk.range ~= nil and not IsZero(walk.range) and value.known[1] < walk.range.known[1] * 0.9 then
-                -- Somewhere Between The Hero And The Place That It Has Chosen
-                place = { role = 'place', around = 'self', reach = value, isRandom = value.known[1] >= leastOffset or nil }
             else
-                place = { role = 'place', around = 'target', way = { length = walk.forceRange } }
+                place = { role = 'place', around = isAhead and 'self' or 'target', way = { length = isAhead and value or walk.forceRange, isAhead = isAhead or nil } }
             end
         end
 
-        environment.places[name] = place ~= nil and Copy(place, {}) or nil
+        environment.places[name] = place ~= nil and (place.role == 'unit' and GetPlace(place) or Copy(place, {})) or nil
     end
 end
 
@@ -1906,7 +2070,7 @@ function actions.splashdamage(node, environment)
     local radius = ReadValue(node.attributes.radius, node, environment)
 
     if centre ~= nil and radius ~= nil then
-        AddAmount('damage', MakeArea(centre, radius, node.attributes.targetscheme, environment.source or user), environment.context, ReadResult(node, environment), { type = ReadDamageType(node.attributes.effecttype) })
+        AddAmount('damage', MakeArea(centre, radius, node.attributes.targetscheme, GetViewer(node, environment)), environment.context, ReadResult(node, environment), { type = ReadDamageType(node.attributes.effecttype) })
     end
 end
 
@@ -1953,7 +2117,7 @@ end
 function actions.applystate(node, environment)
     local attributes = node.attributes
     local target = GetTarget(node, environment)
-    local levels, isLevelUnknown = ReadLevels(attributes.statelevel or attributes.level, node, environment)
+    local levels, unknownLevel = ReadLevels(attributes.statelevel or attributes.level, node, environment)
     local duration = ReadLifetime(node, environment, ReadValue(attributes.duration, node, environment))
     local names = ReadTexts(attributes.name, environment.levels)
 
@@ -1962,7 +2126,7 @@ function actions.applystate(node, environment)
     end
 
     if names[1] ~= '' then
-        ApplyState(names[1], target, duration, node, environment, levels, isLevelUnknown and { isLevelUnknown = true } or nil)
+        ApplyState(names[1], target, duration, node, environment, levels, unknownLevel and { unknownLevel = unknownLevel } or nil)
     end
 
     environment.variables.result = MakeValue(1)
@@ -2089,10 +2253,21 @@ function actions.spawnunit(node, environment)
     environment.variables.result = MakeValue(1)
 end
 
--- The Next Attack Flies With Another Projectile, Which Can Do Something Itself
-function actions.setattackprojectile(node, environment)
-    if ReadTexts(node.attributes.name, environment.levels)[1] ~= '' then
-        SpawnProjectile({ name = node.name, attributes = { name = node.attributes.name }, children = {} }, environment)
+-- Does What Stands Within A Loop To Whoever It Meets
+local function RunLoop(node, environment, met)
+    local formerContext, formerTarget, formerPlace = environment.context, environment.target, environment.places.target_entity
+
+    environment.context, environment.target, environment.places.target_entity = ForEach(formerContext, met), met, met
+    Execute(node.children, environment)
+    environment.context, environment.target, environment.places.target_entity = formerContext, formerTarget, formerPlace
+
+    -- Only One Of Them Is Still Known By A Name That The Loop Has Given
+    for _, names in ipairs({ environment.this.proxies, environment.places }) do
+        for name, unit in pairs(names) do
+            if unit == met and met.radius ~= nil and name ~= 'target_entity' then
+                names[name] = Copy(met, { targetCount = MakeValue(1), loop = false })
+            end
+        end
     end
 end
 
@@ -2106,15 +2281,13 @@ function actions.areaofeffect(node, environment)
         return
     end
 
-    local met = MakeArea(centre, radius or MakeValue(math.huge), attributes.targetscheme, environment.source or user, { targetCount = count ~= nil and not IsZero(count) and count or nil, areaDuration = centre.areaDuration })
-
+    local met = MakeArea(centre, radius or MakeValue(math.huge), attributes.targetscheme, GetViewer(node, environment), { targetCount = count ~= nil and not IsZero(count) and count or nil, areaDuration = centre.areaDuration })
     local ignored = attributes.ignore ~= nil and Resolve(attributes.ignore, environment) or nil
+    local formerContext = environment.context
 
     if IsLeftOut(ignored, met) then
         met.isForOthers = true
     end
-
-    local formerContext = environment.context
 
     -- Creeps, Trees, And Helpers Are Met As Well; What Is Done To Them Is Left Out, And What They Do To A Hero Needs Them To Be There
     if met == nil then
@@ -2122,14 +2295,29 @@ function actions.areaofeffect(node, environment)
         met = { role = 'unit', side = 'enemy', around = centre.around, reach = radius, way = centre.way }
     end
 
-    local formerTarget, formerPlace = environment.target, environment.places.target_entity
-
-    environment.target, environment.places.target_entity = met, met
-    Execute(node.children, environment)
-    environment.context, environment.target, environment.places.target_entity = formerContext, formerTarget, formerPlace
+    RunLoop(node, environment, met)
+    environment.context = formerContext
 
     -- What It Does Is Read As If It Met Somebody
     environment.variables.result = Copy(MakeUnknown('impacts'), { assumed = MakeList(1) })
+end
+
+function actions.lineofeffect(node, environment)
+    local attributes = node.attributes
+    local start, finish = Resolve(attributes.start or 'source_position', environment), Resolve(attributes['end'] or 'target_position', environment)
+    local radius = ReadValue(attributes.radius, node, environment)
+
+    if start == nil or finish == nil or radius == nil then
+        AddUnread('lineofeffect')
+
+        return
+    end
+
+    local met = MakeArea({ role = 'line', around = start.around, length = finish.way ~= nil and finish.way.length or nil }, radius, attributes.targetscheme, GetViewer(node, environment))
+
+    if met ~= nil then
+        RunLoop(node, environment, met)
+    end
 end
 
 function actions.combatevent(node, environment)
@@ -2171,7 +2359,7 @@ function actions.setproxy(node, environment)
 end
 
 function actions.pushability(node, environment)
-    table.insert(environment.stack, { proxies = {}, keys = {}, role = 'place', around = 'self', name = node.attributes.name })
+    table.insert(environment.stack, { proxies = {}, keys = {}, role = 'place', around = 'self', isAbility = true })
 end
 
 function actions.pushentity(node, environment)
@@ -2234,6 +2422,13 @@ function actions.expire(node, environment)
 
     if ended ~= nil and ended.definition ~= nil then
         table.insert(walk.endings, { name = ended.definition.name, environment = environment })
+    end
+end
+
+-- One That Is Not Its Usual Cooldown Keeps It From Being Used, Whoever Brings That About
+function actions.startcooldown(node, environment)
+    if node.attributes.duration ~= nil and environment.context.trigger ~= nil and environment.context.trigger ~= 'always' then
+        AddUnread('startcooldown')
     end
 end
 
@@ -2363,16 +2558,23 @@ actions['while'] = RunChildren
 -- Each Returns TRUE Or FALSE, Or Nothing With A Text About What A Match Decides, And With The Chance If There Is One; FALSE With A Text Means That It Seldom Holds
 -- One That Only Tells Those Apart Who Are Met Returns Both Parts Of Them As Well
 
-local function DescribeValue(value, text)
-    if value ~= nil and value.unknown ~= nil then
-        local name = next(value.unknown)
-
-        if next(value.unknown, name) == nil then
-            return name
-        end
+-- Returns A Value In Words, For The Text Of A Condition
+local function DescribeValue(value, text, environment)
+    local function DescribeNumbers(numbers)
+        return IsAlike(numbers, MakeList(numbers[1])) and ('%g'):format(numbers[1]) or table.concat(numbers, ',')
     end
 
-    return text or ''
+    local name, factors = next(value.unknown or {})
+
+    if name == nil then
+        return environment.variables[text] ~= nil and DescribeNumbers(value.known) or text
+    elseif next(value.unknown, name) ~= nil then
+        return text
+    end
+
+    name = factors and factors[1] ~= 1 and DescribeNumbers(factors) .. ' * ' .. name or name
+
+    return IsZero({ known = value.known }) and name or name .. ' + ' .. DescribeNumbers(value.known)
 end
 
 local comparisons = {
@@ -2384,7 +2586,7 @@ local comparisons = {
     ge = function(first, second) return first >= second end
 }
 
--- Whoever Is In A Fight Has Some Health And Mana, And What Hits Him Takes Something
+-- Whoever Is In A Fight Has Some Health And Mana, And What Hits Somebody Takes Something
 local function IsMoreThanNothing(value)
     local name = value.unknown ~= nil and next(value.unknown) or ''
 
@@ -2416,21 +2618,13 @@ local function SplitSides(target, environment, Test)
     return { met = forAlly == false and enemy or ally, others = forAlly == false and ally or enemy, isCertain = forEnemy == true or forAlly == true }
 end
 
--- Returns The Target Of The Ability And The Others In An Area Around It, If A Test Tells These Apart
-local function SplitTarget(first, second, isEqual, environment)
-    local single, area = first, second
-
-    if single.role ~= 'target' then
-        single, area = second, first
-    end
-
-    if single.role ~= 'target' or area ~= environment.target or area.around ~= 'target' and area.role ~= 'line' or area.radius == nil then
+-- Returns The Hero Apart From The Others In An Area, For A Test That Only The Hero Passes, Although Nobody Knows Whether It Is In There
+local function SplitHero(target, environment, viewer)
+    if viewer ~= user or target ~= environment.target or target.radius == nil or target.side == 'enemy' or target.isForOthers then
         return nil
     end
 
-    local others = Copy(area, { isForOthers = true })
-
-    return { met = isEqual and single or others, others = isEqual and others or single, isCertain = true }
+    return { met = Copy(user, { areaDuration = target.areaDuration, speed = target.speed, loop = target.loop }) }
 end
 
 function tests.compare(node, environment)
@@ -2449,9 +2643,7 @@ function tests.compare(node, environment)
         if secondText == '' or tonumber(secondText) ~= nil then
             return compare(first ~= nil and 1 or 0, 0)
         elseif first == nil or second == nil or first ~= second and GetRelation(first, second) ~= 'enemy' then
-            local isEqual = compare(0, 0)
-
-            return nil, firstText .. ' ' .. attributes.op .. ' ' .. secondText, nil, first ~= nil and second ~= nil and SplitTarget(first, second, isEqual, environment) or nil
+            return nil, firstText .. ' ' .. attributes.op .. ' ' .. secondText
         end
 
         return compare(first == second and 0 or 1, 0)
@@ -2469,6 +2661,8 @@ function tests.compare(node, environment)
 
     local firstList, secondList = first.unknown == nil and first.known or first.assumed, second.unknown == nil and second.known or second.assumed
 
+    local text = DescribeValue(first, firstText, environment) .. ' ' .. attributes.op .. ' ' .. DescribeValue(second, secondText, environment)
+
     if firstList ~= nil and secondList ~= nil then
         local verdict = compare(firstList[1], secondList[1])
 
@@ -2477,14 +2671,15 @@ function tests.compare(node, environment)
 
             -- What Is At Most So Much Can Also Be Nothing
             if compare(firstNumber, secondNumber) ~= verdict or first.isAtMost and compare(0, secondNumber) ~= verdict or second.isAtMost and compare(firstNumber, 0) ~= verdict then
-                return nil, DescribeValue(first, firstText) .. ' ' .. attributes.op .. ' ' .. DescribeValue(second, secondText)
+                return nil, text
             end
         end
 
-        return verdict
+        -- For A Later Time, It Can Be The Other Way Round
+        return verdict, first.unknown ~= nil and first.unknown.param ~= nil and text or nil
     end
 
-    return nil, DescribeValue(first, firstText) .. ' ' .. attributes.op .. ' ' .. DescribeValue(second, secondText)
+    return nil, text
 end
 
 function tests.cantarget(node, environment)
@@ -2495,10 +2690,21 @@ function tests.cantarget(node, environment)
     end
 
     local function Test(unit)
-        return IsInScheme(node.attributes.targetscheme, environment.source or user, unit)
+        return IsInScheme(node.attributes.targetscheme, GetViewer(node, environment), unit)
     end
 
     local verdict = Test(target)
+    local scheme = GetScheme((node.attributes.targetscheme or ''):lower())
+    local hero = scheme.self and not scheme.ally and not scheme.enemy and SplitHero(target, environment, GetViewer(node, environment)) or nil
+
+    if hero ~= nil then
+        return nil, node.attributes.targetscheme, nil, hero
+    end
+
+    -- One For Heroes That Does Not Hold For This One Never Does, But One For Others Can Hold For Whoever Else Is Met, And The Hero Can Be Among Its Friends
+    if verdict == false and (scheme.enemy or scheme.ally or scheme.self and target.side == 'enemy' and not target.canBeSelf) then
+        return false
+    end
 
     return verdict, node.attributes.targetscheme, nil, verdict == nil and SplitSides(target, environment, Test) or nil
 end
@@ -2525,14 +2731,30 @@ function tests.targettype(node, environment)
         return false
     elseif name == 'enemy' or name == 'ally' or name == 'friendly' or name == 'self' or name == 'mine' then
         local function Test(unit)
-            return IsOfRelation(name, environment.source or user, unit)
+            return IsOfRelation(name, GetViewer(node, environment), unit)
         end
 
         local verdict = Test(target)
+        local hero = (name == 'self' or name == 'mine') and SplitHero(target, environment, GetViewer(node, environment)) or nil
 
-        return verdict, name, nil, verdict == nil and SplitSides(target, environment, Test) or nil
+        if hero ~= nil then
+            return nil, name, nil, hero
+        end
+
+        local canHold = verdict == nil or (name == 'self' or name == 'mine') and (target.side ~= 'enemy' or target.canBeSelf)
+
+        return verdict, canHold and name or nil, nil, verdict == nil and SplitSides(target, environment, Test) or nil
     elseif target.role == 'unit' then
         return name == 'alive'
+    elseif target.role == 'self' and (name == 'melee' or name == 'ranged') then
+        -- Whoever Asks For An Ability Of A Hero Knows How It Attacks
+        walk.modifiers['condition melee'], walk.modifiers['condition ranged'] = true, true
+
+        if walk.keys['condition melee'] or walk.keys['condition ranged'] then
+            return walk.keys['condition ' .. name] == true
+        end
+
+        return nil, GetValueName(target, name)
     elseif certainTypes[name] then
         return true
     elseif uncertainTypes[name] then
@@ -2644,8 +2866,8 @@ function tests.entitytype(node, environment)
         return false
     end
 
-    -- An Ability Belongs To The Hero Whom It Asks For
-    return target.typeName == name or target.role == 'self' and walk.isAbility and name:sub(1, 5) == 'Hero_'
+    -- An Ability Has The Name Of Its Hero, And Some Ask For Another Who Can Copy Them
+    return target.typeName == name or target.role == 'self' and name:sub(1, 5) == 'Hero_' and walk.typeName:find(name:sub(6), 1, true) ~= nil
 end
 
 function tests.isitem(node)
@@ -2718,13 +2940,21 @@ local function ExecuteUnderCondition(children, environment, condition, chance, t
         environment.context = Change(environment.context, { side = target.side })
     end
 
-    local formerPlace = environment.places.target_entity
+    local formerPlace, formerOwner, formerUnit = environment.places.target_entity, this.owner, this.unit
 
     environment.isUncertain = true
     environment.target = target or formerTarget
     environment.places.target_entity = formerPlace == formerTarget and environment.target or formerPlace
+
+    -- Whoever Has A State Is Often Its Target As Well
+    if formerTarget ~= nil then
+        this.owner = formerOwner == formerTarget and environment.target or formerOwner
+        this.unit = formerUnit == formerTarget and environment.target or formerUnit
+    end
+
     Execute(children, environment)
     environment.context, environment.isUncertain, environment.target, environment.places.target_entity = formerContext, wasUncertain, formerTarget, formerPlace
+    this.owner, this.unit = formerOwner, formerUnit
 
     if formerParameter ~= nil and this.param ~= formerParameter then
         this.param = MergeValues('param', formerParameter, this.param)
@@ -2745,9 +2975,36 @@ local function ExecuteAside(children, environment, condition)
     environment.variables, this.accumulator, this.param = formerVariables, formerAccumulator, formerParameter
 end
 
-function Execute(children, environment)
+-- Returns Whether Nobody Else Who Is Met Gets Any Of These Actions, Because They End The Projectile That Runs Them, Or Note That They Have Been Done
+-- An Area That Ends Itself Still Meets Everybody Who Is In It At That Moment
+local function HappenOnlyOnce(children, condition, loop)
+    for _, node in ipairs(loop.isOfProjectile and children or {}) do
+        local name = node.name:lower()
+
+        if (name == 'delete' or name == 'kill') and node.attributes.target == 'this_entity' then
+            return true
+        end
+    end
+
+    return condition ~= nil and condition.name:lower() == 'compare' and condition.attributes.a == 'param' and condition.attributes.op == 'eq' and HasAction(children, parameterActions)
+end
+
+-- Runs The Actions Of A Script, Which Can Stand Within A Condition That Holds
+function Execute(children, environment, condition)
     local verdict, text, split = true, nil, nil
     local before = nil
+    local context, target = environment.context, environment.target
+
+    if context.loop ~= nil and target ~= nil and target.loop == context.loop and HappenOnlyOnce(children, condition, context.loop) then
+        environment.context = Change(context, { loop = false })
+        environment.target = Copy(target, { targetCount = MakeValue(1), loop = false })
+        environment.places.target_entity = environment.places.target_entity == target and environment.target or environment.places.target_entity
+        Execute(children, environment, condition)
+        environment.places.target_entity = environment.places.target_entity == environment.target and target or environment.places.target_entity
+        environment.context, environment.target = context, target
+
+        return
+    end
 
     for _, node in ipairs(children) do
         Work(1)
@@ -2784,7 +3041,7 @@ function Execute(children, environment)
             end
 
             if verdict then
-                Execute(node.children, environment)
+                Execute(node.children, environment, node)
             elseif verdict == nil then
                 environment.variables = Copy(before, {})
                 ExecuteUnderCondition(node.children, environment, (split == nil or not split.isCertain) and text or nil, chance, split ~= nil and split.met or nil)
@@ -2806,26 +3063,6 @@ end
 -----------------------------------------------------------------------------
 -- Reading
 -----------------------------------------------------------------------------
-
-local function IsAlike(first, second)
-    if type(first) ~= 'table' or type(second) ~= 'table' then
-        return first == second
-    end
-
-    for name, value in pairs(first) do
-        if not IsAlike(value, second[name]) then
-            return false
-        end
-    end
-
-    for name in pairs(second) do
-        if first[name] == nil then
-            return false
-        end
-    end
-
-    return true
-end
 
 -- Marks The Amounts Of A State That Is Given Several Times, Although Whoever Is In It Already Does Not Get Them Again
 local function MarkRepeated(effects, origins)
@@ -2862,9 +3099,11 @@ local function ReadAbility(typeName, keys, proxies, given)
         return false
     end
 
-    local levelCount = math.max(1, tonumber(definition.attributes.maxlevel) or 1)
+    -- Some Modifiers Bring Another Level
+    local named = ApplyModifiers(definition, function(modifier) return keys[modifier.attributes.key or ''] == true end)
+    local levelCount = math.max(1, tonumber(named.attributes.maxlevel) or 1)
 
-    walk = { levels = levelCount, effects = {}, unread = {}, isUnread = {}, keys = keys, modifiers = {}, given = given or {}, gives = {}, origins = {}, endings = {}, appeared = {}, isAbility = definition.tag ~= 'item' }
+    walk = { typeName = typeName, levels = levelCount, effects = {}, unread = {}, isUnread = {}, keys = keys, modifiers = {}, given = given or {}, gives = {}, origins = {}, endings = {}, appeared = {}, projectiles = {}, areas = {} }
 
     local levels = {}
 
@@ -2897,6 +3136,7 @@ local function ReadAbility(typeName, keys, proxies, given)
 
     local reading = {
         use = use, actionTypes = actionTypes, targets = scheme, levels = levelCount, effects = walk.effects, unread = walk.unread, modifiers = walk.modifiers, proxies = {},
+        projectiles = walk.projectiles, areas = walk.areas,
         range = walk.range ~= nil and walk.range.known or nil,
         channelTime = walk.channelTime ~= nil and walk.channelTime.known or nil
     }
@@ -2908,7 +3148,11 @@ local function ReadAbility(typeName, keys, proxies, given)
     end
 
     -- Whoever Carries It Has This All The Time
-    local carried = ReadChanges(attributes, levels)
+    local carried, unread = ReadChanges(attributes, levels)
+
+    for _, name in ipairs(unread) do
+        AddUnread(name)
+    end
 
     if carried ~= nil then
         AddEffect('state', user, always, carried)
@@ -2920,7 +3164,7 @@ local function ReadAbility(typeName, keys, proxies, given)
     if use == 'unit' or use == 'unitAndLine' then
         local side = GetScheme(scheme or 'all')
 
-        target = { role = 'target', around = 'target', side = side.enemy and (side.ally and 'any' or 'enemy') or 'ally' }
+        target = { role = 'target', around = 'target', side = side.enemy and (side.ally and 'any' or 'enemy') or 'ally', canBeSelf = side.self }
 
         if not side.enemy and not side.ally then
             target = side.self and user or { role = 'unit', side = 'enemy', around = 'target' }
@@ -2960,6 +3204,10 @@ local function ReadAbility(typeName, keys, proxies, given)
             SpawnProjectile({ name = 'spawnprojectile', attributes = { name = attributes.projectile }, children = {} }, environment)
             RunWaiting(environment)
             impact = Change(impact, { speed = projectile and ReadNumbers(projectile.attributes.speed, levels) or nil })
+        end
+
+        if actionType == 'attack' then
+            AddAmount('damage', target, impact, MakeUnknown('source_attackdamage'), { type = 'Physical' })
         end
 
         RunEvent(changed, 'onpreimpact', this, user, target, place, impact, levels)
@@ -3005,6 +3253,10 @@ local function ReadAbility(typeName, keys, proxies, given)
             if IsEndedBy(origin.former, ending) then
                 NoteRemoval(effect, 'delay')
             end
+
+            if IsEndedBy(origin.giver, ending) and effect.within ~= nil then
+                NoteRemoval(effect, 'within')
+            end
         end
     end
 
@@ -3025,8 +3277,8 @@ local function ReadAbility(typeName, keys, proxies, given)
     return reading
 end
 
--- Returns The Reading For An Ability Or An Item With These Modifiers, Which Is Made Only Once
-local function GetReading(typeName, keys)
+-- Returns The Name By Which A Reading Is Kept
+local function GetTitle(typeName, keys)
     local names = {}
 
     for key in pairs(keys) do
@@ -3035,12 +3287,17 @@ local function GetReading(typeName, keys)
 
     table.sort(names)
 
+    return #names > 0 and typeName .. ' with ' .. table.concat(names, ', ') or typeName
+end
+
+-- Returns The Reading For An Ability Or An Item With These Modifiers, Which Is Made Only Once
+local function GetReading(typeName, keys)
     local abilities = GetReadings().abilities
-    local name = #names > 0 and typeName .. ' with ' .. table.concat(names, ', ') or typeName
+    local name = GetTitle(typeName, keys)
 
     if abilities[name] == nil then
         -- A Second Use Still Means The Unit That The First One Was Used On
-        local former = #names > 0 and GetReading(typeName, {})
+        local former = next(keys) ~= nil and GetReading(typeName, {})
         local reading = ReadAbility(typeName, keys, former and former.proxies or {})
 
         -- Somebody Who Could Not Wait Can Have Read It In The Meantime
@@ -3127,12 +3384,14 @@ local function ReadAhead()
         Work(1)
 
         if ability:IsValid() then
+            -- An Item Can Be Used Up While It Is Read
+            local typeName = ability:GetTypeName()
             local reading, keys = ReadPresent(ability)
 
             -- Each Of The Others Can Hold From One Moment To The Next, But A Condition Hardly Ever Changes
             for key in pairs(reading and reading.modifiers or {}) do
                 if keys[key] == nil and not key:match('^condition ') then
-                    GetReading(ability:GetTypeName(), Copy(keys, { [key] = true }))
+                    GetReading(typeName, Copy(keys, { [key] = true }))
                 end
             end
         end
@@ -3174,6 +3433,7 @@ function knowledge.Update()
     end
 
     workDone = 0
+    walk = nil
 
     local succeeded, message = coroutine.resume(reader)
 
@@ -3182,6 +3442,13 @@ function knowledge.Update()
     end
 
     if not succeeded then
+        -- What Raises An Error Would Do So Again, And Keep The Rest From Being Read
+        if walk ~= nil then
+            readings.abilities[GetTitle(walk.typeName, walk.keys)] = {
+                use = 'passive', actionTypes = { 'passive' }, levels = 1, effects = {}, unread = { 'error' }, modifiers = {}, proxies = {}, projectiles = {}, areas = {}
+            }
+        end
+
         error(message, 0)
     end
 end

@@ -5,7 +5,7 @@ local checks = object.checks
 local checking = object.checking
 local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
 
--- What The Abilities Of The Checks' Five Heroes Do, And Two Of Other Kinds, Read From Their Definitions By Hand; A Number Alone Holds For Every Level, And The Order Of The Effects Means Nothing
+-- What The Abilities Of The Checks' Five Heroes Do, And Some Abilities And Items Of Other Kinds, Read From Their Definitions By Hand; A Number Alone Holds For Every Level, And The Order Of The Effects Means Nothing
 local knownAbilities = {
     -- An Area Which Slows Less And Less
     Ability_Frosty1 = {
@@ -22,7 +22,7 @@ local knownAbilities = {
         cooldown = 10000, manaCost = { 130, 140, 150, 160 }, range = 550, castTime = 540, castActionTime = 300,
         effects = {
             { kind = 'state', on = 'target', delay = 0, duration = 100, disables = { stunned = true } },
-            { kind = 'state', on = 'target', delay = 0, duration = { 1500, 2000, 2500, 3000 }, disables = { immobilised = true, disarmed = true } },
+            { kind = 'state', on = 'target', delay = 0, duration = { 1500, 2000, 2500, 3000 }, disables = { immobilised = true, disarmed = true }, weakens = { revealed = true } },
             { kind = 'damage', on = 'target', delay = 0, duration = { 1500, 2000, 2500, 3000 }, amount = { 127.5, 170, 212.5, 255 }, type = 'Magic' }
         }
     },
@@ -59,7 +59,7 @@ local knownAbilities = {
     },
     -- Passive, With A Chance That Is Drawn When The Attack Starts And Asked For When It Hits
     Ability_FlintBeastwood2 = {
-        use = 'passive', levels = 4,
+        use = 'passive', levels = 4, unread = { 'setattackprojectile' },
         effects = {
             { kind = 'state', on = 'target', trigger = 'attack', condition = 'accumulator eq 1', delay = 0, duration = { 50, 100, 150, 200 }, disables = { stunned = true } },
             { kind = 'damage', on = 'target', trigger = 'attack', condition = 'accumulator eq 1', delay = 0, amount = { 5.28, 11.22, 17.16, 23.1 }, type = 'Physical' }
@@ -96,7 +96,7 @@ local knownAbilities = {
     },
     -- An Area That Goes With The Hero, Who Cannot Be Seen, And Whom Projectiles In Flight No Longer Find
     Ability_Magmar2 = {
-        use = 'self', targets = 'nonneutral_enemy_units', levels = 4,
+        use = 'self', targets = 'nonneutral_enemy_units', levels = 4, unread = { 'dispelonaction', 'unitwalking' },
         cooldown = { 40000, 30000, 20000, 10000 }, manaCost = { 60, 50, 40, 30 }, castTime = 0, castActionTime = 0, channelTime = 60000,
         effects = {
             { kind = 'disjoint', on = 'self', delay = 0 },
@@ -181,7 +181,7 @@ local knownAbilities = {
     },
     -- Moves Mana As Long As It Is Channelled
     Ability_WitchSlayer3 = {
-        use = 'unit', targets = 'enemy_mana_units', levels = 4,
+        use = 'unit', targets = 'enemy_mana_units', levels = 4, unread = { 'channelrange' },
         cooldown = { 17000, 14000, 11000, 8000 }, manaCost = 10, range = 700, castTime = 850, castActionTime = 300, channelTime = 4000,
         effects = {
             { kind = 'mana', on = 'target', delay = 0, duration = 4000, amount = { -100, -200, -300, -400 } },
@@ -193,7 +193,7 @@ local knownAbilities = {
         use = 'unit', targets = 'willing_ally_heroes', levels = 4,
         cooldown = 16000, manaCost = { 100, 105, 110, 115 }, range = 700, castTime = 600, castActionTime = 100,
         effects = {
-            { kind = 'state', on = 'target', delay = 0, duration = 3000, disables = { immobilised = true, disarmed = true } },
+            { kind = 'state', on = 'target', delay = 0, duration = 3000, disables = { immobilised = true, disarmed = true }, weakens = { revealed = true } },
             { kind = 'state', on = 'target', delay = 0, duration = 3000, strengthens = { incomingdamagemultiplier = { -0.35, -0.45, -0.55, -0.65 } } },
             { kind = 'heal', on = 'target', delay = 0, amount = 90 },
             { kind = 'heal', on = 'target', delay = 0, duration = 3000, amount = { 45, 90, 120, 150 } }
@@ -214,6 +214,175 @@ local knownAbilities = {
         cooldown = { 120000, 85000, 50000 }, manaCost = { 180, 340, 500 }, range = 700, castTime = 850, castActionTime = 300,
         effects = {
             { kind = 'damage', on = 'target', speed = 3000, delay = 0, amount = { 550, 750, 950 }, type = 'Magic' }
+        }
+    },
+    -- A Jump Whose Last State Does Everything When It Ends, Which Is At Once; The Burning Has The Level Of Another Ability
+    Ability_Apex1 = {
+        use = 'position', targets = 'enemy_units', levels = 4, unread = { 'treewalking', 'unitwalking' },
+        cooldown = 12000, manaCost = { 65, 80, 95, 110 }, range = 600, castTime = 300, castActionTime = 200,
+        effects = {
+            { kind = 'move', on = 'self', speed = 2200, delay = 0 },
+            { kind = 'state', on = 'self', delay = 0, duration = 0, disables = { stunned = true }, unknown = { duration = { removal = false } } },
+            { kind = 'damage', on = 'line', around = 'self', radius = 140, speed = 2200, condition = 'ability_level gt 0', delay = 0, duration = 4000, amount = { 36, 72, 108, 144 }, type = 'Magic', unknown = { level = { ability_level = false } } },
+            { kind = 'damage', on = 'area', around = 'self', radius = 350, speed = 2200, delay = 0, amount = 0, type = 'Physical', unknown = { amount = { source_attackdamage = { 1, 1.4, 1.8, 2.2 } } } }
+        }
+    },
+    -- A Projectile That Jumps On To Others With A Projectile Of The Same Kind, Which Is Not Told
+    Ability_DiseasedRider4 = {
+        use = 'unit', targets = 'nonstealth_enemy_units', levels = 3, unread = { 'repetition' },
+        cooldown = { 100000, 80000, 60000 }, manaCost = { 200, 350, 500 }, range = 750, castTime = 1100, castActionTime = 400,
+        effects = {
+            { kind = 'state', on = 'target', delay = 0, duration = 100, disables = { stunned = true } },
+            { kind = 'state', on = 'target', speed = 900, delay = 0, duration = 3000, slow = 0.3 },
+            { kind = 'damage', on = 'target', speed = 900, delay = 0, amount = { 280, 370, 460 }, type = 'Magic' }
+        }
+    },
+    -- An Area For Enemies And For The Hero, But For Nobody Else; The Hero's Attacks Do Some Of The Same
+    Ability_Accursed3 = {
+        use = 'self', levels = 4,
+        cooldown = { 24000, 22000, 20000, 18000 }, manaCost = 60, castTime = 0, castActionTime = 0,
+        effects = {
+            { kind = 'damage', on = 'area', around = 'self', radius = 400, delay = 0, duration = 4000, amount = { 40, 80, 120, 160 }, type = 'Magic' },
+            { kind = 'state', on = 'area', around = 'self', radius = 400, delay = 0, duration = 2000, areaDuration = 4000, slow = { 0.05, 0.1, 0.15, 0.2 }, unknown = { level = { ability_level = false } } },
+            { kind = 'state', on = 'allies', trigger = 'hit', within = 2000, delay = 0, duration = 4500, strengthens = { attackspeed = { 0.1, 0.2, 0.3, 0.4 }, movespeedmultiplier = 0.1 }, unknown = { level = { ability_level = false } } },
+            { kind = 'heal', on = 'self', delay = 0, duration = 4000, amount = { 32, 48, 64, 80 }, unknown = { amount = { source_maxhealth = { 0.016, 0.024, 0.032, 0.04 } } } },
+            { kind = 'state', on = 'self', delay = 0, duration = 4500, areaDuration = 4000, strengthens = { attackspeed = { 0.1, 0.2, 0.3, 0.4 }, movespeedmultiplier = 0.1 }, unknown = { level = { ability_level = false } } },
+            { kind = 'state', on = 'target', trigger = 'attack', delay = 0, duration = 2000, slow = { 0.05, 0.1, 0.15, 0.2 } },
+            { kind = 'state', on = 'allies', trigger = 'hit', delay = 0, duration = 4500, strengthens = { attackspeed = { 0.1, 0.2, 0.3, 0.4 }, movespeedmultiplier = 0.1 } },
+            { kind = 'state', on = 'self', trigger = 'attack', delay = 0, duration = 4500, strengthens = { attackspeed = { 0.1, 0.2, 0.3, 0.4 }, movespeedmultiplier = 0.1 } }
+        }
+    },
+    -- For All Allied Heroes; What It Does To The Hero's Own Creeps Is Not Told
+    Ability_Ophelia4 = {
+        use = 'self', targets = 'ally_heroes', levels = 3,
+        cooldown = 120000, manaCost = { 200, 300, 400 }, castTime = 800, castActionTime = 300,
+        effects = {
+            { kind = 'heal', on = 'allies', around = 'self', radius = math.huge, delay = 0, amount = { 200, 300, 400 } }
+        }
+    },
+    -- What Dies Soon After It Explodes, Which Hits Those Around It And Not The Hero's Friends
+    Ability_DiseasedRider1 = {
+        use = 'unit', targets = 'enemy_units', levels = 4,
+        cooldown = 8000, manaCost = { 125, 150, 175, 200 }, range = 600, castTime = 1100, castActionTime = 400,
+        effects = {
+            { kind = 'damage', on = 'target', delay = 0, amount = { 120, 190, 260, 330 }, type = 'Magic' },
+            { kind = 'damage', on = 'area', around = 'target', radius = 200, isForOthers = true, delay = 0, amount = { 75, 100, 125, 150 }, type = 'Magic' },
+            { kind = 'damage', on = 'area', around = 'target', radius = 200, isForOthers = true, condition = 'ondeath', within = 50, delay = 0, amount = { 75, 100, 125, 150 }, type = 'Magic' },
+            { kind = 'state', on = 'target', delay = 0, duration = { 2500, 3000, 3500, 4000 }, slow = 0.3 },
+            { kind = 'state', on = 'area', around = 'target', radius = 200, isForOthers = true, delay = 0, duration = { 2500, 3000, 3500, 4000 }, slow = 0.3 }
+        }
+    },
+    -- Shoots Again And Again At One Of The Enemies Around The Hero
+    Ability_CorruptedDisciple4 = {
+        use = 'self', targets = 'nonboss_visible_enemy_units', levels = 3,
+        cooldown = { 80000, 70000, 60000 }, manaCost = 100, castTime = 1000, castActionTime = 0,
+        effects = {
+            { kind = 'damage', on = 'area', around = 'self', radius = 525, targetCount = 1, speed = 2200, delay = 0, amount = { 37.5, 50, 62.5 }, type = 'Physical' },
+            { kind = 'state', on = 'area', around = 'self', radius = 525, targetCount = 1, speed = 2200, delay = 0, duration = 3000, weakens = { armor = 0 }, unknown = { armor = { charges = -1 } } },
+            { kind = 'damage', on = 'area', around = 'self', radius = 525, targetCount = 1, speed = 2200, delay = { 800, 700, 600 }, hits = { 25, 28, 33 }, duration = { 19200, 18900, 19200 }, amount = { 937.5, 1400, 2062.5 }, type = 'Physical' },
+            { kind = 'state', on = 'area', around = 'self', radius = 525, targetCount = 1, speed = 2200, delay = { 800, 700, 600 }, hits = { 25, 28, 33 }, interval = { 800, 700, 600 }, duration = 3000, weakens = { armor = 0 }, unknown = { armor = { charges = -1 } } }
+        }
+    },
+    -- Turns Everybody Around A Place, Hurts Only The Enemies Among Them, And Throws Them Out
+    Ability_Moira4 = {
+        use = 'position', targets = 'enemy_units', levels = 3, unread = { 'expirestate', 'pauseunit', 'unselectable' },
+        cooldown = { 100000, 90000, 80000 }, manaCost = { 175, 225, 275 }, range = 550, castTime = 1000, castActionTime = 200,
+        effects = {
+            { kind = 'sight', on = 'area', around = 'target', radius = 350, delay = 0, duration = 4000 },
+            { kind = 'push', on = 'area', isForAll = true, around = 'target', radius = 400, radiusAtStart = 150, areaDuration = 4000, isOnce = true, delay = 0, amount = 0, unknown = { amount = { distance = false } } },
+            { kind = 'state', on = 'area', isForAll = true, around = 'target', radius = 400, radiusAtStart = 150, delay = 0, duration = 4000, disables = { stunned = true, silenced = true, disarmed = true, perplexed = true }, strengthens = { invulnerable = true }, unknown = { duration = { removal = false } } },
+            { kind = 'damage', on = 'area', around = 'target', radius = 400, radiusAtStart = 150, areaDuration = 4000, delay = 4000, amount = { 200, 300, 400 }, type = 'Magic', unknown = { delay = { removal = false } } },
+            { kind = 'push', on = 'area', isForAll = true, isPerSecond = true, around = 'target', radius = 400, delay = 4000, amount = 0, unknown = { amount = { distance = false, random = false } } },
+            { kind = 'state', on = 'area', around = 'target', radius = 400, delay = 4000, duration = 2500, slow = 0.35 },
+            { kind = 'state', on = 'allies', around = 'target', radius = 400, delay = 4000, duration = 2500, strengthens = { movespeedmultiplier = 0.35 } }
+        }
+    },
+    -- A Chain That Only Hurts On Its Way Back To The Hero, Which Is As Long As The Way Out
+    Ability_Prisoner1 = {
+        use = 'position', targets = 'enemy_nonboss_units', levels = 4, unread = { 'kill', 'units: enemy_voodoopuppet' },
+        cooldown = 14000, manaCost = { 110, 120, 130, 140 }, range = 1000, castTime = 1000, castActionTime = 300,
+        effects = {
+            { kind = 'damage', on = 'line', around = 'target', radius = 110, speed = 1600, delay = 650, amount = { 100, 180, 260, 340 }, type = 'Physical' },
+            { kind = 'push', on = 'line', around = 'target', radius = 110, speed = 1600, delay = 650, amount = 0, unknown = { amount = { distance = false } } },
+            { kind = 'state', on = 'line', around = 'target', radius = 110, speed = 1600, delay = 650, duration = 0, disables = { stunned = true, immobilised = true }, unknown = { duration = { removal = false } } },
+            { kind = 'state', on = 'line', around = 'target', radius = 110, speed = 1600, delay = 650, duration = 1000, slow = 0.8, slowAtEnd = 0, unknown = { delay = { removal = false } } }
+        }
+    },
+    -- A Line That Ends Its Width Before The Range, From Which Everybody Is Drawn To The Hero; Another Ability Makes Their Attacks Weaker
+    Ability_Kane1 = {
+        use = 'position', targets = 'enemy_nonboss_units', levels = 4, unread = { 'setvalue' },
+        cooldown = { 16000, 14000, 12000, 10000 }, manaCost = { 90, 100, 110, 120 }, range = 440, castTime = 800, castActionTime = 150,
+        effects = {
+            { kind = 'state', on = 'line', around = 'self', radius = 110, length = 330, delay = 0, duration = 100, disables = { stunned = true } },
+            { kind = 'damage', on = 'line', around = 'self', radius = 110, length = 330, delay = 0, amount = { 110, 185, 260, 335 }, type = 'Physical' },
+            { kind = 'push', on = 'line', around = 'self', radius = 110, length = 330, delay = 100, amount = 0, unknown = { amount = { distance = false } } },
+            { kind = 'state', on = 'line', around = 'self', radius = 110, length = 330, delay = 100, duration = 0, disables = { stunned = true }, unknown = { duration = { removal = false } } },
+            { kind = 'state', on = 'line', around = 'self', radius = 110, length = 330, delay = 100, duration = 4000, slow = 0.2, unknown = { delay = { removal = false } } },
+            { kind = 'state', on = 'self', delay = 0, duration = 300, disables = { stunned = true } }
+        }
+    },
+    -- Hurts Each One That It Meets A Little Less Than The One Before
+    Ability_Aluna2 = {
+        use = 'position', targets = 'enemy_units', levels = 4,
+        cooldown = 10000, manaCost = { 110, 120, 130, 140 }, range = 1700, castTime = 800, castActionTime = 750,
+        effects = {
+            { kind = 'sight', on = 'area', around = 'self', radius = 800, delay = 0, duration = 600 },
+            { kind = 'damage', on = 'line', around = 'self', radius = 125, length = 1700, speed = 3000, delay = 0, amount = { 150, 220, 290, 360 }, type = 'Magic', unknown = { amount = { param = false } } }
+        }
+    },
+    -- Is An Attack Itself, Whose Damage Comes With The Rest
+    Ability_Arachna1 = {
+        use = 'unit', targets = 'enemy_units', levels = 4, unread = { 'setvalue' },
+        cooldown = 0, manaCost = 15, range = 575, castTime = 1000, castActionTime = 200,
+        effects = {
+            { kind = 'damage', on = 'target', speed = 1200, delay = 0, amount = 0, type = 'Physical', unknown = { amount = { source_attackdamage = 1 } } },
+            { kind = 'state', on = 'target', speed = 1200, delay = 0, duration = 2000, slow = { 0.15, 0.25, 0.35, 0.45 }, weakens = { attackspeed = { -0.15, -0.25, -0.35, -0.45 } } },
+            { kind = 'damage', on = 'target', speed = 1200, delay = 0, duration = 2000, amount = { 20, 40, 60, 80 }, type = 'Magic' }
+        }
+    },
+    -- An Item That Slows With Each Attack, But Half As Much For A Hero That Shoots
+    Item_Strength6 = {
+        use = 'passive', levels = 1,
+        effects = {
+            { kind = 'state', on = 'self', trigger = 'always', delay = 0, strengthens = { damage = 10, strength = 16 } },
+            { kind = 'state', on = 'target', trigger = 'attack', delay = 0, duration = 3000, slow = 0.2 }
+        }
+    },
+    -- Makes Enemies Visible Who Cannot Be Seen, Which Lasts Longer Than The Sight Of The Place
+    Item_DustOfRevelation = {
+        use = 'self', targets = 'enemy_units', levels = 1,
+        cooldown = 30000, castTime = 0, castActionTime = 0,
+        effects = {
+            { kind = 'sight', on = 'area', around = 'self', radius = 1000, delay = 0, duration = 2000 },
+            { kind = 'state', on = 'area', around = 'self', radius = 1000, delay = 0, duration = 10000, weakens = { revealed = true } }
+        }
+    },
+    -- An Area For Allies In Which The Hero Gets More Than The Others, If It Is In There
+    Ability_Valkyrie3 = {
+        use = 'self', targets = 'ally_units', levels = 4, unread = { 'unitwalking' },
+        cooldown = { 25000, 22000, 19000, 16000 }, manaCost = { 40, 35, 30, 20 }, range = { 600, 700, 800, 900 }, castTime = 1000, castActionTime = 0,
+        effects = {
+            { kind = 'disjoint', on = 'self', delay = 0 },
+            { kind = 'move', on = 'self', speed = 1200, delay = 0 },
+            { kind = 'state', on = 'self', delay = 0, duration = 0, disables = { stunned = true }, unknown = { duration = { removal = false } } },
+            { kind = 'state', on = 'self', condition = 'self', speed = 1200, delay = 0, duration = 10000, strengthens = { attackspeed = { 0.1, 0.2, 0.3, 0.4 }, movespeedmultiplier = { 0.05, 0.1, 0.15, 0.2 } } },
+            { kind = 'state', on = 'allies', around = 'target', radius = 800, condition = 'not (self)', speed = 1200, delay = 0, duration = 5000, strengthens = { attackspeed = { 0.1, 0.2, 0.3, 0.4 }, movespeedmultiplier = { 0.05, 0.1, 0.15, 0.2 } } }
+        }
+    },
+    -- Cannot Be Used For A Short Time After Damage
+    Item_PortalKey = {
+        use = 'position', levels = 1, unread = { 'startcooldown' },
+        cooldown = 15000, manaCost = 75, range = 1100, castTime = 0, castActionTime = 0,
+        effects = {
+            { kind = 'move', on = 'self', delay = 0 },
+            { kind = 'disjoint', on = 'self', delay = 0 }
+        }
+    },
+    -- Multiplies The Damage Of Some Attacks
+    Item_Critical2 = {
+        use = 'passive', levels = 1,
+        effects = {
+            { kind = 'state', on = 'self', trigger = 'always', delay = 0, strengthens = { damage = 75, criticalchance = 0.2, criticalmultiplier = 2.4 } }
         }
     }
 }
@@ -247,8 +416,17 @@ end
 
 -- Puts Into The List Whatever One Reading Has And The Other Has Not
 local function Compare(typeName, reading, expected, differences)
+    local unread = {}
+
+    -- Their Order Means Nothing Either
+    for index, name in ipairs(reading.unread) do
+        unread[index] = name
+    end
+
+    table.sort(unread)
+
     for _, field in ipairs({ 'use', 'targets', 'levels', 'cooldown', 'manaCost', 'range', 'castTime', 'castActionTime', 'channelTime', 'unread' }) do
-        local actualText = Describe(reading[field])
+        local actualText = Describe(field == 'unread' and unread or reading[field])
         local expectedText = Describe(expected[field] or field == 'unread' and {} or nil)
 
         if actualText ~= expectedText then
@@ -438,14 +616,20 @@ local function FindMistakeInEffect(effect, levels)
     end
 end
 
--- Returns Whether A Fight Has Something From An Effect That Comes From The Use, At Once Or After It; Sight Alone, And What Only Hinders The Hero Itself, Do Not Count
+-- Returns Whether A Fight Has Something From An Effect That Comes From The Use, At Once Or After It; Seeing Somebody Alone, And What Only Hinders The Hero Itself, Do Not Count
 local function IsUsefulInFight(effect, use)
     if effect.trigger ~= nil and effect.within == nil and not (use == 'toggle' and (effect.trigger == 'attack' or effect.trigger == 'always')) then
         return false
     elseif effect.kind == 'sight' then
         return false
-    elseif effect.kind == 'state' and effect.on == 'self' then
-        return effect.strengthens ~= nil
+    elseif effect.kind == 'state' then
+        for name in pairs(effect.on ~= 'self' and effect.weakens or {}) do
+            if name ~= 'revealed' and name ~= 'sighted' then
+                return true
+            end
+        end
+
+        return effect.strengthens ~= nil or effect.on ~= 'self' and (effect.disables ~= nil or effect.slow ~= nil)
     end
 
     return true
@@ -526,10 +710,62 @@ function checks.Every_Ability_Is_Read_Without_An_Error()
     end
 end
 
+function checks.Whole_Team_Reads_Each_Definition_Once()
+    local GetDefinition = HoN.GetDefinition
+    local brain = HoN.GetTeamBotBrain()
+    local count = 0
+
+    Replace(brain, 'readings', {})
+    Replace(object.knowledge, 'Update', function() end)
+    Replace(HoN, 'GetDefinition', function(typeName)
+        count = count + 1
+
+        return GetDefinition(typeName)
+    end)
+
+    local reading = brain.knowledge.Read('Ability_Frosty1')
+
+    Expect('what the brain of the team reads first', reading.use, 'position')
+    count = 0
+    Expect('whether the bot gets the same table', object.knowledge.Read('Ability_Frosty1') == reading, true)
+    Expect('how often a definition was asked for again', count, 0)
+end
+
+function checks.Definition_That_Raises_An_Error_Does_Not_Keep_The_Rest_From_Being_Read()
+    local GetDefinition, Update = HoN.GetDefinition, object.knowledge.Update
+    local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
+    local broken, last = hero:GetAbility(0):GetTypeName(), hero:GetAbility(3):GetTypeName()
+    local errors = 0
+
+    for _, bot in ipairs(GetBots(object:GetTeam())) do
+        Replace(bot.knowledge, 'Update', function() end)
+    end
+
+    Replace(HoN.GetTeamBotBrain(), 'readings', {})
+    Replace(HoN, 'GetDefinition', function(typeName)
+        local definition = GetDefinition(typeName)
+
+        -- Something In It That No Definition Of The Game Has
+        return typeName == broken and { name = definition.name, attributes = definition.attributes, children = { { name = 'onimpact', attributes = {}, children = { { name = 'damage', attributes = { amount = {} }, children = {} } } } } } or definition
+    end)
+
+    local reading = WaitFor('the ability after it', 30, function()
+        errors = errors + (pcall(Update) and 0 or 1)
+
+        local readings = HoN.GetTeamBotBrain().readings.knowledge
+
+        return readings ~= nil and readings.abilities[last]
+    end)
+
+    Expect('how often there was an error', errors, 1)
+    Expect('whether the ability after it has effects', #reading.effects > 0, true)
+    Expect('what is known of the broken one', Describe(object.knowledge.Read(broken).unread), 'error')
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainMagmusBot@5 bots2:BrainFlintBeastwoodBot@5
 function checks.Abilities_Are_Read_Ahead_Bit_By_Bit()
-    local GetDefinition = HoN.GetDefinition
-    local count, most = 0, 0
+    local GetDefinition, Update = HoN.GetDefinition, object.knowledge.Update
+    local count, most, isReadingAhead = 0, 0, false
     local names, others = {}, { 'Ability_Predator4', 'Ability_WitchSlayer2', 'Ability_Frosty4' }
 
     for _, team in ipairs({ HoN.GetLegionTeam(), HoN.GetHellbourneTeam() }) do
@@ -550,11 +786,15 @@ function checks.Abilities_Are_Read_Ahead_Bit_By_Bit()
     Expect('whether there are abilities of both heroes to read', #names >= 8, true)
     Replace(HoN.GetTeamBotBrain(), 'readings', {})
 
+    -- Other Modules Read Definitions Too
+    Replace(object.knowledge, 'Update', function()
+        isReadingAhead = true
+        Update()
+        isReadingAhead = false
+    end)
+
     Replace(HoN, 'GetDefinition', function(typeName)
-        -- Other Modules Read Units And Projectiles Too
-        if typeName:match('^Ability_') or typeName:match('^State_') or typeName:match('^Affector_') then
-            count = count + 1
-        end
+        count = count + (isReadingAhead and 1 or 0)
 
         return GetDefinition(typeName)
     end)
@@ -570,7 +810,6 @@ function checks.Abilities_Are_Read_Ahead_Bit_By_Bit()
 
         if next(abilities) ~= nil and #others > 0 then
             object.knowledge.Read(table.remove(others))
-            count = 0
         end
 
         for _, name in ipairs(names) do
@@ -607,6 +846,18 @@ local usersByHero = {
     Hero_Predator = 'Hero_Predator Hero_Armadon Hero_Tundra Hero_Hantumon',
     Hero_WitchSlayer = 'Hero_WitchSlayer Hero_Voodoo Hero_Devourer Hero_Jereziah'
 }
+
+-- The Items That The Last Of Them Tries, Of Which The First One Only Has An Effect With An Attack
+local itemsByHero = {
+    Hero_Frosty = 'Item_Pierce Item_Nuke Item_FrostfieldPlate Item_Morph',
+    Hero_FlintBeastwood = 'Item_Strength6 Item_SpikedBola Item_Immunity Item_ArcaneBomb',
+    Hero_Magmar = 'Item_Dawnbringer Item_Cheese Item_EnhancedMarchers Item_ElderParasite',
+    Hero_Predator = 'Item_ToxinClaws Item_VoidTalisman Item_GoldenApple Item_ArcaneBoots',
+    Hero_WitchSlayer = 'Item_Frozenlight Item_ArmorOfTheMadMage Item_UltorsHeavyPlate Item_SandScepter'
+}
+
+-- What Nobody Can See Used Here: One Throws A Unit That Stands Beside The Hero, One Is For Creeps Alone, And Two Have Neither A Cost Nor A Cooldown
+local unusedAbilities = { Ability_Rocky2 = true, Ability_Tempest2 = true, Ability_Tundra3_Sub = true, Ability_Hantumon4 = true }
 
 -- What Hero Levels These Checks Work With: The Users Have Learned Neither The First Nor The Last Level Of An Ability, And The Others Survive Every One
 local userLevel, targetLevel = 11, 25
@@ -692,9 +943,9 @@ local function GetAmount(effect, watched)
     return amount
 end
 
--- Returns Whether An Effect Of The Use Meets One Of The Three Heroes, Who All Stand Where The Areas Reach
+-- Returns Whether An Effect Of The Use, Or Of The Attack, Meets One Of The Three Heroes, Who All Stand Where The Areas Reach
 local function Meets(effect, who, watched)
-    if effect.trigger ~= nil or effect.side == 'enemy' and watched.targetName ~= 'victim' or effect.side == 'ally' and watched.targetName == 'victim' then
+    if effect.trigger ~= watched.trigger or effect.side == 'enemy' and watched.targetName ~= 'victim' or effect.side == 'ally' and watched.targetName == 'victim' then
         return false
     elseif effect.isForOthers and (watched[who] == watched.target or effect.around == 'self' and who == 'user') then
         return false
@@ -709,8 +960,12 @@ local function Meets(effect, who, watched)
     return who == 'victim' or who == 'ally' and effect.isForAll == true
 end
 
--- Returns How Long Something Flies To Get That Far, In Milliseconds
+-- Returns How Long Something Flies, Or An Area Grows, To Get That Far, In Milliseconds
 local function GetFlight(effect, distance)
+    if effect.isOnce and effect.radiusAtStart ~= nil then
+        return effect.areaDuration * math.max(0, distance - effect.radiusAtStart) / (effect.radius - effect.radiusAtStart)
+    end
+
     local speed = effect.speed or 0
 
     return speed > 0 and math.max(0, distance - (effect.impactDistance or 0)) / speed * 1000 or 0
@@ -759,17 +1014,18 @@ end
 -- Has The Hero Use The Ability As Its Use Says
 local function UseAbility(user, ability, use, target)
     local position = target:GetPosition()
+    local order = ability:GetTypeName():find('^Item_') and 'OrderItem' or 'OrderAbility'
 
     if use == 'unit' then
-        object:OrderAbilityEntity(ability, target)
+        object[order .. 'Entity'](object, ability, target)
     elseif use == 'position' then
-        object:OrderAbilityPosition(ability, position)
+        object[order .. 'Position'](object, ability, position)
     elseif use == 'line' then
-        object:OrderAbilityVector(ability, position, position + Vector3.Create(100, 0))
+        object[order .. 'Vector'](object, ability, position, position + Vector3.Create(100, 0))
     elseif use == 'unitAndLine' then
-        object:OrderAbilityEntityVector(ability, target, Vector3.Create(200, 0))
+        object[order .. 'EntityVector'](object, ability, target, Vector3.Create(200, 0))
     else
-        object:OrderAbility(ability)
+        object[order](object, ability)
     end
 
     -- Otherwise, It Would Attack The Enemy Afterwards
@@ -779,7 +1035,30 @@ end
 local function StartWatching(unit)
     WaitFor('"' .. tostring(unit:GetTypeName()) .. '" to be ready', 5, function() return unit:IsAlive() and unit:GetMoveSpeed() ~= nil and unit:GetMana() ~= nil end)
 
-    return { unit = unit, position = unit:GetPosition(), speed = unit:GetMoveSpeed(), slow = 0, health = unit:GetHealth(), healed = 0, lostMana = 0, mana = unit:GetMana(), firstMana = unit:GetMana(), times = {}, firstTimes = {}, events = {} }
+    return { unit = unit, position = unit:GetPosition(), speed = unit:GetMoveSpeed(), slow = 0, health = unit:GetHealth(), healed = 0, lostMana = 0, gainedMana = 0, mana = unit:GetMana(), firstMana = unit:GetMana(), times = {}, firstTimes = {}, events = {} }
+end
+
+-- Notes What Happens To The User, Of Which No Bot Gets Any Events
+local function WatchUser(watched)
+    local user = watched.user
+    local unit = user.unit
+    local health, mana = unit:GetHealth(), unit:GetMana()
+    local step = HoN.GetFrameLength() / 1000
+
+    -- It Cannot Get More Than It Lacks
+    user.lackingHealth = math.max(user.lackingHealth or 0, unit:GetMaxHealth() - health)
+    user.lackingMana = math.max(user.lackingMana or 0, unit:GetMaxMana() - mana)
+    -- What Comes Back By Itself Comes In Each Step
+    user.healed = user.healed + math.max(0, health - user.health - unit:GetHealthRegen() * step)
+    user.gainedMana = user.gainedMana + math.max(0, mana - user.mana - unit:GetManaRegen() * step)
+    user.health = health
+
+    for _, state in ipairs(Testing.GetStates(watched.userID)) do
+        if state.exists and not user.states[state.index] then
+            user.states[state.index] = true
+            table.insert(user.events, { Type = 'State', StateName = state.name, StateDuration = state.lifetime, TimeStamp = HoN.GetGameTime() })
+        end
+    end
 end
 
 -- Notes What A Bot Can See Of A Hero In This Step
@@ -793,7 +1072,11 @@ local function Watch(watched)
         end
     end
 
-    watched.slow = math.max(watched.slow, 1 - (unit:GetMoveSpeed() or watched.speed) / watched.speed)
+    -- In Its First Step, A State Can Still Be Without The Modifier That It Gives Itself
+    local slow = 1 - (unit:GetMoveSpeed() or watched.speed) / watched.speed
+
+    watched.slow = math.max(watched.slow, math.min(slow, watched.formerSlow or 0))
+    watched.formerSlow = slow
 
     local mana = unit:GetMana() or watched.mana
 
@@ -842,7 +1125,7 @@ local function JudgeDamage(results, ability, watched)
 
     -- What Only Comes With An Attack Or The Like Can Have Come Too
     for _, effect in ipairs(watched.effects) do
-        isCertain = isCertain and not (effect.kind == 'damage' and effect.on == 'target' and effect.trigger ~= nil)
+        isCertain = isCertain and not (effect.kind == 'damage' and effect.on == 'target' and effect.trigger ~= watched.trigger)
     end
 
     local outside = 0
@@ -902,8 +1185,14 @@ local function HasVisibleDisable(effect)
     return false
 end
 
--- Returns Whether An Effect On The Hero Has What This Attribute Of A State Does
-local function IsToldOf(name, field, who, watched)
+-- Returns Whether An Effect On The Hero Has What This Attribute Of A State Does, Or Whether This State Comes With Something Else Than The Use
+local function IsToldOf(name, field, stateName, who, watched)
+    for _, effect in ipairs(watched.effects) do
+        if effect.trigger ~= nil and effect.state ~= nil and effect.state:lower() == stateName:lower() then
+            return true
+        end
+    end
+
     for _, item in ipairs(Predict('state', who, watched)) do
         local effect = item.effect
 
@@ -916,6 +1205,7 @@ local function IsToldOf(name, field, who, watched)
     return false
 end
 
+-- Compares The States That Have Come To A Hero, With Their Times
 local function JudgeStates(results, ability, watched, who)
     local events = {}
     local isJudged = {}
@@ -960,7 +1250,7 @@ local function JudgeStates(results, ability, watched, who)
         for name, field in pairs(stateAttributes) do
             local text = attributes[name] or ''
 
-            if text ~= '' and text ~= '0' and text ~= 'false' and not IsToldOf(name, field, who, watched) then
+            if text ~= '' and text ~= '0' and text ~= 'false' and not IsToldOf(name, field, event.StateName, who, watched) then
                 table.insert(found, name .. '=' .. text)
             end
         end
@@ -1049,8 +1339,33 @@ local function JudgeHealing(results, ability, watched, who)
         end
     end
 
-    if isCertain and (total ~= 0 or healed ~= 0) then
-        Judge(results, ability, 'healing of the ' .. who, IsClose(healed, total, 1), total, healed)
+    if who == 'user' then
+        total, healed = math.min(total, watched.user.lackingHealth), watched.user.healed
+    end
+
+    if isCertain and (total ~= 0 or healed > 5) then
+        Judge(results, ability, 'healing of the ' .. who, IsClose(healed, total, who == 'user' and 5 or 1), total, healed)
+    end
+end
+
+-- Compares The Mana That The User Gets
+local function JudgeManaOfUser(results, ability, watched)
+    local total = 0
+
+    for _, item in ipairs(Predict('mana', 'user', watched)) do
+        local amount = GetAmount(item.effect, watched)
+
+        if not item.isCertain or amount == nil then
+            return
+        end
+
+        total = total + math.max(0, amount)
+    end
+
+    total = math.min(total, watched.user.lackingMana)
+
+    if total > 0 or watched.user.gainedMana > 5 then
+        Judge(results, ability, 'mana that the user gets', IsClose(watched.user.gainedMana, total, 5), total, watched.user.gainedMana)
     end
 end
 
@@ -1177,16 +1492,20 @@ local function Prepare(place, distance, watched, formerUnits)
     end
 end
 
--- Has The User Use One Of Its Abilities On A Hero That Stands Still, And Compares What Comes Of It With What The Reader Says
-local function TryAbility(results, watched, slot, place, formerUnits)
-    local user = watched.user.unit
-    local ability = user:GetAbility(slot)
+-- Returns The Rest Of A Cooldown, Which Is Over For An Item That Is Used Up
+local function GetRemainingCooldown(ability)
+    return (ability.GetActualRemainingCooldownTime or ability.GetRemainingCooldownTime)(ability) or 0
+end
 
-    if ability == nil or ability:GetLevel() == 0 or ability:IsDisabled() then
+-- Has The User Use One Of Its Abilities Or Items On A Hero That Stands Still, Or Attack This Hero, And Compares What Comes Of It With What The Reader Says
+local function TryAbility(results, watched, ability, place, formerUnits, trigger)
+    local user = watched.user.unit
+
+    if unusedAbilities[ability:GetTypeName()] or ability:GetLevel() == 0 or ability.IsDisabled ~= nil and ability:IsDisabled() then
         return
     end
 
-    local use = object.knowledge.GetUse(ability)
+    local use = trigger == nil and object.knowledge.GetUse(ability) or trigger
     local reading = object.knowledge.Read(ability:GetTypeName())
 
     if use == 'passive' then
@@ -1196,12 +1515,15 @@ local function TryAbility(results, watched, slot, place, formerUnits)
     local targets = reading.targets or ''
     local isForAllies = use ~= 'self' and use ~= 'toggle' and (targets:find('ally', 1, true) or targets:find('friendly', 1, true)) and not targets:find('enemy', 1, true)
 
+    watched.trigger = trigger
     watched.effects = object.knowledge.GetEffects(ability)
     -- What Goes Off Straight Ahead Of The Hero Does So At The Distance Of Its Range
     watched.reach = use == 'self' and ability:GetRange() > 0 and ability:GetRange() or nil
     watched.targetName = isForAllies and 'ally' or 'victim'
-    watched.distance = ChooseDistance(ability, use, watched.effects)
+    watched.distance = trigger == nil and ChooseDistance(ability, use, watched.effects) or 130
     Prepare(place, watched.distance, watched, formerUnits)
+    -- Whoever Has All Its Health Cannot Be Healed
+    Testing.DamageEntity(watched.userID, user:GetMaxHealth() / 2)
 
     -- States That Were Taken Away, And Units That Were Deleted, Are Gone Only In The Next Steps
     for _ = 1, 10 do
@@ -1214,15 +1536,31 @@ local function TryAbility(results, watched, slot, place, formerUnits)
 
     watched.target = watched[watched.targetName]
     watched.newUnits = {}
+    watched.user.states = {}
+
+    -- Those That It Has Already Do Not Come From The Use
+    WatchUser(watched)
+    watched.user.events = {}
 
     local mana = user:GetMana()
-
-    UseAbility(user, ability, use, watched.target.unit)
-
     local deadline = HoN.GetGameTime() + 3000
 
-    -- The Cooldown Begins When The Cast Takes Effect
-    while ability:GetActualRemainingCooldownTime() == 0 and user:GetMana() >= mana and not (use == 'toggle' and ability:IsAutoCasting()) and HoN.GetGameTime() < deadline do
+    local function HasBegun()
+        if trigger == nil then
+            -- The Cooldown Begins When The Cast Takes Effect
+            return not ability:IsValid() or GetRemainingCooldown(ability) > 0 or user:GetMana() < mana or use == 'toggle' and ability:IsAutoCasting()
+        end
+
+        return watched.victim.events[1] ~= nil
+    end
+
+    if trigger == nil then
+        UseAbility(user, ability, use, watched.target.unit)
+    else
+        Testing.OrderAttack(watched.userID, watched.victimID)
+    end
+
+    while not HasBegun() and HoN.GetGameTime() < deadline do
         coroutine.yield()
     end
 
@@ -1232,10 +1570,15 @@ local function TryAbility(results, watched, slot, place, formerUnits)
         return
     end
 
-    local remaining = ability:GetActualRemainingCooldownTime() or 0
+    local remaining = GetRemainingCooldown(ability)
 
-    watched.time = HoN.GetGameTime() - (remaining > 0 and ability:GetCooldownTime() - remaining or HoN.GetFrameLength())
+    watched.time = HoN.GetGameTime() - (trigger == nil and remaining > 0 and ability:GetCooldownTime() - remaining or HoN.GetFrameLength())
     watched.duration = 1000
+
+    if trigger ~= nil then
+        Testing.OrderHold(watched.userID)
+        watched.time = watched.victim.events[1].TimeStamp
+    end
 
     if ability:GetDeferChannelCost() then
         watched.time = watched.time - (ability:GetChannelTime() or 0)
@@ -1252,6 +1595,7 @@ local function TryAbility(results, watched, slot, place, formerUnits)
     watched.duration = math.min(watched.duration, longestWatch)
 
     while HoN.GetGameTime() <= watched.time + watched.duration do
+        WatchUser(watched)
         Watch(watched.user)
         Watch(watched.ally)
         Watch(watched.victim)
@@ -1265,9 +1609,12 @@ local function TryAbility(results, watched, slot, place, formerUnits)
     JudgeDamage(results, ability, watched)
     JudgeHealing(results, ability, watched, 'victim')
     JudgeHealing(results, ability, watched, 'ally')
+    JudgeHealing(results, ability, watched, 'user')
     JudgeMana(results, ability, watched)
+    JudgeManaOfUser(results, ability, watched)
     JudgeStates(results, ability, watched, 'victim')
     JudgeStates(results, ability, watched, 'ally')
+    JudgeStates(results, ability, watched, 'user')
     JudgeDisables(results, ability, watched, 'victim')
     JudgeDisables(results, ability, watched, 'ally')
     JudgeDisables(results, ability, watched, 'user')
@@ -1287,7 +1634,8 @@ local function JudgeCosts(results, ability)
     local level = ability:GetLevel()
     local calls = { cooldown = 'GetCooldownTime', manaCost = 'GetManaCost', range = 'GetRange', castTime = 'GetCastTime', castActionTime = 'GetCastActionTime', channelTime = 'GetChannelTime' }
 
-    Judge(results, ability, 'levels', reading.levels == ability:GetMaxLevel(), ability:GetMaxLevel(), reading.levels)
+    -- An Item With One Level Has None For The API
+    Judge(results, ability, 'levels', reading.levels == math.max(1, ability:GetMaxLevel()), ability:GetMaxLevel(), reading.levels)
 
     if level > 0 then
         for field, call in pairs(calls) do
@@ -1345,7 +1693,7 @@ end
 function checks.Effects_Are_What_Happens()
     ClearMap()
 
-    local results = { count = 0, differences = {} }
+    local results, costs = { count = 0, differences = {} }, { count = 0, differences = {} }
     local watched = {}
     local enemyBot = GetBots(object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam())[1]
 
@@ -1369,37 +1717,105 @@ function checks.Effects_Are_What_Happens()
 
     formerUnits[watched.allyID], formerUnits[watched.victimID] = 'ally', 'victim'
 
-    for heroName in usersByHero[watched.ally.unit:GetTypeName()]:gmatch('%S+') do
+    local botHeroName, lastUserID = watched.ally.unit:GetTypeName(), nil
+
+    for heroName in usersByHero[botHeroName]:gmatch('%S+') do
+        formerUnits[lastUserID or 0] = nil
         DeleteNewUnits(formerUnits)
 
         local user, userID = MakeUser(heroName, places[1])
 
         watched.user, watched.userID = { unit = user, events = {} }, userID
-        formerUnits[userID] = heroName
+        formerUnits[userID], lastUserID = heroName, userID
 
         for slot = 0, lastAbilityPlace do
             local ability = user:GetAbility(slot)
 
             if slot ~= 4 and ability ~= nil then
-                JudgeCosts(results, ability)
-                TryAbility(results, watched, slot, places[slot % 2 + 1], formerUnits)
+                JudgeCosts(costs, ability)
+                TryAbility(results, watched, ability, places[slot % 2 + 1], formerUnits)
             end
         end
-
-        formerUnits[userID] = nil
     end
 
-    for _, difference in ipairs(results.differences) do
-        Echo('Knowledge: ' .. difference)
+    local trigger = 'attack'
+
+    for itemName in itemsByHero[botHeroName]:gmatch('%S+') do
+        Testing.GiveItem(watched.userID, itemName)
+
+        local item = WaitFor('"' .. itemName .. '"', 5, function() return watched.user.unit:FindItemInInventory(itemName)[1] end)
+
+        JudgeCosts(costs, item)
+        TryAbility(results, watched, item, places[trigger and 1 or 2], formerUnits, trigger)
+        trigger = nil
     end
 
-    local share = 1 - #results.differences / results.count
+    -- The Costs, The Times, And The Levels Would Hide A Mistake In What Happens
+    for what, judged in pairs({ ['of the effects'] = results, ['of the costs, the times, and the levels'] = costs }) do
+        for _, difference in ipairs(judged.differences) do
+            Echo('Knowledge: ' .. difference)
+        end
 
-    Echo(('Knowledge: %d of %d comparisons agree'):format(results.count - #results.differences, results.count))
-
-    if share < 0.95 then
-        error(('only %.1f%% of %d comparisons agree, and the first difference is: %s'):format(share * 100, results.count, results.differences[1]))
+        Echo(('Knowledge: %s: %d of %d comparisons %s agree'):format(botHeroName, judged.count - #judged.differences, judged.count, what))
     end
+
+    for _, judged in ipairs({ results, costs }) do
+        local share = 1 - #judged.differences / judged.count
+
+        if share < 0.95 then
+            error(('only %.1f%% of %d comparisons agree, and the first difference is: %s'):format(share * 100, judged.count, judged.differences[1]))
+        end
+    end
+end
+
+-- With A Made Up Ability, Since No Real One Has All Of This
+function checks.Modifiers_Replace_Only_What_They_May()
+    local GetDefinition = HoN.GetDefinition
+
+    local function Make(name, attributes, children)
+        return { name = name, attributes = attributes, children = children or {} }
+    end
+
+    local function MakeAura(name, state)
+        return Make('aura', { name = name, state = state, radius = '100', targetscheme = 'enemy_units' })
+    end
+
+    local definitions = {
+        Ability_Made_Up = Make('ability', { actiontype = 'no_target', maxlevel = '2', range = '100', manacost = '10' }, {
+            MakeAura('named', 'State_1'), MakeAura(nil, 'State_2'),
+            Make('modifier', { key = 'first', modpriority = '5', range = '200', maxlevel = '3' }, { MakeAura('named', 'State_3'), Make('onimpact', {}, { Make('heal', { a = '1', target = 'source_entity' }) }) }),
+            Make('modifier', { key = 'second', modpriority = '5', range = '300' }, { MakeAura('named', 'State_4'), MakeAura(nil, 'State_5'), Make('onimpact', {}, { Make('heal', { a = '2', target = 'source_entity' }) }) }),
+            Make('modifier', { key = 'third', modpriority = '0.5', manacost = '20', casttime = '300' })
+        })
+    }
+
+    for index = 1, 5 do
+        definitions['State_' .. index] = Make('state', { armor = tostring(-index) })
+    end
+
+    Replace(HoN.GetTeamBotBrain(), 'readings', {})
+    Replace(object.knowledge, 'Update', function() end)
+    Replace(HoN, 'GetDefinition', function(typeName) return definitions[typeName] or GetDefinition(typeName) end)
+
+    local reading = object.knowledge.Read('Ability_Made_Up', { first = true, second = true, third = true })
+    local armors, heals = {}, {}
+
+    for _, effect in ipairs(reading.effects) do
+        if effect.kind == 'heal' then
+            table.insert(heals, effect.amount[1])
+        else
+            table.insert(armors, -effect.weakens.armor[1])
+        end
+    end
+
+    table.sort(armors)
+
+    Expect('the range, of which the first one with the priority stays', reading.range[1], 200)
+    Expect('the cost, which a part of a priority does not change', reading.manaCost[1], 10)
+    Expect('the time of the cast, which the ability itself does not have', reading.castTime[1], 300)
+    Expect('the levels', reading.levels, 3)
+    Expect('the healing, of which the last script counts', Describe(heals), '2')
+    Expect('the auras, of which only one with the same name is replaced', Describe(armors), '{2 3 5}')
 end
 
 function checks.Modifier_With_The_Highest_Priority_Counts()
