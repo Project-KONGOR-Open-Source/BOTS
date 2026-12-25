@@ -188,6 +188,8 @@ local function LookAtCreep(creep, isOwn)
     creep.hitShare = 1 - (hero:GetMissChance(unit, strikingPlace) or 0)
     creep.strikingX, creep.strikingY = strikingPlace.x, strikingPlace.y
     creep.flightSteps = CountFlight(fighter, min(distance, reach))
+    -- When A Swing Would Land That Began Only Now, Even If The Hero Swings At The Creep Already, Since Its Own Swing Must Not Change What Is Forecast
+    creep.newLandingStep = max(fighter.readyStep, distance > reach and ceil((distance - reach) / fighter.stride) or 0) + fighter.actionSteps + creep.flightSteps
     creep.preparingCount, creep.isTaken = 0, false
     creep.threats = FindThreats(unit, position, misjudgement)
     creep.deniableHealth = isOwn and unit:GetMaxHealth() * deniableShare or nil
@@ -448,15 +450,26 @@ function Search(depth, x, y, walkingStep, swingStep, worth, worthLeft)
     end
 end
 
+-- Returns In Which Step A Hit That Does This Much Damage Can Take A Creep First, If None Can Land Before The Given Step, Or "math.huge" If The Creep Is Dead By Then
+local function FindFirstStep(creep, landingStep, damage)
+    local step = max(landingStep, FindFall(creep, true, damage))
+
+    if step >= stepCount or select(2, GetHealth(creep, step)) <= 0 then
+        return math.huge
+    end
+
+    return step
+end
+
 -- Returns The Creep That Any Hero Can Take First, And In Which Step, Or Nothing If None Can Take One
 local function FindFirstTaking(candidates)
     local first, firstStep = nil, stepCount
 
     for _, creep in ipairs(candidates) do
-        local step = max(creep.landingStep, FindFall(creep, true, creep.highest))
+        local step = FindFirstStep(creep, creep.newLandingStep, creep.highest)
 
         for _, threat in ipairs(creep.threats) do
-            step = min(step, max(threat.step, FindFall(creep, true, threat.damage)))
+            step = min(step, FindFirstStep(creep, threat.step, threat.damage))
         end
 
         if step < firstStep then
