@@ -31,8 +31,9 @@ local longestWalk = 1.2
 -- Whoever Has Hit The Hero May Do So Again For This Long, In Milliseconds
 local hitTime = 5000
 
--- How The Hero Is In This Frame
+-- How The Hero Is In This Frame, And How Much Of Its Health Is Left Once Everything Has Landed That Is In The Air
 local hero, current, maximum, healing = nil, 0, 0, 0
+local remaining = 0
 local lastHitTime
 
 -- What Never Changes In A Match: The Healing Well Of The Team, And What Each Kind Of Item Does
@@ -45,11 +46,11 @@ local effects = {}
 
 -- Returns What It Costs The Hero To Take This Much Damage, Which Is More Than Anything If The Hero Dies Of It
 function health.GetCost(damage)
-    if damage >= current then
+    if damage >= remaining then
         return math.huge
     end
 
-    return healthWorth * math.log(current / (current - damage))
+    return healthWorth * math.log(remaining / (remaining - damage))
 end
 
 -----------------------------------------------------------------------------
@@ -249,15 +250,15 @@ local function IsWorthTheWay()
     return -healthWorth * math.log(share) > health.secondWorth * (2 * walkingSeconds + (1 - share) / well.rate)
 end
 
--- Returns What It Costs To Go Home By A Place, With What The Hero Loses Until It Is Some Way Past It
+-- Returns What It Costs To Go Home By A Place, With What The Hero Loses Until It Is Some Way Past It, And How Much Damage It Takes Until Then On Average
 local function GetCostOfWay(place, now, position, distance)
     local length, left = Vector3.Distance2D(position, place), Vector3.Distance2D(place, well.position)
     local nextPlace = place + (well.position - place) * math.min(1, detour / math.max(1, left))
     local speed = hero:GetMoveSpeed()
+    local damage, average = object.positioning.GetDamageOnWay(position, place, now)
+    local nextDamage, nextAverage = object.positioning.GetDamageOnWay(place, nextPlace, now + length / speed * 1000)
 
-    return health.secondWorth * (length + left - distance) / speed
-        + object.positioning.GetLossOnWay(position, place, now)
-        + object.positioning.GetLossOnWay(place, nextPlace, now + length / speed * 1000)
+    return health.secondWorth * (length + left - distance) / speed + health.GetCost(damage + nextDamage), average + nextAverage
 end
 
 -- Returns Whether The Hero Can Walk To A Place Without Going Around Much
@@ -267,7 +268,7 @@ local function IsReachable(place, position)
     return length ~= nil and length <= Vector3.Distance2D(position, place) * longestWalk
 end
 
--- Returns Where The Hero Goes To Get Home, Which Is Around The Creeps Of The Enemy If They Stand In Its Way, And Where It Stays Once It Is There, Or Nothing If It Would Die On Every Way
+-- Returns Where The Hero Goes To Get Home, Which Is Around The Creeps Of The Enemy If They Stand In Its Way, And Where It Stays Once It Is There; If It Would Die On Every Way, It Takes The One With The Least Damage
 function health.GetWayHome()
     local now, position = HoN.GetGameTime(), hero:GetPosition()
     local distance = Vector3.Distance2D(position, well.position)
@@ -276,29 +277,28 @@ function health.GetWayHome()
         wayPoint = nil
 
         return position
-    elseif now < nextWaySearchingTime then
+    elseif wayPoint ~= nil and now < nextWaySearchingTime then
         return wayPoint
     end
 
     nextWaySearchingTime = now + waySearchingInterval
 
     -- Two Ways Can Cost Nearly The Same, And The Hero Must Not Turn Around Between Them
-    if wayPoint ~= nil and wayPoint ~= well.position and Vector3.Distance2D(position, wayPoint) > arrivingDistance and GetCostOfWay(wayPoint, now, position, distance) <= wayCost then
+    if wayPoint ~= nil and wayPoint ~= well.position and wayCost < math.huge and Vector3.Distance2D(position, wayPoint) > arrivingDistance and GetCostOfWay(wayPoint, now, position, distance) <= wayCost then
         return wayPoint
     end
 
     local direction = (well.position - position) / distance
     local length = math.min(distance, detour)
-
-    wayPoint, wayCost = nil, math.huge
+    local leastAverage
 
     for _, angle in ipairs { 0, 45, -45, 90, -90, 135, -135 } do
         local cosine, sine = math.cos(math.rad(angle)), math.sin(math.rad(angle))
         local place = position + Vector3.Create(direction.x * cosine - direction.y * sine, direction.y * cosine + direction.x * sine) * length
-        local cost = GetCostOfWay(place, now, position, distance)
+        local cost, average = GetCostOfWay(place, now, position, distance)
 
-        if cost < wayCost and (angle == 0 or IsReachable(place, position)) then
-            wayPoint, wayCost = angle == 0 and well.position or place, cost
+        if angle == 0 or (cost < wayCost or cost == wayCost and average < leastAverage) and IsReachable(place, position) then
+            wayPoint, wayCost, leastAverage = angle == 0 and well.position or place, cost, average
         end
 
         -- Nothing Is Shorter Than The Straight Way
@@ -319,11 +319,37 @@ end
 function health.Decide()
     if hero == nil or not health.GetWell() then
         isGoingHome = false
+    elseif object.positioning.IsDeadly() then
+        isGoingHome = true
     elseif isGoingHome then
         isGoingHome = current < maximum * healthyShare
     elseif current < maximum * healthyShare then
-        isGoingHome = object.positioning.IsDeadly() or IsWorthTheWay()
+        isGoingHome = IsWorthTheWay()
     end
+
+    if not isGoingHome then
+        wayPoint = nil
+    end
+end
+
+-- Returns How Much Damage Is On Its Way To The Hero, As Far As The Bot Can Know, From Attacks That Were Launched Already
+local function GetComingDamage()
+    local scene, damage, sources = object.forecast.GetScene(), 0, {}
+    local heroActor = scene ~= nil and scene.byUnit[hero] or nil
+
+    for _, projectile in ipairs(heroActor ~= nil and scene.projectiles[hero] or {}) do
+        local source = scene.byUnit[projectile.source]
+
+        -- A Shot Can Be Shown As Several Projectiles
+        if source ~= nil and source.projectileNames[projectile.typeName] and not sources[source] then
+            local _, highest = object.sight.GetHit(source, heroActor)
+
+            damage = damage + (highest < math.huge and highest or 0)
+            sources[source] = true
+        end
+    end
+
+    return damage
 end
 
 -- Takes In How The Hero Is, Which Is To Be Called In Every Frame Before The Questions Above
@@ -337,6 +363,7 @@ function health.Update()
     end
 
     current, maximum, healing = hero:GetHealth(), hero:GetMaxHealth(), hero:GetHealthRegen()
+    remaining = math.max(1, current - GetComingDamage())
 
     for _, event in ipairs(object.brain.events) do
         if event.Type == 'Damage' and (event.SourceUnit == nil or event.SourceUnit:IsHero() or event.SourceUnit:IsBuilding()) then

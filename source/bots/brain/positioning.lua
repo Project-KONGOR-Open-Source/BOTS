@@ -245,7 +245,7 @@ local function FindReachOnWay(fromX, fromY, toX, toY, x, y, reach)
 end
 
 -- Returns How Much Damage A Tower Does To A Hero At Most That Walks Past It On A Straight Way, Once Nobody Keeps It Busy Any More, Or At Once If That Does Not Count
-local function GetDamageOnWay(danger, fromX, fromY, toX, toY, startTime, isKeptBusy)
+local function GetDamageOfTowerOnWay(danger, fromX, fromY, toX, toY, startTime, isKeptBusy)
     local beginning, ending, nearest = FindReachOnWay(fromX, fromY, toX, toY, danger.x, danger.y, danger.range + danger.corner)
 
     if beginning == nil then
@@ -272,7 +272,7 @@ local function GetDamageOf(danger, x, y, arrivalTime, leavingTime, tolerance)
         walkingTime = max(0, gap - danger.range) / danger.speed
     elseif gap > danger.range then
         -- The Hero Can Pass The Tower On Its Way To The Place, And On Its Way Back, When Nobody Knows Whether The Creeps That Keep The Tower Busy Still Live
-        return GetDamageOnWay(danger, heroX, heroY, x, y, now, true) + (retreat ~= nil and GetDamageOnWay(danger, x, y, retreat.x, retreat.y, leavingTime) or 0)
+        return GetDamageOfTowerOnWay(danger, heroX, heroY, x, y, now, true) + (retreat ~= nil and GetDamageOfTowerOnWay(danger, x, y, retreat.x, retreat.y, leavingTime) or 0)
     else
         -- The Hero Has To Walk Into The Reach Of A Tower And Out Of It Again, Which Takes Longer From Behind The Tower
         local reach, shortest = danger.range + danger.corner, danger.range - gap
@@ -355,15 +355,15 @@ function positioning.GetLoss(x, y, arrivalTime, leavingTime)
     return AddLosses(x, y, arrivalTime, leavingTime, 0, huge)
 end
 
--- Returns What The Hero Loses At Most On A Straight Way That It Begins At This Time
-function positioning.GetLossOnWay(from, to, startTime)
+-- Returns How Much Damage The Hero Takes At Most On A Straight Way That It Begins At This Time, And How Much It Takes On Average, Which Tells Two Ways Apart That Are Both Deadly
+function positioning.GetDamageOnWay(from, to, startTime)
     local distance = Vector3.Distance2D(from, to)
     local pieceCount = ceil(distance / pieceLength)
-    local pieceTime = distance / pieceCount / heroSpeed
-    local damage = 0
+    local pieceTime = distance / max(1, pieceCount) / heroSpeed
+    local highest, average = 0, 0
 
     if PassesUnseenTower(from.x, from.y, to.x, to.y) then
-        return huge
+        return huge, huge
     end
 
     for _, danger in ipairs(dangers) do
@@ -378,10 +378,11 @@ function positioning.GetLossOnWay(from, to, startTime)
             end
         end
 
-        damage = damage + danger.damage * ceil(noticedTime / danger.cooldown)
+        highest = highest + danger.damage * ceil(noticedTime / danger.cooldown)
+        average = average + danger.damage * noticedTime / danger.cooldown
     end
 
-    return health.GetCost(damage)
+    return highest, average
 end
 
 -- Takes In Who Could Attack The Hero, Which Is To Be Called In Every Frame Before The Questions About Places
@@ -391,7 +392,7 @@ function positioning.Update()
     hero = object:GetHeroUnit()
 
     if scene == nil or scene.byUnit[hero] == nil then
-        hero, dangers, unseenTowers, towerFronts, chosen, place, focus, retreat, nextLookingTime = nil, {}, {}, {}, nil, nil, nil, nil, 0
+        hero, dangers, unseenTowers, towerFronts, chosen, place, focus, retreat, isDeadly, nextLookingTime = nil, {}, {}, {}, nil, nil, nil, nil, false, 0
 
         return
     end
@@ -647,6 +648,8 @@ function positioning.GetPlace()
     local goal = targets[1] or focus
 
     if goal == nil then
+        isDeadly = false
+
         return place
     end
 
@@ -657,6 +660,9 @@ function positioning.GetPlace()
     isDeadly = best == nil
 
     if best == nil then
+        -- Where No Place Is Any Good, The Hero At Least Does Not Stay
+        chosen, place = nil, retreat or place
+
         return place
     elseif chosen == nil or best.x ~= chosen.x or best.y ~= chosen.y then
         -- A Hero That Stays Knows Where It Is

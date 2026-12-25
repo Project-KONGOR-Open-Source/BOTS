@@ -317,8 +317,69 @@ function checks.Tower_That_Nobody_Sees_Counts_Too()
     local now = HoN.GetGameTime()
 
     Expect('what it costs to stand under the tower', object.positioning.GetLoss(place.x, place.y, now, now), math.huge)
-    Expect('what it costs to walk past the tower', object.positioning.GetLossOnWay(start, tower:GetPosition() - direction * 1500, now), math.huge)
+    Expect('what it costs to walk past the tower', object.health.GetCost(object.positioning.GetDamageOnWay(start, tower:GetPosition() - direction * 1500, now)), math.huge)
     Expect('what it costs to stand far away', object.positioning.GetLoss(start.x, start.y, now, now), 0)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Runs_Although_It_Would_Die_Everywhere()
+    local tower, direction = GetEnemyTower()
+    local position = tower:GetPosition()
+    local start = position + direction * 150
+    local hero = PutHero(object, position + direction * 1500, function() return position + direction * 300 end)
+    local Act = object.brain.Act
+    local guardIDs = {}
+
+    Replace(object.health, 'UseItem', function() return false end)
+    object.brain.Act = function() end
+    object:Order(hero, 'Hold')
+
+    for index = 1, 2 do
+        guardIDs[index] = select(2, SpawnCreep(object:GetTeam(), 'Melee', position + direction * 450 + Vector3.Create(-direction.y, direction.x) * (index * 200 - 300)))
+    end
+
+    -- The Hero Is Under The Tower While That Is Busy With Creeps, Which Die Sooner Than Anybody Could Foresee
+    WaitFor('the tower to be busy', 5, function() return tower:GetAttackTarget() ~= nil end)
+    Testing.SetPosition(GetHeroID(object), start.x, start.y)
+
+    local damage = WaitFor('the tower to come into sight', 2, function() return select(2, object.attack.GetDamage(tower, hero)) end)
+
+    LowerHealth(hero, GetHeroID(object), damage * 1.5)
+    WaitUntil(HoN.GetGameTime() + 400)
+    start = hero:GetPosition()
+
+    for _, guardID in ipairs(guardIDs) do
+        Testing.Delete(guardID)
+    end
+
+    object.brain.Act = Act
+    WaitUntil(HoN.GetGameTime() + 1000)
+
+    if Vector3.Distance2D(hero:GetPosition(), start) < 150 then
+        error('the hero has walked only ' .. Vector3.Distance2D(hero:GetPosition(), start) .. ' away from where it dies')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Shot_In_The_Air_Counts_As_A_Hit()
+    local tower, direction = GetEnemyTower()
+    local place = tower:GetPosition() + direction * 600
+    local hero = PutHero(object, place, function() return place end)
+    local damage = WaitFor('the tower to come into sight', 2, function() return select(2, object.attack.GetDamage(tower, hero)) end)
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+    Expect('whether a hit is survived before the shot', object.health.GetCost(hero:GetHealth() - damage / 2) < math.huge, true)
+
+    WaitFor('a shot at the hero', 10, function()
+        for _, projectile in ipairs(HoN.GetProjectiles(place, 1500)) do
+            if projectile.target == hero then
+                return true
+            end
+        end
+    end)
+
+    Expect('whether the same hit is survived with the shot', object.health.GetCost(hero:GetHealth() - damage / 2) < math.huge, false)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
