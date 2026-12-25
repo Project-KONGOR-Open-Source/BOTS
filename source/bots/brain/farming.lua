@@ -32,7 +32,7 @@ local preparingCost = 0.1
 -- Which Share Of A Creep's Worth Another Plan Has To Be Better To Break Off A Swing At It; The Forecast Changes A Little Whenever An Enemy Hero Begins A Swing Or Breaks One Off, Which Must Not Turn The Plan Over
 local stayingShare = 0.2
 
--- How Many Swings Are Planned, How Many Hits Can Prepare One Creep, And How Many Orders Of Swings At All Creeps Are Tried In A Frame At Most
+-- How Many Swings Are Planned, How Many Hits Can Prepare One Creep, And How Many Orders Of Swings Each Of The Two Searches Of A Frame Tries At Most
 local swingLimit, preparingLimit, searchLimit = 4, 3, 150
 
 local ceil, floor, max, min, sqrt = math.ceil, math.floor, math.max, math.min, math.sqrt
@@ -465,17 +465,16 @@ function farming.Plan()
 
     local worthLeft = 0
 
-    for _, creep in ipairs(creeps) do
-        worthLeft = worthLeft + creep.judgedWorth
-    end
-
     bestWorth, bestCount, searchCount = 0, 0, 0
 
     -- Plans For Each Creep Alone Before It Plans For All Of Them, With The Hits In Advance That The Creep Needs, So That The Best One Is Not Left Out If The Search Has To Stop Early
     for _, creep in ipairs(creeps) do
         -- With The Margin For A Swing That Has Begun, A Creep Can Count For More Than Its Worth
+        local highestWorth = (creep.unit == swungAtUnit and 1 + stayingShare or 1) * creep.judgedWorth
+
         onlyCreep = creep
-        Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, (1 + stayingShare) * creep.judgedWorth)
+        worthLeft = worthLeft + highestWorth
+        Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, highestWorth)
     end
 
     onlyCreep, searchCount = nil, 0

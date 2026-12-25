@@ -168,6 +168,11 @@ local function ControlHealth(healths)
     end)
 end
 
+-- Returns A Health For "ControlHealth" That Stays The Same Until The Creep Dies, Always As Far Ahead
+local function DieIn(delay, health)
+    return function(time) return time < HoN.GetGameTime() + delay and health or 0 end
+end
+
 -- Has Each Enemy Hero Do A Little More Than Half Of The Damage That This Hero Does At Most, Which The Function Returns
 local function WeakenEnemies(hero, creep)
     local GetDamage = object.attack.GetDamage
@@ -182,6 +187,31 @@ local function WeakenEnemies(hero, creep)
     end)
 
     return damage
+end
+
+-- Has The Hero Of This Bot Begin A Swing At The First Of Several Ranged Creeps That Are Worth This Much, And Returns Them, With The Numbers By Which "Testing" Knows Them, The Healths That The Check Chooses, And A Health That One Hit Takes
+local function BeginSwing(worths)
+    local hero = SendToArena(object)
+    local healths, descriptions, worthsByCreep = {}, {}, {}
+
+    ControlHealth(healths)
+    Replace(object.brain, 'Act', function() end)
+    Replace(object.attack, 'GetBounty', function(creep) return 0, worthsByCreep[creep] end)
+
+    for index = 0, #worths - 1 do
+        table.insert(descriptions, { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * (200 + index % 5 * 80) + north * (math.floor(index / 5) * 80 - 160) })
+    end
+
+    local creeps, entityIDs = SpawnCreeps(descriptions)
+
+    for index, creep in ipairs(creeps) do
+        worthsByCreep[creep] = worths[index]
+    end
+
+    object:OrderEntity(hero, 'Attack', creeps[1])
+    WaitFor('the swing', 5, function() return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creeps[1] end)
+
+    return creeps, entityIDs, healths, object.attack.GetDamage(hero, creeps[1]) * 0.8
 end
 
 local function IsDead(creep)
@@ -447,11 +477,6 @@ function checks.Hit_In_Advance_Is_Found_In_A_Crowd()
     local preparedCreep = table.remove(creeps)
     local damage = object.attack.GetDamage(hero, preparedCreep)
 
-    -- Returns A Health That Stays The Same Until The Creep Dies, Always As Far Ahead
-    local function DieIn(delay, health)
-        return function(time) return time < HoN.GetGameTime() + delay and health or 0 end
-    end
-
     -- The Hero Has Two Swings Before All Creeps Die: Either For Two Of The Many Own Ones, Or For The Enemy's One, Which Is Worth More Than Both, And Takes Two Hits
     for _, creep in ipairs(creeps) do
         healths[creep] = DieIn(3000, object.attack.GetDamage(hero, creep) * 0.8)
@@ -462,8 +487,48 @@ function checks.Hit_In_Advance_Is_Found_In_A_Crowd()
 
     local swing = object.brain.plan[1]
 
+    Expect('whether a swing is planned', swing ~= nil, true)
     Expect('whether the hero swings at the creep that is worth the most', swing.target == preparedCreep, true)
     Expect('whether the first hit takes it', swing.takes, false)
+
+    for _, entityID in ipairs(entityIDs) do
+        Testing.Delete(entityID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Plan_Goes_On_After_A_Begun_Swing()
+    local creeps, entityIDs, healths, damage = BeginSwing { 100, 10 }
+
+    -- What Is Left After The Swing Is Worth Less Than The Margin That Speaks For It
+    healths[creeps[1]], healths[creeps[2]] = DieIn(1200, damage), DieIn(5500, damage)
+    coroutine.yield()
+    Expect('how many swings are planned', #object.brain.plan, 2)
+    Expect('whether the second one is at the other creep', object.brain.plan[2].target == creeps[2], true)
+
+    for _, entityID in ipairs(entityIDs) do
+        Testing.Delete(entityID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Begun_Swing_Goes_On_In_A_Crowd()
+    local worths = { 95, 100 }
+
+    for index = 3, 22 do
+        worths[index] = 1
+    end
+
+    local creeps, entityIDs, healths, damage = BeginSwing(worths)
+
+    -- The Hero Can Take Only One Of The First Two Creeps, And The Many Orders In Which It Can Take The Others After The Second One Use Up The Search
+    for index, creep in ipairs(creeps) do
+        healths[creep] = DieIn(index == 1 and 1250 or index == 2 and 1200 or 5500, damage)
+    end
+
+    coroutine.yield()
+    Expect('whether a swing is planned', #object.brain.plan > 0, true)
+    Expect('whether the first one is that which has begun', object.brain.plan[1].target == creeps[1], true)
 
     for _, entityID in ipairs(entityIDs) do
         Testing.Delete(entityID)
