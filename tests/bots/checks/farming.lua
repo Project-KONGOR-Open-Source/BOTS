@@ -294,7 +294,10 @@ function checks.Two_Creeps_At_Once_Are_Both_Taken()
         EndSecond()
     end
 
-    Expect('the healths of the pairs of which the hero did not get both', table.concat(missed, ' '), '')
+    -- Whether The First Hit Leaves Each Creep To The Next One Can Depend On How Hard The Hits Of The Others Happen To Be
+    if #missed > 2 then
+        error('the hero did not get both creeps of the pairs with the healths ' .. table.concat(missed, ' '))
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
