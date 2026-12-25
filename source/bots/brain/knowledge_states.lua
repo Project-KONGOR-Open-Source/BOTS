@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local shared = object.knowledge.shared
 
-local Calculate, IsZero, MakeList, MakeSet, MakeUnknown, MakeValue, ReadNumbers = shared.Calculate, shared.IsZero, shared.MakeList, shared.MakeSet, shared.MakeUnknown, shared.MakeValue, shared.ReadNumbers
+local Calculate, IsAlike, IsZero, MakeList, MakeSet, MakeUnknown, MakeValue, ReadNumbers = shared.Calculate, shared.IsAlike, shared.IsZero, shared.MakeList, shared.MakeSet, shared.MakeUnknown, shared.MakeValue, shared.ReadNumbers
 local ReadTexts, Split = shared.ReadTexts, shared.Split
 local ApplyModifiers = shared.ApplyModifiers
 local AddEffect, AddUnread, MakeArea, Put, ReadChanges, user = shared.AddEffect, shared.AddUnread, shared.MakeArea, shared.Put, shared.ReadChanges, shared.user
@@ -15,6 +15,36 @@ local stateEvents = MakeSet('onspawn oninflict onframe onimpact onexpired onrefr
 
 local ApplyAuras
 
+-- The Actions Whose Amount Can Be Another One When A State Is Renewed
+local amountActions = MakeSet('changehealth damage givemana heal manaburn push takemana')
+
+-- Returns Whether A Script Has An Action That Is Just The Same
+local function HasSameAction(children, action)
+    for _, node in ipairs(children) do
+        if node.name == action.name and IsAlike(node.attributes, action.attributes) or HasSameAction(node.children, action) then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Returns Whether Each Amount Of A Script Comes From Another One As Well
+local function HasSameAmounts(children, others)
+    for _, node in ipairs(children) do
+        if amountActions[node.name:lower()] and not HasSameAction(others, node) or not HasSameAmounts(node.children, others) then
+            return false
+        end
+    end
+
+    return true
+end
+
+-- Returns Whether Somebody Who Is In A State Already Gets Its Amounts In Full Again When It Is Renewed; What Comes With An Attack Is Read As It Is Then As Well
+local function RenewsAmounts(events, trigger)
+    return events.onrefresh ~= nil and HasDeeds(events.onrefresh.children) and (trigger ~= nil or events.oninflict == nil or HasSameAmounts(events.oninflict.children, events.onrefresh.children))
+end
+
 -- Adds What The Attributes Of A State Do To Its Unit, For As Long As It Is There
 local function AddChanges(definition, attributes, target, span, context, former, levels)
     local effect, unread = ReadChanges(attributes, levels)
@@ -22,6 +52,13 @@ local function AddChanges(definition, attributes, target, span, context, former,
     -- What Is Only For Its Own Helpers Matters To Nobody
     for _, name in ipairs(target.role ~= 'unit' and unread or {}) do
         AddUnread(name)
+    end
+
+    -- A Slow That Falls Or Rises Can Be Over With That Before The State Is
+    local slowDuration = effect ~= nil and effect.slowAtEnd ~= nil and ReadNumbers(attributes.movespeedslowduration, levels) or nil
+
+    if slowDuration ~= nil and not IsZero(slowDuration) and (span == nil or not IsAlike(span, slowDuration)) then
+        AddUnread('movespeedslowduration')
     end
 
     if effect ~= nil then
@@ -92,8 +129,8 @@ local function ApplyState(typeName, target, duration, node, environment, levels,
             span = environment.context.span or nil
         end
 
-        -- One That Is Stacked Comes Again Although It Is There, And Some Do Something Each Time That They Are Renewed
-        local canRepeat = node ~= nil and node.attributes.stack == 'true' or definition.events.onrefresh ~= nil and HasDeeds(definition.events.onrefresh.children)
+        -- One That Is Stacked Comes Again Although It Is There
+        local canRepeat = node ~= nil and node.attributes.stack == 'true' or RenewsAmounts(definition.events, context.trigger)
 
         context = Change(context, {
             span = span or false, hits = false, isEachStep = false, isInArea = false,

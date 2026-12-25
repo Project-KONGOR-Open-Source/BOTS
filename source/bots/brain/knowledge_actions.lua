@@ -6,7 +6,7 @@ local actions = shared.actions
 
 local Calculate, Copy, IsBelowZero, IsZero, MakeList, MakeUnknown, MakeValue = shared.Calculate, shared.Copy, shared.IsBelowZero, shared.IsZero, shared.MakeList, shared.MakeUnknown, shared.MakeValue
 local ReadNumbers, ReadTexts = shared.ReadNumbers, shared.ReadTexts
-local AddAmount, AddEffect, AddUnread, MakeArea, Put, user = shared.AddAmount, shared.AddEffect, shared.AddUnread, shared.MakeArea, shared.Put, shared.user
+local AddAmount, AddEffect, AddUnread, GetRelation, MakeArea, Put, user = shared.AddAmount, shared.AddEffect, shared.AddUnread, shared.GetRelation, shared.MakeArea, shared.Put, shared.user
 local AddCondition, Appear, Change, Delay, ForEach, GetPlace, GetTarget = shared.AddCondition, shared.Appear, shared.Change, shared.Delay, shared.ForEach, shared.GetPlace, shared.GetTarget
 local GetViewer, ReadLevels, ReadResult, ReadValue, Resolve, ResolveObject, RunEvent = shared.GetViewer, shared.ReadLevels, shared.ReadResult, shared.ReadValue, shared.Resolve, shared.ResolveObject, shared.RunEvent
 local ApplyState = shared.ApplyState
@@ -159,7 +159,10 @@ local function ScaleDamage(node, environment, scale)
 
     local name = isTaken and 'incomingdamagemultiplier' or 'outgoingdamagemultiplier'
     local change = Calculate('sub', scale, MakeValue(1))
-    local effect = { [IsBelowZero(change) == isTaken and 'strengthens' or 'weakens'] = { [name] = change.known } }
+    local known = { known = change.known }
+    -- The Known Part Says On Which Side It Is, If There Is One
+    local isLess = IsBelowZero(IsZero(known) and change or known)
+    local effect = { [isLess == isTaken and 'strengthens' or 'weakens'] = { [name] = change.known } }
 
     if change.unknown ~= nil then
         effect.unknown = { [name] = change.unknown }
@@ -301,6 +304,9 @@ function actions.areaofeffect(node, environment)
 
     if IsLeftOut(ignored, met) then
         met.isForOthers = true
+    elseif ignored ~= nil and met ~= nil and ignored.radius ~= nil and GetRelation(ignored, met) ~= 'enemy' then
+        -- Whoever Else Was Met Before Is Not Met Now, And Nobody Knows Who That Is
+        environment.context = AddCondition(formerContext, 'is not ' .. attributes.ignore:lower())
     end
 
     -- Creeps, Trees, And Helpers Are Met As Well; What Is Done To Them Is Left Out, And What They Do To A Hero Needs Them To Be There

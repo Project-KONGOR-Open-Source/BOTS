@@ -5,7 +5,7 @@ local checks = object.checks
 local checking = object.checking
 local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
 
--- What The Abilities Of The Checks' Five Heroes Do, And Some Abilities And Items Of Other Kinds, Read From Their Definitions By Hand; A Number Alone Holds For Every Level, And The Order Of The Effects Means Nothing
+-- What The Abilities Of The Checks' Five Heroes Do, And Some Abilities And Items Of Other Kinds, Read From Their Definitions By Hand; A Number Alone Holds For Every Level, And The Order Of The Effects Means Nothing; "with" Is A Modifier With Which The Ability Is Read
 local knownAbilities = {
     -- An Area Which Slows Less And Less
     Ability_Frosty1 = {
@@ -96,7 +96,7 @@ local knownAbilities = {
     },
     -- An Area That Goes With The Hero, Who Cannot Be Seen, And Whom Projectiles In Flight No Longer Find
     Ability_Magmar2 = {
-        use = 'self', targets = 'nonneutral_enemy_units', levels = 4, unread = { 'dispelonaction', 'unitwalking' },
+        use = 'self', targets = 'nonneutral_enemy_units', levels = 4, unread = { 'dispelonaction' },
         cooldown = { 40000, 30000, 20000, 10000 }, manaCost = { 60, 50, 40, 30 }, castTime = 0, castActionTime = 0, channelTime = 60000,
         effects = {
             { kind = 'disjoint', on = 'self', delay = 0 },
@@ -218,7 +218,7 @@ local knownAbilities = {
     },
     -- A Jump Whose Last State Does Everything When It Ends, Which Is At Once; The Burning Has The Level Of Another Ability
     Ability_Apex1 = {
-        use = 'position', targets = 'enemy_units', levels = 4, unread = { 'treewalking', 'unitwalking' },
+        use = 'position', targets = 'enemy_units', levels = 4,
         cooldown = 12000, manaCost = { 65, 80, 95, 110 }, range = 600, castTime = 300, castActionTime = 200,
         effects = {
             { kind = 'move', on = 'self', speed = 2200, delay = 0 },
@@ -359,7 +359,7 @@ local knownAbilities = {
     },
     -- An Area For Allies In Which The Hero Gets More Than The Others, If It Is In There
     Ability_Valkyrie3 = {
-        use = 'self', targets = 'ally_units', levels = 4, unread = { 'unitwalking' },
+        use = 'self', targets = 'ally_units', levels = 4,
         cooldown = { 25000, 22000, 19000, 16000 }, manaCost = { 40, 35, 30, 20 }, range = { 600, 700, 800, 900 }, castTime = 1000, castActionTime = 0,
         effects = {
             { kind = 'disjoint', on = 'self', delay = 0 },
@@ -367,6 +367,89 @@ local knownAbilities = {
             { kind = 'state', on = 'self', delay = 0, duration = 0, disables = { stunned = true }, unknown = { duration = { removal = false } } },
             { kind = 'state', on = 'self', condition = 'self', speed = 1200, delay = 0, duration = 10000, strengthens = { attackspeed = { 0.1, 0.2, 0.3, 0.4 }, movespeedmultiplier = { 0.05, 0.1, 0.15, 0.2 } } },
             { kind = 'state', on = 'allies', around = 'target', radius = 800, condition = 'not (self)', speed = 1200, delay = 0, duration = 5000, strengthens = { attackspeed = { 0.1, 0.2, 0.3, 0.4 }, movespeedmultiplier = { 0.05, 0.1, 0.15, 0.2 } } }
+        }
+    },
+    -- An Area Without A Border That Can Be Seen: Whoever Gets Away From Where It Began Is Held For A Moment By A Second One Around The First, For Which It Has To Be The Same Unit
+    Ability_DiseasedRider2 = {
+        use = 'position', targets = 'enemy_units', levels = 4,
+        cooldown = { 24000, 20000, 16000, 12000 }, manaCost = { 85, 90, 95, 100 }, range = 900, castTime = 300, castActionTime = 300,
+        effects = {
+            { kind = 'damage', on = 'area', around = 'target', radius = 250, delay = 650, amount = { 40, 60, 80, 100 }, type = 'Magic' },
+            { kind = 'state', on = 'area', around = 'target', radius = 250, delay = 650, duration = 4000, weakens = { magicarmor = { -1, -2, -3, -4 } }, unknown = { duration = { removal = false } } },
+            { kind = 'push', on = 'area', around = 'target', radius = 250, condition = 'not (hasmodifier PlagueRider_W_PushImmunity)', delay = 650, duration = 4000, amount = -120, unknown = { duration = { removal = false } } },
+            { kind = 'push', on = 'area', around = 'target', radius = 250, condition = 'hasmodifier PlagueRider_W_ImmobilePush', delay = 650, duration = 4000, amount = -2000, unknown = { duration = { removal = false } } },
+            { kind = 'state', on = 'area', around = 'target', radius = 700, areaDuration = 4000, condition = 'hasstate state_diseasedrider_ability2_effect and self', delay = 650, duration = 500, disables = { immobilised = true }, unknown = { duration = { removal = false } } }
+        }
+    },
+    -- An Aura Around Everybody, Which Brings Mana As Soon As One Of Them Is Killed By A Friend Of The Hero; Without The Modifier, Which It Has While It Is Switched On, It Only Collects Charges
+    Ability_HellDemon3 = {
+        with = 'soulreaper_ability3_Toggled', use = 'unit', targets = 'ally_heroes', levels = 4,
+        cooldown = 0, manaCost = 0, range = 600, castTime = 500, castActionTime = 0,
+        effects = {
+            { kind = 'mana', on = 'target', delay = 0, amount = 0, unknown = { amount = { charges = { 10, 20, 30, 40 } } } },
+            { kind = 'mana', on = 'self', condition = 'charges gt 0', delay = 0, amount = 0, unknown = { amount = { charges = { 10, 20, 30, 40 } } } },
+            { kind = 'mana', on = 'self', trigger = 'death', condition = 'ally_objects_deadalive', delay = 0, amount = { 10, 20, 30, 40 } }
+        }
+    },
+    -- Five Areas In A Row, Of Which Each After The First Does Less To Whoever Has Been In One Before; Each Slows A Little More
+    Ability_Midas1 = {
+        use = 'position', levels = 4,
+        cooldown = 16000, manaCost = { 115, 130, 145, 160 }, range = 1000, castTime = 200, castActionTime = 200,
+        effects = {
+            { kind = 'damage', on = 'line', around = 'self', length = 200, radius = 175, delay = 250, amount = { 100, 140, 180, 220 }, type = 'Magic' },
+            { kind = 'damage', on = 'line', around = 'self', length = 400, radius = 175, delay = 500, amount = { 100, 140, 180, 220 }, isAgain = true, type = 'Magic' },
+            { kind = 'damage', on = 'line', around = 'self', length = 600, radius = 175, delay = 750, amount = { 100, 140, 180, 220 }, isAgain = true, type = 'Magic' },
+            { kind = 'damage', on = 'line', around = 'self', length = 800, radius = 175, delay = 1000, amount = { 100, 140, 180, 220 }, isAgain = true, type = 'Magic' },
+            { kind = 'damage', on = 'line', around = 'self', length = 1000, radius = 175, delay = 1250, amount = { 100, 140, 180, 220 }, isAgain = true, type = 'Magic' },
+            { kind = 'state', on = 'line', around = 'self', length = 200, radius = 175, delay = 250, duration = 4000, slow = 0, unknown = { slow = { charges = 0.1 } } },
+            { kind = 'state', on = 'line', around = 'self', length = 400, radius = 175, delay = 500, duration = 4000, slow = 0, unknown = { slow = { charges = 0.1 } } },
+            { kind = 'state', on = 'line', around = 'self', length = 600, radius = 175, delay = 750, duration = 4000, slow = 0, unknown = { slow = { charges = 0.1 } } },
+            { kind = 'state', on = 'line', around = 'self', length = 800, radius = 175, delay = 1000, duration = 4000, slow = 0, unknown = { slow = { charges = 0.1 } } },
+            { kind = 'state', on = 'line', around = 'self', length = 1000, radius = 175, delay = 1250, duration = 4000, slow = 0, unknown = { slow = { charges = 0.1 } } }
+        }
+    },
+    -- An Area That Hits The Closest Enemy Again And Again, And All Others A Little, So Nobody Is Hit By Both At Once
+    Ability_Goldenveil1 = {
+        use = 'self', targets = 'visible_enemy_units', levels = 4,
+        cooldown = { 9000, 8000, 7000, 6000 }, manaCost = { 80, 100, 120, 140 }, castTime = 0, castActionTime = 0,
+        effects = {
+            { kind = 'damage', on = 'area', around = 'self', radius = 300, targetCount = 1, delay = 0, duration = 2750, hits = 12, amount = { 180, 300, 420, 540 }, type = 'Magic' },
+            { kind = 'damage', on = 'area', around = 'self', radius = 325, condition = 'is not ent0', delay = 0, duration = 2750, hits = 12, amount = { 42, 60, 78, 96 }, type = 'Magic' }
+        }
+    },
+    -- Flies Until It Meets An Enemy Or An Ally, With Whom The Hero Flies On; Whatever Happens Then Is Told For Both, But Only One Of Them Comes
+    Ability_Mumra4_Ally = {
+        use = 'position', targets = 'nonneutral_enemy_units_and_other_ally_heroes', levels = 3,
+        cooldown = 20000, manaCost = 150, range = { 2000, 2500, 3000 }, castTime = 100, castActionTime = 100,
+        effects = {
+            { kind = 'state', on = 'line', around = 'self', radius = 125, length = { 2000, 2500, 3000 }, targetCount = 1, side = 'enemy', speed = { 4000, 5000, 6000 }, delay = 0, duration = 500, disables = { stunned = true } },
+            { kind = 'damage', on = 'area', around = 'self', radius = 200, side = 'enemy', speed = { 4000, 5000, 6000 }, delay = 0, amount = { 75, 175, 275 }, type = 'Magic' },
+            { kind = 'state', on = 'area', around = 'self', radius = 200, side = 'enemy', speed = { 4000, 5000, 6000 }, delay = 0, duration = { 1000, 1500, 2000 }, disables = { stunned = true } },
+            { kind = 'move', on = 'self', side = 'enemy', speed = { 4000, 5000, 6000 }, delay = 0 },
+            { kind = 'state', on = 'self', side = 'enemy', speed = { 4000, 5000, 6000 }, delay = 0, duration = 0, disables = { stunned = true, silenced = true, disarmed = true, perplexed = true, immobilised = true }, strengthens = { invulnerable = true }, unknown = { duration = { removal = false } } },
+            { kind = 'damage', on = 'area', around = 'self', radius = 200, side = 'ally', speed = { 4000, 5000, 6000 }, delay = 0, amount = { 75, 175, 275 }, type = 'Magic' },
+            { kind = 'state', on = 'area', around = 'self', radius = 200, side = 'ally', speed = { 4000, 5000, 6000 }, delay = 0, duration = { 1000, 1500, 2000 }, disables = { stunned = true } },
+            { kind = 'move', on = 'self', side = 'ally', speed = { 4000, 5000, 6000 }, delay = 0 },
+            { kind = 'state', on = 'self', side = 'ally', speed = { 4000, 5000, 6000 }, delay = 0, duration = 0, disables = { stunned = true, silenced = true, disarmed = true, perplexed = true, immobilised = true }, strengthens = { invulnerable = true }, unknown = { duration = { removal = false } } }
+        }
+    },
+    -- Takes Less Damage From Behind, And Sends Out The Spikes Of Another Ability When It Has Taken Enough, Which Hurt More For Each Time That They Have Hit Before
+    Ability_Armadon3 = {
+        use = 'passive', levels = 4,
+        effects = {
+            { kind = 'state', on = 'self', trigger = 'always', condition = 'back_impact_angle le 100 and back_impact_angle + 0.55127 gt 0', delay = 0, strengthens = { incomingdamagemultiplier = { -0.179492, -0.269238, -0.358984, -0.44873 } }, unknown = { incomingdamagemultiplier = { back_impact_angle = false } } },
+            { kind = 'damage', on = 'area', around = 'self', radius = 650, trigger = 'damaged', condition = 'accumulator ge 130 and ability_level gt 0', speed = 2700, delay = 0, amount = { 20, 40, 60, 80 }, type = 'Physical', unknown = { level = { ability_level = false } } },
+            { kind = 'damage', on = 'area', around = 'self', radius = 650, trigger = 'damaged', condition = 'accumulator ge 130 and ability_level gt 0', speed = 2700, delay = 0, amount = { 20, 40, 60, 80 }, type = 'Physical', unknown = { amount = { charges = 25 }, level = { ability_level = false } } }
+        }
+    },
+    -- Slows Less And Less, But Is Over With That Long Before The State Ends
+    Ability_BabaYaga1 = {
+        use = 'unit', targets = 'enemy_units', levels = 4, unread = { 'movespeedslowduration' },
+        cooldown = { 15000, 12000, 9000, 6000 }, manaCost = { 80, 100, 120, 140 }, range = 500, castTime = 800, castActionTime = 450,
+        effects = {
+            { kind = 'damage', on = 'target', speed = 1000, delay = 0, amount = { 50, 75, 100, 125 }, type = 'Magic' },
+            { kind = 'state', on = 'target', speed = 1000, delay = 0, duration = 15000, slow = { 0.2, 0.3, 0.4, 0.5 }, slowAtEnd = 0 },
+            { kind = 'damage', on = 'target', speed = 1000, delay = 3000, duration = 12000, hits = 5, amount = { 75, 125, 200, 250 }, type = 'Magic' }
         }
     },
     -- Cannot Be Used For A Short Time After Damage
@@ -466,7 +549,7 @@ function checks.Known_Abilities_Are_Read_Right()
     local differences = {}
 
     for typeName, expected in pairs(knownAbilities) do
-        local reading = object.knowledge.Read(typeName)
+        local reading = object.knowledge.Read(typeName, expected.with and { [expected.with] = true })
 
         if reading then
             Compare(typeName, reading, expected, differences)
@@ -713,7 +796,7 @@ end
 function checks.Whole_Team_Reads_Each_Definition_Once()
     local GetDefinition = HoN.GetDefinition
     local brain = HoN.GetTeamBotBrain()
-    local count = 0
+    local count, askingCount = 0, 0
 
     Replace(brain, 'readings', {})
     Replace(object.knowledge, 'Update', function() end)
@@ -723,9 +806,17 @@ function checks.Whole_Team_Reads_Each_Definition_Once()
         return GetDefinition(typeName)
     end)
 
+    Replace(HoN, 'GetTeamBotBrain', function()
+        askingCount = askingCount + 1
+
+        return brain
+    end)
+
     local reading = brain.knowledge.Read('Ability_Frosty1')
 
     Expect('what the brain of the team reads first', reading.use, 'position')
+    -- The Game Writes A Warning Each Time When It Does
+    Expect('how often the brain of the team asked for itself', askingCount, 0)
     count = 0
     Expect('whether the bot gets the same table', object.knowledge.Read('Ability_Frosty1') == reading, true)
     Expect('how often a definition was asked for again', count, 0)
@@ -1185,10 +1276,12 @@ local function HasVisibleDisable(effect)
     return false
 end
 
--- Returns Whether An Effect On The Hero Has What This Attribute Of A State Does, Or Whether This State Comes With Something Else Than The Use
+-- Returns Whether An Effect On The Hero Has What This Attribute Of A State Does, Or Whether This State Is Told For Something That The Use Can Set Off
 local function IsToldOf(name, field, stateName, who, watched)
     for _, effect in ipairs(watched.effects) do
-        if effect.trigger ~= nil and effect.state ~= nil and effect.state:lower() == stateName:lower() then
+        local isSetOff = effect.trigger ~= nil and (effect.trigger == watched.trigger or effect.within ~= nil)
+
+        if isSetOff and effect.state ~= nil and effect.state:lower() == stateName:lower() then
             return true
         end
     end

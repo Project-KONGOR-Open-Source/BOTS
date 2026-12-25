@@ -64,6 +64,11 @@ local function GetRelation(source, target)
     return (source.side == 'enemy') == (target.side == 'enemy') and 'ally' or 'enemy'
 end
 
+-- Returns Whether Two Friends Can Be One And The Same, Which Nobody Knows Of Those Who Are Met By Different Areas
+local function CanBeSame(source, target)
+    return source ~= target and source.side == target.side and source.side ~= 'self'
+end
+
 -- Returns Whether A Target Scheme Applies, Or Nothing If A Match Decides It
 local function IsInScheme(name, source, target)
     if name == nil or name == '' then
@@ -184,6 +189,8 @@ local plainAttributes = MakeSet([[
 
     armorduration armormid armormidpos magicarmorduration magicarmorend magicarmormid magicarmormidpos movespeedduration movespeedmid movespeedmidpos
     movespeedslowduration movespeedslowend movespeedslowmid movespeedslowmidpos
+
+    buildingwalking cliffwalking deniable treewalking unitwalking
 
     allowcomponentsubstitutes allowdisassemble allowsharing autoassemble bindonpickup canusewardslot carryscheme category chargecost clonescheme components
     cost destroyonempty dropondeath initialstock initialstockdelay maxowned maxstock new nodrop nopurchase nosell nostash nosteal passcharges rechargeable
@@ -399,6 +406,7 @@ end
 shared.AddAmount = AddAmount
 shared.AddEffect = AddEffect
 shared.AddUnread = AddUnread
+shared.CanBeSame = CanBeSame
 shared.GetRelation = GetRelation
 shared.GetScheme = GetScheme
 shared.IsInScheme = IsInScheme

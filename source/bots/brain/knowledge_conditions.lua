@@ -7,7 +7,7 @@ local tests, actions = shared.tests, shared.actions
 local CalculateLists, Copy, IsAlike, IsSame, IsZero, MakeList, MakeSet = shared.CalculateLists, shared.Copy, shared.IsAlike, shared.IsSame, shared.IsZero, shared.MakeList, shared.MakeSet
 local MakeValue = shared.MakeValue
 local Work = shared.Work
-local AddUnread, GetRelation, GetScheme, IsInScheme, user = shared.AddUnread, shared.GetRelation, shared.GetScheme, shared.IsInScheme, shared.user
+local AddUnread, CanBeSame, GetRelation, GetScheme, IsInScheme, user = shared.AddUnread, shared.CanBeSame, shared.GetRelation, shared.GetScheme, shared.IsInScheme, shared.user
 local AddCondition, Change, GetTarget, GetValueName, GetViewer, harmless, HasAction = shared.AddCondition, shared.Change, shared.GetTarget, shared.GetValueName, shared.GetViewer, shared.harmless, shared.HasAction
 local HasDeeds, parameterActions, ReadValue, Resolve = shared.HasDeeds, shared.parameterActions, shared.ReadValue, shared.Resolve
 
@@ -58,11 +58,12 @@ end
 
 -- Returns What A Test Says About The Enemies And About The Allies Among Those Who Are Met, If It Lets Only One Side Pass
 local function SplitSides(target, environment, Test)
-    if target ~= environment.target or target.side ~= 'any' then
+    if target ~= environment.target or target.side ~= 'any' or target.role == 'allies' then
         return nil
     end
 
-    if target.role == 'allies' then
+    -- Whoever Sets Off An Event Is Not The One That The Ability Is Used On
+    if target.role == 'target' and environment.context.event ~= nil then
         return nil
     end
 
@@ -174,7 +175,7 @@ end
 local function IsOfRelation(name, source, target)
     local relation = GetRelation(source, target)
 
-    if relation == nil then
+    if relation == nil or CanBeSame(source, target) and name ~= 'ally' and name ~= 'enemy' then
         return nil
     elseif name == 'ally' then
         return relation ~= 'enemy'
@@ -397,8 +398,10 @@ local function ExecuteUnderCondition(children, environment, condition, chance, t
 
     environment.context = AddCondition(formerContext, condition, chance)
 
-    -- What Follows From The Side Of The Ability's Target Comes With It, Whoever It Is Done To
-    if target ~= nil and target.role == 'target' and formerTarget.side == 'any' and formerTarget.role == 'target' then
+    local isOnlyOne = target ~= nil and (target.role == 'target' or target.targetCount ~= nil and IsSame(target.targetCount, MakeValue(1)))
+
+    -- What Follows From The Side Of The Ability's Target, Or Of The Only One Who Is Met, Comes With It, Whoever It Is Done To
+    if isOnlyOne and formerTarget.side == 'any' and target.side ~= 'any' then
         environment.context = Change(environment.context, { side = target.side })
     end
 

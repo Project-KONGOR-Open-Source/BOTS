@@ -402,6 +402,7 @@ local function RunTriggers(definition, this, bearer, context, levels, known)
             local inner = isDeath and context.trigger ~= 'always' and AddCondition(context, name) or Change(context, { trigger = trigger, event = name })
 
             other.around = bearer.side == 'enemy' and 'target' or other.around
+            other.side = bearer.side == 'any' and 'any' or other.side
             RunEvent(definition, name, this, bearer, other, other, Change(inner, { span = false, hits = false, isEachStep = false, loop = false, isInLoops = false }), levels)
         elseif trigger == nil and name:sub(1, 10) == 'onactivate' or name == 'onabilityimpact' then
             RunEvent(definition, name, this, bearer, bearer, bearer, Change(context, { trigger = name:sub(3), span = false, hits = false, isEachStep = false, loop = false, isInLoops = false }), levels)

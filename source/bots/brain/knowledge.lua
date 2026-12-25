@@ -7,7 +7,7 @@
 --     cooldown, manaCost, range, castTime, castActionTime, channelTime
 --                     What The API Calls By These Names, Or Nothing Where The Definition Has None; What Something Else Than Its Use Sets Off Does Not Come Again Before Its Cooldown Is Over Either
 --     effects         What It Does To A Hero That It Meets, In No Particular Order
---     unread          The Names Of Whatever Else It Does, Which No Effect Tells: Of Actions, Events, And Attributes
+--     unread          The Names Of Whatever Else It Does, Which No Effect Tells: Of Actions, Events, And Attributes; That A Unit Walks Through Something, Or Can Be Killed By Its Friends, Is Left Out
 --                     Further "repetition" If It Begins Again And Again, "depth" If It Is Too Long To Follow, And "error" If It Could Not Be Read At All
 --     projectiles, areas
 --                     Lists Of The Names Of The Projectiles And The Areas That Come From It, By Which Somebody Who Sees One Can Tell What Was Used
@@ -27,7 +27,7 @@
 --     delay           From The Moment At Which The Cast Takes Effect, Without The Flight Of A Projectile
 --     isForAll        TRUE If An Area Or A Line Meets Allies As Well As Enemies
 --     isForOthers     TRUE If The Target Itself Is Left Out, Or The Hero Itself Where "on" Is "allies" And "around" Is "self"
---     side            "enemy" Or "ally" If It Only Comes When The Ability Is Used On One Of Them, Although It Can Be Used On Both
+--     side            "enemy" Or "ally" If It Only Comes When The Ability Is Used On One Of Them, Or Meets One Of Them First And Nobody Else, Although It Could Be Either; What Comes For One Never Comes With What Comes For The Other
 --     speed           Of The Projectile, The Area, Or The Hero That Has To Arrive First
 --     impactDistance  How Close It Has To Come, If That Is Much
 --     around          Where The Area Has Its Centre, Or The Line Its Beginning: "self" For Wherever The Hero Is By Then, Which Can Be Where A "move" Has Brought It, Or "target" For The Chosen Unit Or Position; For The Use "self" With A "range", That Is The Place So Far Ahead
@@ -43,7 +43,7 @@
 --     hits            In How Many Parts The Amount Comes, Or How Often A State Comes Again, Each Time After "interval"
 --     isPerSecond     TRUE If The Amount Is That Of One Second, Because Nobody Knows For How Long It Goes On
 --     state           The Name Of The State That Brings It
---     isAgain         TRUE If The Amount Is Not For Whoever Has Got The Same State From One Of The Effects Before It
+--     isAgain         TRUE If Whoever Has Got The Same State From One Of The Effects Before It Gets Less Than The Amount, Or Nothing
 --     disables        A Set Of "stunned", "silenced", "disarmed", "immobilised", "perplexed", And "restrained"
 --     slow            The Part Of Its Speed That A Unit Loses, Which Falls Or Rises To "slowAtEnd" If That Is There
 --     strengthens, weakens
