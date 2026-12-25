@@ -57,9 +57,14 @@ local function PutHero(position, itemNames)
         WaitFor(itemName, 5, function() return hero:FindItemInInventory(itemName)[1] ~= nil end)
     end
 
+    -- An Earlier Check Can Have Used An Item Of This Kind
+    Testing.Refresh(heroID)
     Testing.SetPosition(heroID, position.x, position.y)
     Replace(object.map, 'GetCreepMeeting', function() return Vector3.Create(position.x, position.y) end)
     coroutine.yield()
+
+    -- The Well Would Still Heal The Hero For A While
+    Testing.ClearStates(heroID)
     coroutine.yield()
 
     return hero, heroID
@@ -187,7 +192,6 @@ function checks.Uses_An_Item_At_A_Tree_In_Time()
     Replace(object.farming, 'Act', function() return false end)
     Replace(object.health, 'IsGoingHome', function() return false end)
 
-    -- The Well Still Heals The Hero For A Moment, And More At A Higher Level
     LowerHealth(hero, heroID, hero:GetMaxHealth() / 2)
 
     for _ = 1, 100 do
@@ -197,6 +201,47 @@ function checks.Uses_An_Item_At_A_Tree_In_Time()
 
     swingDelay = 20000
     WaitFor('the item', 5, function() return hero:HasState('State_RunesOfTheBlight') end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Does_Not_Use_An_Item_Again_While_It_Works()
+    local UseItem = object.health.UseItem
+    local tree = GetNearestTree(arena)
+    local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 300
+
+    for _, case in ipairs { { itemName = 'Item_RunesOfTheBlight', stateName = 'State_RunesOfTheBlight' }, { itemName = 'Item_HealthPotion', stateName = 'State_HealthPotion' } } do
+        local hero, heroID = PutHero(place, { case.itemName })
+        local charges, isWorking = 0, false
+
+        -- The Hero Stays Beside The Tree
+        Replace(object.positioning, 'GetPlace', function() return place end)
+        Replace(object.farming, 'Plan', function() return {} end)
+        Replace(object.farming, 'Act', function() return false end)
+        Replace(object.health, 'IsGoingHome', function() return false end)
+        Replace(object.positioning, 'GetQuietTime', function(duration) return duration end)
+        Replace(object.health, 'UseItem', function() return false end)
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+
+        -- Most Of The Health Is Still Missing Once This Has Worked
+        Testing.ApplyState(heroID, case.stateName, 4000)
+        Testing.SetToolCharges(heroID, 2)
+        coroutine.yield()
+        object.health.UseItem = UseItem
+
+        WaitFor('the hero to use ' .. case.itemName, 30, function()
+            local item = hero:FindItemInInventory(case.itemName)[1]
+            local left = item ~= nil and item:GetCharges() or 0
+            local isUsed = left < charges
+
+            if isUsed and isWorking then
+                error('the hero uses ' .. case.itemName .. ' while an earlier one still works')
+            end
+
+            charges, isWorking = left, hero:HasState(case.stateName)
+
+            return isUsed
+        end)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -245,7 +290,7 @@ function checks.Leaves_A_Tree_Alone_Where_It_Would_Die()
             end)
         end
 
-        -- The Well Still Heals The Hero For A Moment, But It Stays Weak
+        -- The Hero Stays Weak, However Much It Heals
         local function KeepWeak()
             if hero:GetHealth() > 61 then
                 Testing.DamageEntity(heroID, hero:GetHealth() - 60)

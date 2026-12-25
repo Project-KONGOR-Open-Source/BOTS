@@ -130,14 +130,19 @@ local function GetEffect(typeName)
     return effects[typeName]
 end
 
+-- Returns Whether The Hero Can Use An Item Now, And Whether That Does More Than To Begin An Effect Anew That Still Works
+local function IsUseful(item, effect)
+    return item:IsValid() and item:CanActivate() and item:GetCharges() > 0 and not hero:HasState(effect.stateName)
+end
+
 -- Returns The Items That Heal The Hero And That It Can Use Now, Each With Its "effect"
 local function FindItems()
     local items = {}
 
     for slot, item in pairs(hero:GetInventory()) do
-        local effect = item:CanActivate() and item:GetCharges() > 0 and GetEffect(item:GetTypeName())
+        local effect = GetEffect(item:GetTypeName())
 
-        if effect then
+        if effect and IsUseful(item, effect) then
             table.insert(items, { item = item, effect = effect })
         end
     end
@@ -279,7 +284,9 @@ function health.UseItem()
 
     if IsUsingItem(now) then
         return true
-    elseif choice == nil then
+    elseif choice == nil or not IsUseful(choice.item, choice.effect) then
+        choice = nil
+
         return false
     end
 
