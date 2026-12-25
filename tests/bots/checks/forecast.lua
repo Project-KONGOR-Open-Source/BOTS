@@ -402,6 +402,45 @@ function checks.Enemy_Hero_May_Stop_Attacking()
     Testing.Delete(creepID)
 end
 
+function checks.Players_Can_Be_Left_Out()
+    local enemy = GetBots(GetEnemyTeam())[1]
+
+    ClearMap()
+    KeepHeroesAtHome()
+    PutHero(object, arena - east * 1000)
+
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
+    local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Melee', arena - east * 90)
+
+    StartAttack(attacker, attackerID, creepID)
+    PutHero(enemy, arena + east * 400)
+
+    local enemyHero, enemyID = WaitForEnemyHero(), GetHeroID(enemy)
+
+    StartAttack(enemyHero, enemyID, creepID)
+
+    local forecast = object.forecast
+    local time = HoN.GetGameTime()
+    local later = time + 3000
+    local quietFuture = forecast.LeaveOutPlayers()
+    local lowest, highest = forecast.GetHealth(creep, later, quietFuture)
+
+    ExpectAtLeast('the lowest health without the enemy hero', lowest, forecast.GetHealth(creep, later) + object.attack.GetDamage(enemyHero, creep))
+    ExpectAtMost('the highest health with the enemy creep', highest, creep:GetHealth() - object.attack.GetDamage(attacker, creep))
+
+    local future = forecast.TryHits({ { target = creep, time = time + 1000, lowest = 10, highest = 10 } }, quietFuture)
+
+    ExpectAtMost('how far the lowest health is off after a hit on top of that', math.abs(forecast.GetHealth(creep, later, future) - (lowest - 10)), rounding)
+
+    -- The Enemy Hero Breaks Off Its Swing, And Does Nothing Any More
+    Testing.Stun(enemyID, 60000)
+    WaitUntil(later)
+    ExpectHealthBetween('the health of the creep when the enemy hero has stopped', creep, lowest, highest)
+
+    Testing.Delete(attackerID)
+    Testing.Delete(creepID)
+end
+
 function checks.Spell_Is_Not_Taken_For_An_Attack()
     local enemy = GetBots(GetEnemyTeam())[1]
     local GetProjectiles = HoN.GetProjectiles

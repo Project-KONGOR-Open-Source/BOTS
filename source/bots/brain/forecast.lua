@@ -23,6 +23,9 @@ local CountFlight, FindFoe, GetHit, GetPlace, GetScene, IsFaithful = object.sigh
 -- What This Bot Works Out While It Has No Team Brain
 local ownForecasts = {}
 
+-- Stands For Every Player Where The Swings Of One Unit Are Left Out
+local everyPlayer = {}
+
 -- What Can Happen If The Hero Does Not Help, Or Nothing While It Is Dead
 local present
 
@@ -331,7 +334,7 @@ local function TakeHits(landing, step)
 end
 
 -- Works Out What Happens If Each Side Is At Its Strongest, Where Its Players Attack On And All Its Hits Are The Hardest, Or At Its Weakest, Where They Do Not Swing Again And All Its Hits Are The Weakest
--- Leaves Out The Further Swings Of One Unit, And Adds Hits That The Bot Thinks Of
+-- Leaves Out The Further Swings Of One Unit Or Of Every Player, And Adds Hits That The Bot Thinks Of
 local function PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUnit, hits)
     actors, turns, landings = scene.actors, {}, {}
     isOwnStrongest, isOtherStrongest = isOwnSideStrongest, isOtherSideStrongest
@@ -348,7 +351,7 @@ local function PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUn
 
             playedCourse.isCertain = playedCourse.isCertain and not isAttacking
 
-            if not isAttacking or not actor.isStrongest or actor.unit == exceptUnit then
+            if not isAttacking or not actor.isStrongest or actor.unit == exceptUnit or exceptUnit == everyPlayer then
                 actor.turnStep = nil
             end
         end
@@ -407,7 +410,7 @@ local function AreBothSidesOpen(future, weakest)
     local isOwnSideOpen, isOtherSideOpen = weakest.isOwnSideOpen, weakest.isOtherSideOpen
     local scene = future.scene
 
-    for _, actor in ipairs(scene.actors) do
+    for _, actor in ipairs(future.attackingHero ~= everyPlayer and scene.actors or {}) do
         if actor.isPlayers and actor.canStrike and actor.unit ~= future.attackingHero and IsAttackingCreep(actor, scene) then
             isOwnSideOpen, isOtherSideOpen = isOwnSideOpen or actor.isOwn, isOtherSideOpen or not actor.isOwn
         end
@@ -419,7 +422,7 @@ end
 -- Returns A Course In Which Each Side Is At Its Strongest Or At Its Weakest, Which All Bots Of The Team Share Unless It Depends On Their Own Hero Or On Hits That They Try
 local function GetCourse(future, isOwnSideStrongest, isOtherSideStrongest)
     local scene = future.scene
-    local exceptUnit = isOwnSideStrongest and future.attackingHero or nil
+    local exceptUnit = (isOwnSideStrongest or isOtherSideStrongest and future.attackingHero == everyPlayer) and future.attackingHero or nil
 
     if future.hits ~= nil then
         return PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUnit, future.hits)
@@ -506,10 +509,17 @@ function forecast.GetScene()
     return present ~= nil and present.time == HoN.GetGameTime() and present.scene or nil
 end
 
--- Returns What Would Come Of Hits Of The Bot's Own, Each With "target", "time", "lowest", And "highest", To Be Handed To The Questions Below In The Same Step
+-- Returns What Would Come If No Player Struck Again, To Be Handed To The Questions Below In The Same Step
+function forecast.LeaveOutPlayers()
+    local scene = forecast.GetScene()
+
+    return scene ~= nil and { time = scene.time, scene = scene, attackingHero = everyPlayer } or {}
+end
+
+-- Returns What Would Come Of Hits, Each With "target", "time", "lowest", And "highest", To Be Handed To The Questions Below In The Same Step, On Top Of What Comes In Another Future If One Is Given
 -- If It Cannot Tell About One Of The Targets, The Questions Answer Nothing For What This Returns, Which Is Never Nothing Itself, Since They Take That For No Hits At All
 -- A Swing Of The Bot's Own That Is In Progress Is In No Forecast, So It Has To Be One Of The Hits To Count
-function forecast.TryHits(hits)
+function forecast.TryHits(hits, future)
     if present == nil or present.time ~= HoN.GetGameTime() then
         return {}
     end
@@ -524,7 +534,7 @@ function forecast.TryHits(hits)
         table.insert(tried, { target = GetCreep(present.scene, hit.target), step = CountSteps(hit.time - present.time), lowest = hit.lowest, highest = hit.highest })
     end
 
-    return { time = present.time, scene = present.scene, attackingHero = present.attackingHero, hits = tried }
+    return { time = present.time, scene = present.scene, attackingHero = (future or present).attackingHero, hits = tried }
 end
 
 -- Returns The Lowest And The Highest Health That The Bot Would See A Creep Have At A Time In The Courses That Are Played, Before Whatever Lands At That Very Time, Or Nothing If It Cannot Tell, As With A Future Of An Earlier Step

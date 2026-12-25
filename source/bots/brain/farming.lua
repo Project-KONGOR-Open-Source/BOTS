@@ -48,6 +48,9 @@ local known = {}
 local now, hero, fighter, swungAtUnit
 local rivals = {}
 
+-- What Comes If No Hero Strikes Again; Nobody Can Rely On An Enemy Hero To Finish Its Swing And To Attack On, Which It Does Only As Long As It Likes
+local quietFuture
+
 -- Returns From Where, How Soon, And How Far A Hero Can Strike That Is Ready Again At This Time, If It Is Not Already
 local function GetFighter(unit, isSwinging, readyTime)
     local position, projectileSpeed = unit:GetPosition(), attack.GetProjectileSpeed(unit)
@@ -138,14 +141,31 @@ local function GetStrikingPlace(position, distance, reach)
     return Vector3.Create(fighter.x + (position.x - fighter.x) * walkingShare, fighter.y + (position.y - fighter.y) * walkingShare)
 end
 
+-- Has The Hero Go By Another Future Of A Creep
+local function SetFuture(creep, future)
+    creep.future, creep.lowestHealths, creep.highestHealths, creep.openings = future, {}, {}, {}
+end
+
+-- Returns The Lowest And The Highest Health Of A Creep Before The Hits Of A Step
+local function GetHealth(creep, step)
+    local lowest = creep.lowestHealths[step]
+
+    if lowest == nil then
+        lowest, creep.highestHealths[step] = forecast.GetHealth(creep.unit, now + step * stepLength, creep.future)
+        creep.lowestHealths[step] = lowest
+    end
+
+    return lowest, creep.highestHealths[step]
+end
+
 -- Notes How A Creep Is At Present, And Returns Whether The Hero Could Take It
 local function LookAtCreep(creep, isOwn)
     local unit = creep.unit
-    local lastHealth = forecast.GetHealth(unit, now + horizon)
     local lowest, highest = attack.GetDamage(hero, unit)
 
-    -- Most Creeps Have Too Much Health Until The End Of The Forecast, However Often The Hero Would Hit Them
-    if lastHealth == nil or lowest == nil or lastHealth > highest * (preparingLimit + 1) or isOwn and not unit:HasDeniablePotential() then
+    SetFuture(creep, quietFuture)
+
+    if lowest == nil or GetHealth(creep, 0) == nil or isOwn and not unit:HasDeniablePotential() then
         return false
     end
 
@@ -168,41 +188,23 @@ local function LookAtCreep(creep, isOwn)
     creep.hitShare = 1 - (hero:GetMissChance(unit, strikingPlace) or 0)
     creep.strikingX, creep.strikingY = strikingPlace.x, strikingPlace.y
     creep.flightSteps = CountFlight(fighter, min(distance, reach))
-    creep.lowestHealths, creep.highestHealths, creep.openings = {}, {}, {}
     creep.preparingCount, creep.isTaken = 0, false
     creep.threats = FindThreats(unit, position, misjudgement)
-
-    if creep.worth == nil then
-        local gold, experience = attack.GetBounty(unit)
-
-        -- A Deny Only Keeps The Experience From The Enemy
-        creep.worth = (isOwn and 0 or gold) + experience
-    end
-
-    creep.judgedWorth = creep.worth * levels.GetJudgement(unit)
     creep.deniableHealth = isOwn and unit:GetMaxHealth() * deniableShare or nil
 
     return true
 end
 
--- Returns The Lowest And The Highest Health Of A Creep Before The Hits Of A Step
-local function GetHealth(creep, step)
-    local lowest = creep.lowestHealths[step]
+-- Returns What The Hero Takes A Creep To Be Worth
+local function JudgeWorth(creep)
+    if creep.worth == nil then
+        local gold, experience = attack.GetBounty(creep.unit)
 
-    if lowest == nil then
-        local highest
-
-        lowest, highest = forecast.GetHealth(creep.unit, now + step * stepLength)
-
-        -- The Lowest Health Relies On Every Enemy Hero To Finish Its Swing And To Attack On, Which It Does Only As Long As It Likes
-        if #creep.threats > 0 then
-            lowest = highest
-        end
-
-        creep.lowestHealths[step], creep.highestHealths[step] = lowest, highest
+        -- A Deny Only Keeps The Experience From The Enemy
+        creep.worth = (creep.deniableHealth ~= nil and 0 or gold) + experience
     end
 
-    return lowest, creep.highestHealths[step]
+    return creep.worth * levels.GetJudgement(creep.unit)
 end
 
 -- Returns The First Step In Which The Lowest Health Of A Creep, Or Its Highest, Is No More Than This, Or "math.huge" If That Is After The Forecast
@@ -446,14 +448,52 @@ function Search(depth, x, y, walkingStep, swingStep, worth, worthLeft)
     end
 end
 
+-- Returns The Creep That Any Hero Can Take First, And In Which Step, Or Nothing If None Can Take One
+local function FindFirstTaking(candidates)
+    local first, firstStep = nil, stepCount
+
+    for _, creep in ipairs(candidates) do
+        local step = max(creep.landingStep, FindFall(creep, true, creep.highest))
+
+        for _, threat in ipairs(creep.threats) do
+            step = min(step, max(threat.step, FindFall(creep, true, threat.damage)))
+        end
+
+        if step < firstStep then
+            first, firstStep = creep, step
+        end
+    end
+
+    return first, firstStep
+end
+
+-- Has The Hero Go By What Comes Once Any Hero Has Taken The First Creep, After Which The Tower And The Creeps That Have Attacked It Turn To The Others, So That Those Die Earlier Than If No Hero Helped
+local function LookBeyondFirstTaking(candidates)
+    local first, firstStep = FindFirstTaking(candidates)
+
+    if first == nil then
+        return
+    end
+
+    local hit = { target = first.unit, time = now + firstStep * stepLength, lowest = math.huge, highest = math.huge }
+    local nextFuture = forecast.TryHits({ hit }, quietFuture)
+
+    for _, creep in ipairs(candidates) do
+        if creep ~= first then
+            SetFuture(creep, nextFuture)
+        end
+    end
+end
+
 -- Finds The Creeps That Are Worth A Thought
 local function FindCreeps()
     local ownTeam, neutralTeam = object:GetTeam(), HoN.GetNeutralTeam()
+    local candidates = {}
     local seen = {}
     local seenUnits = HoN.GetUnitsInRadius(hero:GetPosition(), fighter.stride * stepCount + hero:GetAttackRange(), units + heroes + alive)
 
     LookAtRivals(seenUnits)
-    creeps = {}
+    creeps, quietFuture = {}, forecast.LeaveOutPlayers()
 
     for _, unit in pairs(seenUnits) do
         local team = unit:GetTeam()
@@ -463,16 +503,27 @@ local function FindCreeps()
 
             seen[unit] = creep
 
-            -- A Creep Can Be Worth A Hit From A Tower, But Not More Than It Brings
-            if LookAtCreep(creep, team == ownTeam) and GetOpenings(creep, preparingLimit)[1] < stepCount and GetLoss(creep) < creep.judgedWorth then
-                local lastHealth = GetHealth(creep, stepCount)
-
-                -- Others Are Still Wearing The Creep Down When The Forecast Ends, So A Single Hit Will Take It Then, And A Hit In Advance Would Only Push The Lane
-                creep.canWait = lastHealth > 0 and lastHealth < GetHealth(creep, 0)
-                creep.deathStep = FindFall(creep, false, 0)
-                creep.deniableStep = creep.deniableHealth ~= nil and FindFall(creep, true, creep.deniableHealth - 1) or 0
-                table.insert(creeps, creep)
+            if LookAtCreep(creep, team == ownTeam) then
+                table.insert(candidates, creep)
             end
+        end
+    end
+
+    LookBeyondFirstTaking(candidates)
+
+    for _, creep in ipairs(candidates) do
+        -- Most Creeps Have Too Much Health Until The End Of The Forecast, However Often The Hero Would Hit Them
+        creep.judgedWorth = GetOpenings(creep, preparingLimit)[1] < stepCount and JudgeWorth(creep) or 0
+
+        -- A Creep Can Be Worth A Hit From A Tower, But Not More Than It Brings
+        if creep.judgedWorth > 0 and GetLoss(creep) < creep.judgedWorth then
+            local lastHealth = GetHealth(creep, stepCount)
+
+            -- Others Are Still Wearing The Creep Down When The Forecast Ends, So A Single Hit Will Take It Then, And A Hit In Advance Would Only Push The Lane
+            creep.canWait = lastHealth > 0 and lastHealth < GetHealth(creep, 0)
+            creep.deathStep = FindFall(creep, false, 0)
+            creep.deniableStep = creep.deniableHealth ~= nil and FindFall(creep, true, creep.deniableHealth - 1) or 0
+            table.insert(creeps, creep)
         end
     end
 
