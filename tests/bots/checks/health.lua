@@ -48,6 +48,9 @@ local function PutHero(position, itemNames)
     end
 
     WaitFor('the sale', 5, function() return next(hero:GetInventory()) == nil end)
+
+    -- A Hero Loses Gold Whenever It Dies
+    Testing.GiveGold(object:GetPlayerID(), 1000)
     object.brain.startingItems = itemNames
 
     for _, itemName in ipairs(itemNames) do
@@ -78,12 +81,26 @@ local function GetWell()
     end
 end
 
+local function GetNearestTree(position)
+    local nearest, nearestDistance = nil, math.huge
+
+    for _, tree in pairs(HoN.GetTreesInRadius(position, 3000)) do
+        local distance = Vector3.Distance2D(tree:GetPosition(), position)
+
+        if distance < nearestDistance then
+            nearest, nearestDistance = tree, distance
+        end
+    end
+
+    return nearest
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Drinks_A_Potion_When_It_Is_Worth_It()
     local hero, heroID = PutHero(arena, { 'Item_HealthPotion' })
-    local isHit = false
+    local quietTime = 0
 
-    Replace(object.positioning, 'IsHitByOthers', function() return isHit end)
+    Replace(object.positioning, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
     Replace(object.health, 'IsGoingHome', function() return false end)
 
     -- The Damage In This Check Comes From Nobody, Which The Bot Remembers For A While As A Hit That Can Come Again, So Everything Here Takes Longer Than That
@@ -94,30 +111,66 @@ function checks.Drinks_A_Potion_When_It_Is_Worth_It()
         end
     end
 
-    LowerHealth(hero, heroID, hero:GetMaxHealth() - 380)
-    ExpectNoPotion('some of it would be wasted')
+    LowerHealth(hero, heroID, hero:GetMaxHealth() / 2)
+    ExpectNoPotion('a hit would end it at once')
 
-    isHit = true
-    LowerHealth(hero, heroID, hero:GetMaxHealth() - 480)
-    ExpectNoPotion('a hit would end it')
+    quietTime = math.huge
+    Testing.Refresh(heroID)
+    coroutine.yield()
+    LowerHealth(hero, heroID, hero:GetMaxHealth() - 50)
+    ExpectNoPotion('most of it would be wasted')
 
-    isHit = false
-    WaitFor('the potion', 2, function() return hero:HasState('State_HealthPotion') end)
+    -- Some Of It Is Wasted, But The Hero Needs The Rest
+    LowerHealth(hero, heroID, hero:GetMaxHealth() - 250)
+    WaitFor('the potion', 7, function() return hero:HasState('State_HealthPotion') end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Weak_Hero_Drinks_Or_Goes_Home()
+    local well = GetWell():GetPosition()
+    local place = object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', well) + 7000)
+
+    -- Nobody Hits The Hero In The First Case, And Somebody Does So Every Few Seconds In The Second One, Which Would End The Potion Every Time
+    for _, case in ipairs { { share = 0.27 }, { share = 0.08, hitInterval = 80 } } do
+        local hero, heroID = PutHero(place, { 'Item_HealthPotion' })
+        local frames = 0
+
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * case.share)
+
+        WaitFor('the hero to drink or to go home with a share of its health of ' .. case.share, 10, function()
+            frames = frames + 1
+
+            if case.hitInterval ~= nil and frames % case.hitInterval == 0 then
+                Testing.DamageEntity(heroID, 2)
+            end
+
+            return hero:HasState('State_HealthPotion') or object.health.IsGoingHome()
+        end)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Item_That_The_Hero_Cannot_Use_Now_Does_Not_Keep_It_On_The_Lane()
+    local well = GetWell():GetPosition()
+    local place = object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', well) + 5000)
+    local hero, heroID = PutHero(place, { 'Item_RunesOfTheBlight' })
+
+    -- There Is Never Time To Walk To A Tree
+    Replace(object.farming, 'Plan', function()
+        local time = HoN.GetGameTime() + 100
+
+        return { { target = hero, time = time, landingTime = time, takes = true, reach = 500, worth = 100 } }
+    end)
+
+    Replace(object.farming, 'Act', function() return false end)
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.1)
+    WaitFor('the hero to go home', 10, function() return object.health.IsGoingHome() end)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Uses_An_Item_At_A_Tree_In_Time()
     local hero, heroID
-    local tree, nearest = nil, math.huge
-
-    for _, eachTree in pairs(HoN.GetTreesInRadius(arena, 3000)) do
-        local distance = Vector3.Distance2D(eachTree:GetPosition(), arena)
-
-        if distance < nearest then
-            tree, nearest = eachTree, distance
-        end
-    end
-
+    local tree = GetNearestTree(arena)
     local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 400
 
     hero, heroID = PutHero(place, { 'Item_RunesOfTheBlight' })
@@ -144,6 +197,75 @@ function checks.Uses_An_Item_At_A_Tree_In_Time()
 
     swingDelay = 20000
     WaitFor('the item', 5, function() return hero:HasState('State_RunesOfTheBlight') end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Leaves_A_Tree_Alone_Where_It_Would_Die()
+    local tree, place
+    local usedTree, nearestDistance = GetNearestTree(arena), math.huge
+
+    -- The Nearest Place From Where The Hero Finds One Tree And No Other, Which Is Not The Tree That Another Check Uses Up
+    for _, eachTree in pairs(HoN.GetTreesInRadius(arena, 5000)) do
+        for angle = 0, 315, 45 do
+            local position = eachTree:GetPosition() + Vector3.Create(math.cos(math.rad(angle)), math.sin(math.rad(angle))) * 450
+            local count = 0
+
+            for _ in pairs(HoN.GetTreesInRadius(position, 650)) do
+                count = count + 1
+            end
+
+            if eachTree ~= usedTree and HoN.IsWalkable(position) and count == 1 and Vector3.Distance2D(position, arena) < nearestDistance then
+                tree, place, nearestDistance = eachTree:GetPosition(), position, Vector3.Distance2D(position, arena)
+            end
+        end
+    end
+
+    local typeName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee'
+
+    -- The Creeps Of The Enemy Stand At The Tree From The Beginning, Or Come Only When The Hero Is On Its Way
+    for _, case in ipairs { { name = 'walks to creeps' }, { name = 'walks on to creeps', isSurprise = true } } do
+        local hero, heroID = PutHero(place, { 'Item_RunesOfTheBlight' })
+        local creepIDs = {}
+
+        local function SpawnCreeps()
+            for index = 1, 5 do
+                creepIDs[index] = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), tree.x + (place.x - tree.x) * 0.2, tree.y + (place.y - tree.y) * 0.2 + index * 80 - 240)
+                Testing.OrderHold(creepIDs[index])
+            end
+        end
+
+        Replace(object.farming, 'Plan', function() return {} end)
+        Replace(object.farming, 'Act', function() return false end)
+        Replace(object.health, 'IsGoingHome', function() return false end)
+
+        -- Only The Item Moves The Hero
+        Replace(object.positioning, 'GetPlace', function() return place end)
+        Replace(object.positioning, 'IsDeadly', function() return false end)
+
+        if not case.isSurprise then
+            SpawnCreeps()
+            coroutine.yield()
+        end
+
+        LowerHealth(hero, heroID, 60)
+
+        if case.isSurprise then
+            WaitFor('the hero to walk to the tree', 5, function() return Vector3.Distance2D(hero:GetPosition(), tree) < 420 end)
+            SpawnCreeps()
+        end
+
+        for _ = 1, 60 do
+            coroutine.yield()
+
+            if Vector3.Distance2D(hero:GetPosition(), tree) < 300 then
+                error('the hero ' .. case.name .. ' at the tree')
+            end
+        end
+
+        for _, creepID in ipairs(creepIDs) do
+            Testing.Delete(creepID)
+        end
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

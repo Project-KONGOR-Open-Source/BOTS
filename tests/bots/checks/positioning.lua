@@ -293,7 +293,7 @@ function checks.Place_Under_A_Tower_Is_Judged_For_The_Whole_Stay()
         WaitUntil(now + 300)
         now = HoN.GetGameTime()
         Expect('whether a stay of two seconds costs something, when the creep lives for ' .. case.life .. ' milliseconds', object.positioning.GetLoss(place.x, place.y, now, now + 2000) > 0, case.isHit)
-        Expect('whether the tower hits the hero where it stands, far away', object.positioning.IsHitByOthers(2000), false)
+        Expect('whether the tower hits the hero where it stands, far away', object.positioning.GetQuietTime(2000) < 2000, false)
     end
 
     -- A Place Out Of The Reach Of The Tower Costs Nothing

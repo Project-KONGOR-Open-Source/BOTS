@@ -48,6 +48,9 @@ local spareReach, pieceLength = 20, 200
 -- The Meeting Of The Creeps Can Move By This Much Before The Hero Follows, In Game Units, And When It Jumps Farther Than It Can Walk, It Has To Stay There For This Long, In Milliseconds
 local followingDistance, jumpingDistance, settlingTime = 250, 700, 2000
 
+-- Which Shares Of A Time Are Tried When The Bot Asks How Long Nobody Hits The Hero
+local quietShares = { 1, 0.5, 0.25 }
+
 local abs, ceil, floor, huge, max, min, sqrt = math.abs, math.ceil, math.floor, math.huge, math.max, math.min, math.sqrt
 
 -- What Holds At The Last Look: The Time, The Hero And How It Moves, And Everybody Who Could Attack It
@@ -324,6 +327,17 @@ local function PassesUnseenTower(fromX, fromY, toX, toY)
     end
 
     return false
+end
+
+-- Returns How Much Damage The Hero Takes At Most At A Place, From When It Arrives There Until It Leaves
+function positioning.GetDamageAt(x, y, arrivalTime, leavingTime)
+    local damage = IsUnderUnseenTower(x, y, 0) and huge or 0
+
+    for _, danger in ipairs(dangers) do
+        damage = damage + GetDamageOf(danger, x, y, arrivalTime, leavingTime, 0)
+    end
+
+    return damage
 end
 
 -- Returns What The Hero Loses At Most Near A Place, In Gold, Where Nothing Is Worth Its Death; Stops Counting Once It Is More Than "limit"
@@ -681,7 +695,7 @@ function positioning.IsDeadly()
 end
 
 -- Returns Whether Anybody But A Creep Hits The Hero Within This Time, Where It Is Or Where It Goes
-function positioning.IsHitByOthers(duration)
+local function IsHitByOthers(duration)
     for _, danger in ipairs(dangers) do
         if not danger.actor.isCreep and (GetDamageOf(danger, heroX, heroY, now, now + duration, 0) > 0 or place ~= nil and GetDamageOf(danger, place.x, place.y, now, now + duration, positioning.tolerance) > 0) then
             return true
@@ -689,4 +703,15 @@ function positioning.IsHitByOthers(duration)
     end
 
     return false
+end
+
+-- Returns About How Long It Takes, At Most This Long, Until Anybody But A Creep Hits The Hero
+function positioning.GetQuietTime(duration)
+    for _, share in ipairs(quietShares) do
+        if not IsHitByOthers(duration * share) then
+            return duration * share
+        end
+    end
+
+    return 0
 end
