@@ -675,6 +675,7 @@ local function LookAround(shared, centre, radius)
     end
 
     shared.projectiles = shared.projectiles or GetProjectiles()
+    scene.projectiles = shared.projectiles
     FindAllEnemies(scene)
 
     for _, actor in ipairs(scene.actors) do
