@@ -1882,13 +1882,36 @@ function checks.Effects_Are_What_Happens()
     end
 end
 
+local function Make(name, attributes, children)
+    return { name = name, attributes = attributes, children = children or {} }
+end
+
+-- With A Made Up Ability, Since No Real One Notes Anybody Else When Its State Is Renewed
+function checks.Renewal_Of_A_State_Does_Not_Change_What_The_State_Knows()
+    local GetDefinition = HoN.GetDefinition
+
+    local definitions = {
+        Ability_Made_Up = Make('ability', { actiontype = 'target_entity', targetscheme = 'enemy_units' }, { Make('onimpact', {}, { Make('applystate', { name = 'State_Made_Up', duration = '1000' }) }) }),
+        State_Made_Up = Make('state', {}, {
+            Make('oninflict', {}, { Make('setproxy', { target = 'target_entity' }) }),
+            Make('onrefresh', {}, { Make('setproxy', { target = 'source_entity' }), Make('heal', { a = '1', target = 'source_entity' }) }),
+            Make('onexpired', {}, { Make('damage', { amount = '10', target = 'this_proxy_entity' }) })
+        })
+    }
+
+    Replace(HoN.GetTeamBotBrain(), 'readings', {})
+    Replace(object.knowledge, 'Update', function() end)
+    Replace(HoN, 'GetDefinition', function(typeName) return definitions[typeName] or GetDefinition(typeName) end)
+
+    local reading = object.knowledge.Read('Ability_Made_Up')
+
+    Expect('whom the end of the state hurts', #reading.effects == 1 and reading.effects[1].on, 'target')
+    Expect('what is not told', Describe(reading.unread), 'onrefresh')
+end
+
 -- With A Made Up Ability, Since No Real One Has All Of This
 function checks.Modifiers_Replace_Only_What_They_May()
     local GetDefinition = HoN.GetDefinition
-
-    local function Make(name, attributes, children)
-        return { name = name, attributes = attributes, children = children or {} }
-    end
 
     local function MakeAura(name, state)
         return Make('aura', { name = name, state = state, radius = '100', targetscheme = 'enemy_units' })

@@ -66,9 +66,9 @@
 -- "removal" Means That Something Else Ends A State: The Known Time Beside It Is The Longest, Or There Is None If It Is Zero, And An Amount Over This Time Is The Most
 -- What Is Unknown In "strengthens" Or "weakens" Stands In "unknown" By The Name That It Has There
 --
--- To Add Up What One Unit Gets, Go Through "effects" In Their Order: The First One Of A State That Reaches The Unit Counts In Full, And Each Later One With "isAgain" Adds Between Nothing And Its Amount
+-- To Add Up What One Unit Gets, Go Through "effects" In Their Order: The First One Of A State And A Kind That Reaches The Unit Counts In Full, And Each Later One With "isAgain" Adds Between Nothing And Its Amount
 -- Such Later Ones Cannot Be Left Out Either, Because Some Units Are Reached By Nothing Else
--- With A "trigger", What A State Does At First And What It Does To Somebody Who Is In It Already Are Two Effects With The Same "trigger" And "state", Of Which A Unit Only Gets One Each Time
+-- With A "trigger", Two Effects With The Same "trigger", "state", "kind", "on", And "delay" Are What A State Does At First And What It Does To Somebody Who Is In It Already, Of Which A Unit Only Gets One Each Time; All Others Come Together
 -- Without One, "onrefresh" Stands In "unread" If A State Can Do More, Or Something Else, To Somebody Who Is In It Already
 --
 -- "GetEffects" And "GetUse" Tell The Same For An Ability Or An Item Of The Bot As It Is Now, With A Number In The Place Of Each List

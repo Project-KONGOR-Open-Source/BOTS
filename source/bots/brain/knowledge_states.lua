@@ -26,7 +26,7 @@ local function ReadRenewal(event, this, target, context, levels)
     aside.effects = {}
     shared.walk = aside
 
-    local environment = MakeEnvironment(Copy(this, {}), user, target, target, context, levels)
+    local environment = MakeEnvironment(Copy(this, { proxies = Copy(this.proxies, {}) }), user, target, target, context, levels)
 
     shared.Execute(event.children, environment)
     RunWaiting(environment)
