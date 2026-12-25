@@ -132,7 +132,10 @@ function checks.Uses_An_Item_At_A_Tree_In_Time()
     end)
 
     Replace(object.farming, 'Act', function() return false end)
-    LowerHealth(hero, heroID, hero:GetMaxHealth() - 200)
+    Replace(object.health, 'IsGoingHome', function() return false end)
+
+    -- The Well Still Heals The Hero For A Moment, And More At A Higher Level
+    LowerHealth(hero, heroID, hero:GetMaxHealth() / 2)
 
     for _ = 1, 100 do
         coroutine.yield()

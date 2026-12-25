@@ -330,10 +330,13 @@ function checks.Walks_To_The_Next_Creep_Before_It_Needs_The_Hit()
     local damage = object.attack.GetDamage(hero, creep)
     local weakTime = HoN.GetGameTime() + 5000
 
+    -- An Own Creep Can Be Attacked Only With Less Than Half Of Its Health, However Strong The Hero Is
+    local startingHealth = math.min(damage * 5, creep:GetMaxHealth() * 0.45)
+
     -- The Creep Can Be Taken Only After Some Time, And Only For A Moment
     Replace(object.forecast, 'GetHealth', function(unit, time)
         if unit == creep then
-            local health = time < weakTime and damage * 5 or time < weakTime + 600 and damage * 0.8 or 0
+            local health = time < weakTime and startingHealth or time < weakTime + 600 and damage * 0.8 or 0
 
             return health, health
         end
