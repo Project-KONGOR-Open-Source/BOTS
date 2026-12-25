@@ -283,10 +283,18 @@ function health.UseItem()
         return false
     end
 
+    local place = choice.tree ~= nil and choice.tree:GetPosition() or nil
+
+    -- Somebody Can Fell The Tree Between The Choice And Its Use
+    if choice.tree ~= nil and place == nil then
+        choice = nil
+
+        return false
+    end
+
     object:OrderItemEntity(choice.item, choice.tree or hero)
 
     if choice.tree ~= nil then
-        local place = choice.tree:GetPosition()
         local walkingTime = Vector3.Distance2D(hero:GetPosition(), place) / hero:GetMoveSpeed() * 1000
 
         trip = { tree = choice.tree, place = place, effect = choice.effect, nextTime = now + usingInterval, latestTime = now + longestTrip * walkingTime + choice.effect.usingTime + usingInterval }

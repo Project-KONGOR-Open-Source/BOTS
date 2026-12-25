@@ -319,6 +319,44 @@ function checks.Tree_Can_Disappear_On_The_Way()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Tree_Can_Disappear_Before_The_Hero_Is_Free()
+    local tree = GetNearestTree(arena)
+    local isGone = false
+
+    -- A Tree That Somebody Fells Has No Position Any More
+    local fellableTree = { GetPosition = function() return not isGone and tree:GetPosition() or nil end, IsValid = function() return true end }
+
+    local hero, heroID = PutHero(tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 550, { 'Item_RunesOfTheBlight' })
+    local mistakes, orderCount = {}, 0
+
+    Replace(HoN, 'GetTreesInRadius', function() return isGone and {} or { fellableTree } end)
+    Replace(object, 'OrderItemEntity', function() orderCount = orderCount + 1 end)
+    Replace(object.farming, 'Plan', function() return {} end)
+    Replace(object.farming, 'Act', function() return not isGone end)
+    Replace(object.health, 'IsGoingHome', function() return false end)
+    Replace(_G, 'Echo', function(text) table.insert(mistakes, text) end)
+    LowerHealth(hero, heroID, 60)
+
+    -- The Hero Chooses The Tree While It Is Busy With Creeps, And Looks For Another One Only Now And Then
+    for waitingFrames = 10, 14 do
+        isGone = false
+
+        for _ = 1, waitingFrames do
+            coroutine.yield()
+        end
+
+        isGone = true
+
+        for _ = 1, 10 do
+            coroutine.yield()
+        end
+    end
+
+    Expect('what was logged', table.concat(mistakes, ' '), '')
+    Expect('how often the hero was sent to a tree that is gone', orderCount, 0)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Tree_Out_Of_Reach_Is_Given_Up()
     local tree = GetNearestTree(arena)
     local hero, heroID = PutHero(tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 450, { 'Item_RunesOfTheBlight' })
