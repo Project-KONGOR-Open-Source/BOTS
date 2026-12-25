@@ -315,8 +315,8 @@ end
 -- The Way Home
 -----------------------------------------------------------------------------
 
--- Whether The Hero Goes Home Or Heals There, By Which Place It Goes, And What That Way Cost When It Was Chosen
-local isGoingHome = false
+-- Whether The Hero Goes Home Or Heals There, Whether It Does So Only Because Its Place Was Deadly, By Which Place It Goes, And What That Way Cost When It Was Chosen
+local isGoingHome, isFleeing = false, false
 local wayPoint, wayCost
 
 -- Returns Where The Team Heals, With How Far Away That Works, As "radius", And Which Share Of All Its Health A Hero Gets There In A Second, As "rate", Or FALSE If There Is None
@@ -445,6 +445,7 @@ function health.Decide()
     if hero == nil then
         choice, isGoingHome = nil, false
     elseif object.positioning.IsDeadly() and health.GetWell() then
+        isFleeing = isFleeing or not isGoingHome
         choice, isGoingHome = nil, true
     elseif current >= maximum * healthyShare then
         choice, isGoingHome = nil, false
@@ -452,6 +453,7 @@ function health.Decide()
         local expected = remaining + GetPendingHealth()
 
         nextUsingTime = now + usingInterval
+        isGoingHome, isFleeing = isGoingHome and not isFleeing, false
 
         -- At Home, The Well Heals The Hero For Nothing
         choice = not (health.GetWell() and Vector3.Distance2D(hero:GetPosition(), well.position) < well.radius) and ChooseItem(now, expected) or nil
@@ -463,7 +465,7 @@ function health.Decide()
     end
 
     if not isGoingHome then
-        wayPoint = nil
+        wayPoint, isFleeing = nil, false
     end
 end
 

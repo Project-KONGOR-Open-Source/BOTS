@@ -465,6 +465,39 @@ function checks.Tree_Out_Of_Reach_Is_Given_Up()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Goes_On_Once_Its_Place_Is_Not_Deadly_Any_More()
+    -- Only The Second Hero Has So Little Health That It Goes Home In Any Case
+    for _, case in ipairs { { share = 0.8, isGoingHome = false }, { share = 0.1, isGoingHome = true } } do
+        local hero, heroID = PutHero(arena, {})
+        local isDeadly = false
+
+        Replace(object.brain, 'Act', function() end)
+        Replace(object.positioning, 'IsDeadly', function() return isDeadly end)
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * case.share)
+        isDeadly = true
+        WaitFor('the hero to go home', 2, function() return object.health.IsGoingHome() end)
+        isDeadly = false
+
+        for _ = 1, 10 do
+            coroutine.yield()
+        end
+
+        Expect('whether a hero with a share of its health of ' .. case.share .. ' still goes home', object.health.IsGoingHome(), case.isGoingHome)
+
+        -- This Would Not Be Enough To Set Out
+        Testing.Refresh(heroID)
+        Testing.DamageEntity(heroID, hero:GetMaxHealth() * 0.4)
+
+        for _ = 1, 10 do
+            coroutine.yield()
+        end
+
+        Expect('whether it does so with ' .. hero:GetHealth() .. ' health', object.health.IsGoingHome(), case.isGoingHome)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Goes_Home_And_Comes_Back()
     local well = GetWell():GetPosition()
     local place = object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', well) + 5000)
