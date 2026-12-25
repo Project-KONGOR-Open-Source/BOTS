@@ -232,6 +232,24 @@ function checks.Leaves_A_Tree_Alone_Where_It_Would_Die()
                 creepIDs[index] = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), tree.x + (place.x - tree.x) * 0.2, tree.y + (place.y - tree.y) * 0.2 + index * 80 - 240)
                 Testing.OrderHold(creepIDs[index])
             end
+
+            -- Trees Can Hide Some Of Them
+            WaitFor('the creeps to come into sight', 2, function()
+                local count = 0
+
+                for _ in pairs(HoN.GetUnitsInRadius(tree, 500, units + alive)) do
+                    count = count + 1
+                end
+
+                return count > #creepIDs / 2
+            end)
+        end
+
+        -- The Well Still Heals The Hero For A Moment, But It Stays Weak
+        local function KeepWeak()
+            if hero:GetHealth() > 61 then
+                Testing.DamageEntity(heroID, hero:GetHealth() - 60)
+            end
         end
 
         Replace(object.farming, 'Plan', function() return {} end)
@@ -244,17 +262,20 @@ function checks.Leaves_A_Tree_Alone_Where_It_Would_Die()
 
         if not case.isSurprise then
             SpawnCreeps()
-            coroutine.yield()
         end
 
-        LowerHealth(hero, heroID, 60)
-
         if case.isSurprise then
-            WaitFor('the hero to walk to the tree', 5, function() return Vector3.Distance2D(hero:GetPosition(), tree) < 420 end)
+            WaitFor('the hero to walk to the tree', 5, function()
+                KeepWeak()
+
+                return Vector3.Distance2D(hero:GetPosition(), tree) < 420
+            end)
+
             SpawnCreeps()
         end
 
         for _ = 1, 60 do
+            KeepWeak()
             coroutine.yield()
 
             if Vector3.Distance2D(hero:GetPosition(), tree) < 300 then
@@ -295,6 +316,45 @@ function checks.Goes_Home_And_Comes_Back()
     end
 
     WaitFor('the hero to come back to the lane', 60, function() return Vector3.Distance2D(hero:GetPosition(), place) < 1500 end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Does_Not_Turn_Around_Between_Deadly_Ways()
+    local hero, heroID = PutHero(arena, {})
+    local best, share = Vector3.Create(1, 0), 0.9
+
+    -- The Hero Would Die On Every Way, And A Little Later On The One That Leads In The Best Direction
+    Replace(object.brain, 'Act', function() end)
+    Replace(object.positioning, 'IsDeadly', function() return true end)
+
+    Replace(object.positioning, 'GetDamageOnWay', function(from, to)
+        local way = Vector3.Normalize(to - from)
+
+        -- Behind The Next Place, Nobody Hits It Any More
+        if Vector3.Distance2D(from, hero:GetPosition()) > 1 then
+            return 0, 0
+        end
+
+        return math.huge, way.x * best.x + way.y * best.y > 0.7 and 100 * share or 100
+    end)
+
+    object:Order(hero, 'Hold')
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.1)
+    WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+
+    local wayPoint = object.health.GetWayHome()
+    local direction = Vector3.Normalize(wayPoint - hero:GetPosition())
+
+    for _, case in ipairs { { share = 0.9, isTurning = false }, { share = 0.1, isTurning = true } } do
+        best, share = Vector3.Create(-direction.y, direction.x), case.share
+
+        for _ = 1, 25 do
+            coroutine.yield()
+            object.health.GetWayHome()
+        end
+
+        Expect('whether the hero turns around when it takes a share of ' .. case.share .. ' of the damage on another way', Vector3.Distance2D(object.health.GetWayHome(), wayPoint) > 1, case.isTurning)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

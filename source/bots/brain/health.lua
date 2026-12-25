@@ -25,6 +25,9 @@ local nextUsingTime, nextWaySearchingTime = 0, 0
 -- How Far Away The Hero Looks For Something That An Item Needs, Such As A Tree, How Far It Walks Around The Creeps Of The Enemy, And How Near It Comes To The End Of Such A Detour, In Game Units
 local searchingRadius, detour, arrivingDistance = 600, 900, 100
 
+-- Which Share Of The Damage On Its Way Another Way Has To Have At Most, Until The Hero Turns Around Although It Would Die On Both
+local turningShare = 0.5
+
 -- How Much Longer Than A Straight Line The Walk To The End Of A Detour Can Be, As A Share Of It
 local longestWalk = 1.2
 
@@ -355,14 +358,18 @@ function health.GetWayHome()
 
     nextWaySearchingTime = now + waySearchingInterval
 
-    -- Two Ways Can Cost Nearly The Same, And The Hero Must Not Turn Around Between Them
-    if wayPoint ~= nil and wayPoint ~= well.position and wayCost < math.huge and Vector3.Distance2D(position, wayPoint) > arrivingDistance and GetCostOfWay(wayPoint, now, position, distance) <= wayCost then
-        return wayPoint
-    end
-
     local direction = (well.position - position) / distance
     local length = math.min(distance, detour)
-    local leastAverage
+    local formerPoint, formerCost, formerAverage, leastAverage = wayPoint, nil, nil, nil
+
+    -- Two Ways Can Cost Nearly The Same, And The Hero Must Not Turn Around Between Them
+    if formerPoint ~= nil and Vector3.Distance2D(position, formerPoint) > arrivingDistance then
+        formerCost, formerAverage = GetCostOfWay(formerPoint == well.position and position + direction * length or formerPoint, now, position, distance)
+
+        if formerPoint ~= well.position and formerCost < math.huge and formerCost <= wayCost then
+            return wayPoint
+        end
+    end
 
     for _, angle in ipairs { 0, 45, -45, 90, -90, 135, -135 } do
         local cosine, sine = math.cos(math.rad(angle)), math.sin(math.rad(angle))
@@ -377,6 +384,10 @@ function health.GetWayHome()
         if angle == 0 and cost < 1 then
             break
         end
+    end
+
+    if formerCost == math.huge and wayCost == math.huge and leastAverage > formerAverage * turningShare then
+        wayPoint = formerPoint
     end
 
     return wayPoint

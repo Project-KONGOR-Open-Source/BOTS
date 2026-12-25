@@ -361,15 +361,44 @@ function checks.Runs_Although_It_Would_Die_Everywhere()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_That_Attacks_The_Hero_Goes_Along_With_It()
+    -- Open Ground With Room On All Sides
+    local place = Vector3.Create(7600, 4500)
+    local hero = PutHero(object, place, function() return place end)
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+    place = hero:GetPosition()
+
+    local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Melee', place + north * 150)
+
+    WaitFor('the creep to attack the hero', 5, function()
+        if creep:GetAttackTarget() == hero then
+            return true
+        end
+
+        Testing.OrderAttack(creepID, GetHeroID(object))
+    end)
+
+    WaitUntil(HoN.GetGameTime() + 300)
+
+    local now = HoN.GetGameTime()
+    local _, near = object.positioning.GetDamageOnWay(place, place + north * 900, now)
+    local _, away = object.positioning.GetDamageOnWay(place, place - north * 900, now)
+
+    Expect('how much less damage the hero takes when it runs away from the creep', near - away, 0)
+    Expect('whether it takes any', away > 0, true)
+    Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Shot_In_The_Air_Counts_As_A_Hit()
     local tower, direction = GetEnemyTower()
     local place = tower:GetPosition() + direction * 600
     local hero = PutHero(object, place, function() return place end)
-    local damage = WaitFor('the tower to come into sight', 2, function() return select(2, object.attack.GetDamage(tower, hero)) end)
 
     Replace(object.brain, 'Act', function() end)
     object:Order(hero, 'Hold')
-    Expect('whether a hit is survived before the shot', object.health.GetCost(hero:GetHealth() - damage / 2) < math.huge, true)
 
     WaitFor('a shot at the hero', 10, function()
         for _, projectile in ipairs(HoN.GetProjectiles(place, 1500)) do
@@ -379,7 +408,12 @@ function checks.Shot_In_The_Air_Counts_As_A_Hit()
         end
     end)
 
-    Expect('whether the same hit is survived with the shot', object.health.GetCost(hero:GetHealth() - damage / 2) < math.huge, false)
+    local _, damage = object.attack.GetDamage(tower, hero)
+
+    -- The Shot Takes Away About One Hit Of The Tower, And Not Two
+    for _, case in ipairs { { hits = 0.5, isSurvived = false }, { hits = 2, isSurvived = true } } do
+        Expect('whether the hero survives a damage that would leave it as much health as ' .. case.hits .. ' hits of the tower', object.health.GetCost(hero:GetHealth() - damage * case.hits) < math.huge, case.isSurvived)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

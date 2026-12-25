@@ -383,9 +383,14 @@ function positioning.GetDamageOnWay(from, to, startTime)
     for _, danger in ipairs(dangers) do
         local noticedTime = 0
 
+        -- Whoever Attacks The Hero Already Goes Along With It, Wherever It Turns
+        local nearestGap = danger.isAttacking and not danger.actor.isBuilding and max(0, sqrt((heroX - danger.x) ^ 2 + (heroY - danger.y) ^ 2) - danger.corner) or huge
+
         for index = 1, pieceCount do
             local place, time = from + (to - from) * (index / pieceCount), startTime + index * pieceTime
             local gap = max(0, sqrt((place.x - danger.x - danger.speedX * (time - now)) ^ 2 + (place.y - danger.y - danger.speedY * (time - now)) ^ 2) - danger.corner)
+
+            gap = min(gap, nearestGap)
 
             if gap <= danger.limit and FindTurningTime(danger, gap) <= time then
                 noticedTime = noticedTime + pieceTime
