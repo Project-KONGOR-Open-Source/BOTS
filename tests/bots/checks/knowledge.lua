@@ -1837,6 +1837,7 @@ function checks.Effects_Are_What_Happens()
     formerUnits[watched.allyID], formerUnits[watched.victimID] = 'ally', 'victim'
 
     local botHeroName, lastUserID = watched.ally.unit:GetTypeName(), nil
+    local userIDs = {}
 
     for heroName in usersByHero[botHeroName]:gmatch('%S+') do
         formerUnits[lastUserID or 0] = nil
@@ -1846,6 +1847,7 @@ function checks.Effects_Are_What_Happens()
 
         watched.user, watched.userID = { unit = user, events = {} }, userID
         formerUnits[userID], lastUserID = heroName, userID
+        table.insert(userIDs, userID)
 
         for slot = 0, lastAbilityPlace do
             local ability = user:GetAbility(slot)
@@ -1867,6 +1869,11 @@ function checks.Effects_Are_What_Happens()
         JudgeCosts(costs, item)
         TryAbility(results, watched, item, places[trigger and 1 or 2], formerUnits, trigger)
         trigger = nil
+    end
+
+    -- The Checks After This One Need The Place For Themselves; Some Of The Heroes Can Be Gone Already, Which "Delete" Takes For A Mistake
+    for _, userID in ipairs(userIDs) do
+        pcall(Testing.Delete, userID)
     end
 
     -- The Costs, The Times, And The Levels Would Hide A Mistake In What Happens

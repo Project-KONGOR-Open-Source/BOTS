@@ -601,9 +601,12 @@ function checks.Team_Looks_At_Its_Creeps_Once_For_All_Its_Bots()
     local mostAnswers = 0
 
     Replace(HoN, 'GetUnitsInRadius', function(position, radius, mask)
-        local team = HoN.GetTeamBotBrain():GetTeam()
+        local teamBrain = HoN.GetTeamBotBrain()
 
-        lookCounts[team] = (lookCounts[team] or 0) + (radius == math.huge and 1 or 0)
+        -- The Team's Brain Has No Other One To Ask, And When It Looks By Itself, It Looks At The Enemies
+        if teamBrain ~= nil and radius == math.huge then
+            lookCounts[teamBrain:GetTeam()] = (lookCounts[teamBrain:GetTeam()] or 0) + 1
+        end
 
         return GetUnitsInRadius(position, radius, mask)
     end)

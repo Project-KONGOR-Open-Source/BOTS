@@ -1,0 +1,802 @@
+-- Checks Of What A Team Remembers Of Its Enemies: Against Where They Really Are, And Against What Their Own Bots Know Of Their Abilities
+
+local object = getfenv(0).object
+local checks = object.checks
+local checking = object.checking
+local Expect, WaitFor, Replace, ClearMap, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots, checking.ReloadScripts
+
+-- What "HoN.GetUnitsInRadius" Is Asked For
+local buildings, heroes, alive = 0x02, 0x04, 0x20
+
+-- The Number By Which "Testing" Knows The First Place Of A Backpack
+local firstBackpackPlace = 48
+
+-- The Match Goes On In Steps Of This Length
+local stepLength = object.attack.stepLength
+
+-- Even Ground Without Trees, Away From The Lanes And From The Camps Of The Jungle, Where The Bot's Hero Stands, And Two Places In A Row With It
+local arena, beside, farther = Vector3.Create(11100, 6200), Vector3.Create(11600, 6200), Vector3.Create(13600, 6200)
+
+-- What A Number Loses On Its Way From The Game To A Script, And What A Hero Heals In A Step
+local rounding = 2
+
+-- How Much Earlier Than It Was The Team Can Take A Use For, Because Nobody Can See How Long Something Was On Its Way
+local longestDoubt = 1500
+
+local function GetEnemyTeam()
+    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
+end
+
+local function ExpectWithin(what, actual, lowest, highest)
+    if type(actual) ~= 'number' or actual < lowest or actual > highest then
+        error(what .. ': expected ' .. lowest .. ' to ' .. highest .. ', got ' .. tostring(actual), 2)
+    end
+end
+
+local function WaitUntil(time)
+    WaitFor('the time to pass', 300, function() return HoN.GetGameTime() >= time end)
+end
+
+-- Returns The Bot Of A Team With Its Hero, And The Number By Which "Testing" Knows The Hero
+-- "Run" Has The Bot Itself Do Something, And Returns What It Returned, And "GetRemaining" Says How Long A Cooldown Still Runs, Which Only The Bot Itself Knows
+local function TakeOver(team)
+    local bot = GetBots(team)[1]
+    local side = { bot = bot, team = team, hero = WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end), entityID = Testing.GetPlayerHeroIndex(bot:GetPlayerID()) }
+    local order, answer
+    local remainingTimes = {}
+
+    Replace(bot.brain, 'Act', function()
+        remainingTimes = {}
+
+        for slot = 0, 3 do
+            local ability = side.hero:GetAbility(slot)
+
+            remainingTimes[ability:GetTypeName()] = ability:GetActualRemainingCooldownTime()
+        end
+
+        for _, item in pairs(side.hero:GetInventory()) do
+            remainingTimes[item:GetTypeName()] = item:GetRemainingCooldownTime()
+        end
+
+        if order ~= nil then
+            answer = { order() }
+            order = nil
+        end
+    end)
+
+    function side.GetRemaining(typeName)
+        return remainingTimes[typeName] or 0
+    end
+
+    function side.Run(Do)
+        order, answer = Do, nil
+        WaitFor(bot:GetName() .. ' to act', 5, function() return answer end)
+
+        return unpack(answer)
+    end
+
+    return side
+end
+
+local function Put(side, position)
+    Testing.SetPosition(side.entityID, position.x, position.y)
+    Testing.OrderHold(side.entityID)
+end
+
+-- Returns Where A Hero Really Is, Whether Or Not Anybody Sees It
+local function FindTruth(side)
+    local information = Testing.GetEntityInfo(side.entityID)
+
+    return Vector3.Create(information.position.x, information.position.y), information
+end
+
+-- Returns What The Bot's Team Remembers Of A Hero
+local function Remember(side)
+    return HoN.GetTeamBotBrain().memory.GetEnemy(side.hero:GetTypeName())
+end
+
+local function IsInSight(side)
+    for _, unit in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, heroes + alive)) do
+        if unit == side.hero then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Returns Where The Heroes Of A Team Come Back To Life
+local function FindWell(team)
+    for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, buildings + alive)) do
+        if building:IsUnitType('Well') and building:GetTeam() == team then
+            return building:GetPosition()
+        end
+    end
+end
+
+-- Takes The Bot's Hero Home, So That Nobody Of Its Team Sees What The Enemy Does From Now On
+local function LeaveAlone(own, enemy)
+    Put(own, FindWell(own.team))
+    WaitFor('the enemy to go out of sight', 5, function() return not IsInSight(enemy) end)
+    coroutine.yield()
+end
+
+local function Revive(side)
+    if not side.hero:IsAlive() then
+        Testing.RespawnHero(side.entityID)
+        coroutine.yield()
+    end
+end
+
+-- Puts Two Heroes Side By Side, In The Arena Or At Another Place Where They Can See Each Other
+local function ComeBack(own, enemy, place)
+    place = place or arena
+
+    Revive(own)
+    Revive(enemy)
+    Put(own, place)
+    Put(enemy, place + (beside - arena))
+    WaitFor('the enemy to come into sight', 5, function() return IsInSight(enemy) end)
+    coroutine.yield()
+end
+
+local function RaiseTo(side, level)
+    for _ = Testing.GetEntityInfo(side.entityID).level + 1, level do
+        Testing.LevelUp(side.entityID)
+    end
+end
+
+-- Lets A Hero Learn The First Level Of Each Ability That It Can Use, And Returns Their Names By Their Places
+local function Learn(side)
+    return side.Run(function()
+        local names = {}
+
+        for slot = 0, 3 do
+            local ability = side.hero:GetAbility(slot)
+
+            if ability:GetLevel() == 0 and ability:CanLevelUp() and side.bot.knowledge.GetUse(ability) ~= 'passive' then
+                ability:LevelUp()
+            end
+
+            names[slot] = ability:GetLevel() > 0 and ability:GetTypeName() or nil
+        end
+
+        return names
+    end)
+end
+
+-- Takes Away What Earlier Checks Gave To A Hero, Which It Can Only Sell At Its Well
+local function EmptyBackpack(side)
+    local function IsEmpty()
+        return side.Run(function() return next(side.hero:GetInventory()) == nil end)
+    end
+
+    if IsEmpty() then
+        return
+    end
+
+    Put(side, FindWell(side.team))
+    side.Run(function()
+        for place = 1, 6 do
+            if side.hero:GetItem(place) ~= nil then
+                side.hero:SellBySlot(place)
+            end
+        end
+    end)
+    WaitFor('the backpack to be empty', 5, IsEmpty)
+end
+
+-- Waits Until The Team Has Read What An Enemy Can Do And What It Carries, Of Which It Takes In One Thing In Each Frame
+local function WaitForReadings(side)
+    local names = {}
+
+    for _, name in pairs(side.abilities) do
+        names[name] = true
+    end
+
+    -- Nobody Reads What Nobody Of The Team Sees
+    for _, item in pairs(side.hero:GetInventory() or {}) do
+        names[item:GetTypeName()] = true
+    end
+
+    for name in pairs(names) do
+        WaitFor(name .. ' to be read', 60, function() return HoN.GetTeamBotBrain().knowledge.IsRead(name) end)
+    end
+
+    WaitUntil(HoN.GetGameTime() + 2000)
+end
+
+-- Brings Two Heroes Together Where Nobody Disturbs Them, And Waits Until What The Team Saw In Earlier Checks Counts For Nothing Any More
+local function BeginDuel(level, place)
+    ClearMap()
+
+    local own, enemy = TakeOver(object:GetTeam()), TakeOver(GetEnemyTeam())
+
+    for _, side in ipairs({ own, enemy }) do
+        Revive(side)
+        Testing.ResetExperience(side.entityID)
+        RaiseTo(side, level or 1)
+        side.abilities = Learn(side)
+        EmptyBackpack(side)
+        Testing.ClearStates(side.entityID)
+        Testing.Refresh(side.entityID)
+    end
+
+    ComeBack(own, enemy, place)
+    WaitForReadings(enemy)
+
+    for _, name in pairs(enemy.abilities) do
+        WaitFor(name .. ' to be ready', 200, function() return enemy.GetRemaining(name) == 0 and Remember(enemy).IsReady(name) end)
+    end
+
+    WaitFor('its earlier speed to be forgotten', 15, function()
+        local memory = Remember(enemy)
+
+        return memory.GetReach(memory.time + 1000) <= enemy.hero:GetMoveSpeed() + rounding
+    end)
+
+    return own, enemy
+end
+
+-- Gives A Hero An Item, And Returns The Number By Which "Testing" Knows Its Place, Once The Team Has Had The Time To See It
+local function Give(side, itemName)
+    Testing.GiveItem(side.entityID, itemName)
+
+    local place = WaitFor('the item ' .. itemName, 5, function()
+        return side.Run(function()
+            for place, item in pairs(side.hero:GetInventory()) do
+                if item:GetTypeName() == itemName then
+                    return place - 1 + firstBackpackPlace
+                end
+            end
+        end)
+    end)
+
+    WaitForReadings(side)
+
+    return place
+end
+
+-- Has A Hero Use An Ability Or An Item On Another One, Or On Itself, And Returns When Its Cooldown Began
+local function Use(side, toolIndex, typeName, target)
+    local place = FindTruth(target or side)
+
+    Testing.OrderTool(side.entityID, toolIndex, (target or side).entityID, place.x, place.y)
+    WaitFor('the use of ' .. typeName, 10, function() return side.GetRemaining(typeName) > 0 end)
+
+    return HoN.GetGameTime()
+end
+
+-- Follows What The Team Says Until It Takes The Ability For Ready Again, And Returns When That Is; It Must Never Say Otherwise Of One That Is Ready
+local function WaitUntilReady(side, typeName, seconds)
+    return WaitFor(typeName .. ' to be ready', seconds, function()
+        local isReady = Remember(side).IsReady(typeName)
+
+        if not isReady and side.GetRemaining(typeName) == 0 then
+            error('the team takes ' .. typeName .. ' for used up, although it is ready')
+        end
+
+        return isReady and HoN.GetGameTime()
+    end)
+end
+
+function checks.Enemy_Is_Remembered_Where_It_Was_Seen()
+    local own, enemy = BeginDuel(3)
+
+    Give(enemy, 'Item_PostHaste')
+    Testing.DamageEntity(enemy.entityID, 100)
+    coroutine.yield()
+
+    local place, information = FindTruth(enemy)
+    local memory = Remember(enemy)
+    local time = HoN.GetGameTime()
+
+    ExpectWithin('how far from its place the enemy is remembered', Vector3.Distance2D(memory.position, place), 0, rounding)
+    Expect('when it was seen', memory.time, time)
+    ExpectWithin('its health', memory.health, information.health.health - rounding, information.health.health + rounding)
+    ExpectWithin('its mana', memory.mana, information.mana.mana - rounding, information.mana.mana + rounding)
+    Expect('whether it was hurt', memory.health < information.health.maxHealth, true)
+    Expect('its level', memory.level, 3)
+    Expect('whether its new item is remembered', (' ' .. table.concat(memory.items, ' ') .. ' '):find(' Item_PostHaste ', 1, true) ~= nil, true)
+    Expect('how far it can have come', memory.GetReach(time), 0)
+
+    LeaveAlone(own, enemy)
+    WaitUntil(HoN.GetGameTime() + 2000)
+    memory = Remember(enemy)
+
+    ExpectWithin('how far from where it was seen it is remembered later', Vector3.Distance2D(memory.position, place), 0, rounding)
+    ExpectWithin('when it was seen last', memory.time, time, HoN.GetGameTime() - 2000)
+    Expect('whether anybody remembers a hero that does not play', HoN.GetTeamBotBrain().memory.GetEnemy('Hero_Nobody'), nil)
+end
+
+function checks.Reach_Grows_Until_The_Enemy_Is_Seen_Again()
+    local own, enemy = BeginDuel()
+    local speed = enemy.hero:GetMoveSpeed()
+
+    LeaveAlone(own, enemy)
+
+    local memory = Remember(enemy)
+    local start = memory.time
+
+    Testing.OrderMove(enemy.entityID, farther.x, farther.y, true)
+
+    while HoN.GetGameTime() < start + 5000 do
+        coroutine.yield()
+        ExpectWithin('how far the enemy has come', Vector3.Distance2D(FindTruth(enemy), beside), 0, Remember(enemy).GetReach(HoN.GetGameTime()) + rounding)
+    end
+
+    Expect('whether the enemy is in sight', IsInSight(enemy), false)
+    ExpectWithin('how far it really came', Vector3.Distance2D(FindTruth(enemy), beside), speed * 4, speed * 5)
+    ExpectWithin('how far it can have come in five seconds', memory.GetReach(start + 5000), speed * 5 - rounding, speed * 5 + rounding)
+    Expect('how far it can have come before it was seen', memory.GetReach(start - 1000), 0)
+
+    ComeBack(own, enemy)
+    Expect('how far it can have come once it is seen again', Remember(enemy).GetReach(HoN.GetGameTime()), 0)
+    ExpectWithin('how far from its place it is remembered', Vector3.Distance2D(Remember(enemy).position, FindTruth(enemy)), 0, rounding)
+end
+
+function checks.Slowed_Enemy_Is_Soon_As_Fast_As_Before()
+    local own, enemy = BeginDuel(1)
+    local speed = enemy.hero:GetMoveSpeed()
+
+    Use(own, 0, own.abilities[0], enemy)
+    WaitFor('the slow', 5, function() return enemy.hero:GetMoveSpeed() < speed * 0.8 end)
+    coroutine.yield()
+    LeaveAlone(own, enemy)
+
+    local memory = Remember(enemy)
+
+    ExpectWithin('how far it can have come in ten seconds', memory.GetReach(memory.time + 10000), speed * 10 - rounding, speed * 10 + rounding)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainWitchSlayerBot@5
+function checks.Used_Ability_Is_Not_Ready()
+    local own, enemy = BeginDuel(7)
+
+    -- The First Hides Its Hero At Once, The Second Is Switched On And Off, And What The Third Does To Its Hero And To Its Target Has The Same Name
+    local unnoticed = { Ability_Magmar2 = true, Ability_Magmar3 = true, Ability_WitchSlayer3 = true }
+
+    for slot, name in pairs(enemy.abilities) do
+        ComeBack(own, enemy)
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+        Expect('whether ' .. name .. ' is ready before it was used', Remember(enemy).IsReady(name), true)
+
+        -- At The Seventh Level Of The Hero, Its Usual Abilities Can Have Their Fourth Level, And The Last One Its First
+        local start = Use(enemy, slot, name, own)
+        local reading = object.knowledge.Read(name)
+        local cooldown = unnoticed[name] and 0 or reading.cooldown[slot == 3 and 1 or 4]
+
+        if unnoticed[name] then
+            WaitUntil(start + 1000)
+        end
+
+        local usedUp = WaitFor(name .. ' to be used up', 5, function() return Remember(enemy).IsReady(name) == (unnoticed[name] or false) and HoN.GetGameTime() end)
+        local ready = unnoticed[name] and start or WaitUntilReady(enemy, name, 200)
+
+        for otherSlot, otherName in pairs(enemy.abilities) do
+            Expect('whether ' .. otherName .. ' is ready after ' .. name, otherSlot == slot or Remember(enemy).IsReady(otherName), true)
+        end
+
+        Echo(('Memory: %s was taken for used up after %d ms, and for %d of %d ms, while its cooldown was %d ms'):format(name, usedUp - start, ready - start, cooldown, enemy.GetRemaining(name) + ready - start))
+        ExpectWithin('how long ' .. name .. ' was used up', ready - start, cooldown - (reading.channelTime and reading.channelTime[1] or 0) - longestDoubt, cooldown + 2 * stepLength)
+        WaitFor(name .. ' to be over', 200, function() return enemy.GetRemaining(name) == 0 end)
+    end
+
+    Expect('whether an ability is ready of which nobody knows', Remember(enemy).IsReady('Ability_Nobody'), true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
+function checks.Items_Count_As_Well()
+    local _, enemy = BeginDuel(7)
+    local itemName, abilityName = 'Item_Immunity', enemy.abilities[3]
+    local place = Give(enemy, itemName)
+    local cooldown = object.knowledge.Read(itemName).cooldown[1]
+
+    -- Only A State Gives Its Use Away
+    local start = Use(enemy, place, itemName)
+
+    WaitFor(itemName .. ' to be used up', 5, function() return not Remember(enemy).IsReady(itemName) end)
+    ExpectWithin('how long ' .. itemName .. ' was used up', WaitUntilReady(enemy, itemName, 200) - start, cooldown - longestDoubt, cooldown + 2 * stepLength)
+
+    -- One That Shortens The Cooldown Of Another One
+    Give(enemy, 'Item_Intelligence7')
+    Testing.Refresh(enemy.entityID)
+    start = Use(enemy, 3, abilityName)
+    cooldown = object.knowledge.Read(abilityName, { ult_boost = true }).cooldown[1]
+
+    Expect('whether the item shortens the cooldown', cooldown < object.knowledge.Read(abilityName).cooldown[1], true)
+    WaitFor(abilityName .. ' to be used up', 10, function() return not Remember(enemy).IsReady(abilityName) end)
+    ExpectWithin('how long ' .. abilityName .. ' was used up', WaitUntilReady(enemy, abilityName, 200) - start, cooldown - object.knowledge.Read(abilityName).channelTime[1] - longestDoubt, cooldown + 2 * stepLength)
+end
+
+function checks.Cooldowns_Are_Shortened_And_Set_Back()
+    local own, enemy = BeginDuel(1)
+    local name = enemy.abilities[0]
+    local cooldown = object.knowledge.Read(name).cooldown[1] * 0.8
+
+    Give(enemy, 'Item_GrimoireOfPower')
+
+    local start = Use(enemy, 0, name, own)
+
+    WaitFor(name .. ' to be used up', 5, function() return not Remember(enemy).IsReady(name) end)
+    ExpectWithin('how long it was used up with an item that shortens all cooldowns', WaitUntilReady(enemy, name, 60) - start, cooldown - longestDoubt, cooldown + 2 * stepLength)
+
+    WaitFor(name .. ' to be over', 60, function() return enemy.GetRemaining(name) == 0 end)
+    ComeBack(own, enemy)
+    Testing.Refresh(own.entityID)
+    Testing.Refresh(enemy.entityID)
+    Use(enemy, 0, name, own)
+    WaitFor(name .. ' to be used up again', 5, function() return not Remember(enemy).IsReady(name) end)
+
+    -- Whoever Carries It Can Use Everything Again At Any Moment
+    Give(enemy, 'Item_RestorationStone')
+    Expect('whether the cooldown still runs', enemy.GetRemaining(name) > 0, true)
+    Expect('whether it can be ready', Remember(enemy).IsReady(name), true)
+
+    -- It Can Have Used The Item Before It Sold It
+    EmptyBackpack(enemy)
+    Testing.SetPosition(enemy.entityID, beside.x, beside.y)
+    WaitFor('the enemy to be seen without the item', 5, function() return #Remember(enemy).items == 0 end)
+    WaitForReadings(enemy)
+    Expect('whether the cooldown still runs without the item', enemy.GetRemaining(name) > 0, true)
+    Expect('whether it can be ready without the item', Remember(enemy).IsReady(name), true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Own_Abilities_Shorten_Each_Other()
+    local playerID = GetBots(GetEnemyTeam())[1]:GetPlayerID()
+
+    ClearMap()
+
+    -- The Last Ability Of This Hero Shortens The Cooldowns Of Its Others, And Nobody Sees How Far It Has Learned It
+    Testing.SetPlayerHero(playerID, Testing.SpawnUnit('Hero_DwarfMagi', playerID, GetEnemyTeam(), beside.x, beside.y))
+    coroutine.yield()
+
+    local function Measure(level)
+        local _, enemy = BeginDuel(level)
+        local name = enemy.abilities[2]
+
+        -- The Last One Is Passive, And The Third Is One That The Hero Can Use On Itself
+        enemy.Run(function() enemy.hero:GetAbility(3):LevelUp() end)
+        WaitUntil(HoN.GetGameTime() + 500)
+
+        local start = Use(enemy, 2, name)
+        local realCooldown = enemy.GetRemaining(name)
+
+        WaitFor(name .. ' to be used up', 5, function() return not Remember(enemy).IsReady(name) end)
+
+        local cooldown = WaitUntilReady(enemy, name, 60) - start
+
+        Echo(('Memory: at level %d, %s was taken for used up for %d ms, while its cooldown was %d ms'):format(level, name, cooldown, realCooldown))
+
+        return cooldown, realCooldown
+    end
+
+    local cooldown, realCooldown = Measure(5)
+
+    ExpectWithin('how long it was used up before the hero could learn the last one', cooldown, realCooldown - longestDoubt, realCooldown + 2 * stepLength)
+
+    local laterCooldown, laterRealCooldown = Measure(6)
+
+    Expect('whether the last one shortens it', laterRealCooldown < realCooldown, true)
+    Expect('whether the team counts with that', laterCooldown < realCooldown - longestDoubt, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Map_Can_Change_The_Cooldowns_Of_Everybody()
+    local _, enemy = BeginDuel(6, (FindWell(GetEnemyTeam()) + FindWell(object:GetTeam())) * 0.5)
+    local name = 'Item_HealthPotion'
+
+    Testing.GiveItem(enemy.entityID, name)
+
+    local toolIndex = Give(enemy, name)
+    local place = FindTruth(enemy)
+
+    Testing.DamageEntity(enemy.entityID, 300)
+    Testing.OrderTool(enemy.entityID, toolIndex, enemy.entityID, place.x, place.y)
+    WaitUntil(HoN.GetGameTime() + 1000)
+
+    local isOver = enemy.GetRemaining(name) == 0
+
+    Echo(('Memory: a potion has %d ms of its cooldown left on this map'):format(enemy.GetRemaining(name)))
+    Expect('whether it is ready as far as the team knows', Remember(enemy).IsReady(name), isOver)
+end
+
+function checks.Ability_That_The_Hero_Is_Too_Low_For_Is_Not_Ready()
+    local _, enemy = BeginDuel(5)
+
+    Expect('whether the last ability is ready at the fifth level', Remember(enemy).IsReady('Ability_Frosty4'), false)
+    Expect('whether the first one is', Remember(enemy).IsReady('Ability_Frosty1'), true)
+    RaiseTo(enemy, 6)
+    coroutine.yield()
+    Expect('whether the last ability is ready at the sixth level', Remember(enemy).IsReady('Ability_Frosty4'), true)
+end
+
+function checks.Nobody_Is_Blamed_For_What_Somebody_Else_Did()
+    local own, enemy = BeginDuel(7)
+
+    -- Both Teams Have The Same Hero Here
+    for slot, name in pairs(own.abilities) do
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+        Use(own, slot, name, enemy)
+
+        for _ = 1, 40 do
+            coroutine.yield()
+            Expect('whether ' .. name .. ' of the enemy is ready', Remember(enemy).IsReady(name), true)
+        end
+    end
+
+    -- Many Abilities Of Many Heroes Stun In The Same Way
+    Testing.ApplyState(own.entityID, 'State_Stunned', 1000)
+    Testing.ApplyState(own.entityID, 'State_Stunned_Static', 1000)
+
+    for _ = 1, 10 do
+        coroutine.yield()
+
+        for _, name in pairs(enemy.abilities) do
+            Expect('whether ' .. name .. ' is ready after a stun', Remember(enemy).IsReady(name), true)
+        end
+    end
+end
+
+-- Lets The Memory Ask The Heroes That "HoN.GetHeroes" Returns Only For What The Scoreboard Shows, Since Any Other Answer Would Tell The True One From Its Copies, And Notes Whatever Else It Asks For
+local function WatchQuestions(questions)
+    local memory = HoN.GetTeamBotBrain().memory
+    local GetHeroes = HoN.GetHeroes
+    local isPublic = { GetTypeName = true, GetLevel = true, IsAlive = true, GetRemainingRespawnTime = true }
+
+    local function Disguise(hero)
+        return setmetatable({}, {
+            __index = function(_, name)
+                if not isPublic[name] then
+                    questions[name] = true
+                end
+
+                return function(_, ...) return hero[name](hero, ...) end
+            end
+        })
+    end
+
+    for _, name in ipairs({ 'Update', 'UpdateUses' }) do
+        local Look = memory[name]
+
+        Replace(memory, name, function()
+            HoN.GetHeroes = function(team)
+                local disguised = {}
+
+                for uniqueID, hero in pairs(GetHeroes(team)) do
+                    disguised[uniqueID] = team == GetEnemyTeam() and Disguise(hero) or hero
+                end
+
+                return disguised
+            end
+
+            local succeeded, message = pcall(Look)
+
+            HoN.GetHeroes = GetHeroes
+
+            if not succeeded then
+                questions[message] = true
+            end
+        end)
+    end
+end
+
+function checks.Memory_Learns_Nothing_From_The_Fog()
+    local own, enemy = BeginDuel(6)
+    local seen, questions = {}, {}
+
+    Testing.DamageEntity(enemy.entityID, 50)
+    WaitUntil(HoN.GetGameTime() + 1000)
+    WatchQuestions(questions)
+    LeaveAlone(own, enemy)
+
+    for _, field in ipairs({ 'time', 'health', 'mana' }) do
+        seen[field] = Remember(enemy)[field]
+    end
+
+    seen.items = table.concat(Remember(enemy).items, ' ')
+
+    local function ExpectNothingNew(what)
+        coroutine.yield()
+
+        local memory = Remember(enemy)
+
+        Expect('whether the enemy is in sight after ' .. what, IsInSight(enemy), false)
+        ExpectWithin('how far from where it was seen it is remembered after ' .. what, Vector3.Distance2D(memory.position, beside), 0, rounding)
+
+        for _, field in ipairs({ 'time', 'health', 'mana' }) do
+            Expect('its ' .. field .. ' after ' .. what, memory[field], seen[field])
+        end
+
+        Expect('its items after ' .. what, table.concat(memory.items, ' '), seen.items)
+
+        for _, name in pairs(enemy.abilities) do
+            Expect('whether ' .. name .. ' is ready after ' .. what, memory.IsReady(name), true)
+        end
+
+        Expect('whether it can have come somewhere after ' .. what, memory.GetReach(HoN.GetGameTime()) > 0, true)
+        Expect('what the memory asked for beyond the scoreboard after ' .. what, next(questions), nil)
+    end
+
+    for slot, name in pairs(enemy.abilities) do
+        -- Something On Which It Can Use What Needs A Target, And Which Shows Nobody What It Sees
+        local creepID = Testing.SpawnUnit('Neutral_AntloreKing', -1, HoN.GetNeutralTeam(), beside.x + 200, beside.y)
+
+        Testing.Stun(creepID, 60000)
+        Testing.Refresh(enemy.entityID)
+        Use(enemy, slot, name, { entityID = creepID })
+
+        for _ = 1, 20 do
+            ExpectNothingNew('the use of ' .. name)
+        end
+
+        Testing.KillNeutrals()
+    end
+
+    local place = Give(enemy, 'Item_Immunity')
+
+    ExpectNothingNew('it bought something')
+    Use(enemy, place, 'Item_Immunity')
+    ExpectNothingNew('it used an item')
+    Expect('whether the item is ready that nobody has seen', Remember(enemy).IsReady('Item_Immunity'), true)
+
+    Testing.DamageEntity(enemy.entityID, 50)
+    ExpectNothingNew('it was hurt')
+
+    Testing.OrderMove(enemy.entityID, farther.x, farther.y, true)
+    WaitFor('the enemy to walk away', 20, function() return Vector3.Distance2D(FindTruth(enemy), beside) > 500 end)
+    ExpectNothingNew('it walked')
+
+    -- The Scoreboard Shows Everybody The Levels And The Deaths Of All Heroes
+    RaiseTo(enemy, 9)
+    ExpectNothingNew('it rose')
+    Expect('its level', Remember(enemy).level, 9)
+
+    Testing.Kill(enemy.entityID)
+    coroutine.yield()
+    coroutine.yield()
+    ExpectWithin('how far from its well it is remembered after its death', Vector3.Distance2D(Remember(enemy).position, FindWell(enemy.team)), 0, rounding)
+    Expect('what the memory asked for beyond the scoreboard', next(questions), nil)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Dead_Enemy_Comes_Back_At_Its_Well()
+    local well = FindWell(GetEnemyTeam())
+
+    -- Between The Wells, The Ground Is Open On Every Map
+    local own, enemy = BeginDuel(6, (well + FindWell(object:GetTeam())) * 0.5)
+    local _, information = FindTruth(enemy)
+    local maxHealth = information.health.maxHealth
+
+    Testing.DamageEntity(enemy.entityID, 100)
+    coroutine.yield()
+    Testing.Kill(enemy.entityID)
+    LeaveAlone(own, enemy)
+    WaitUntil(HoN.GetGameTime() + 5000)
+
+    local forecastTime = Remember(enemy).time
+
+    Expect('whether the enemy is alive', enemy.hero:IsAlive(), false)
+    ExpectWithin('how far from its well it is remembered', Vector3.Distance2D(Remember(enemy).position, well), 0, rounding)
+    Expect('how far it can have come while it is dead', Remember(enemy).GetReach(HoN.GetGameTime()), 0)
+    Expect('whether it can have come somewhere after its return', Remember(enemy).GetReach(forecastTime + 1000) > 0, true)
+    WaitFor('the enemy to be back', 200, function() return enemy.hero:IsAlive() end)
+
+    Echo(('Memory: the enemy was back %d ms after the team had expected it'):format(HoN.GetGameTime() - forecastTime))
+    ExpectWithin('when it is back', HoN.GetGameTime(), forecastTime, forecastTime + 2 * stepLength)
+    coroutine.yield()
+
+    -- On Some Maps, It Can Have Risen In The Meantime
+    ExpectWithin('the health with which it is back', Remember(enemy).health, maxHealth - rounding, maxHealth + rounding)
+    WaitUntil(forecastTime + 3000)
+    ExpectWithin('how far it can have come in three seconds', Remember(enemy).GetReach(HoN.GetGameTime()), Vector3.Distance2D(FindTruth(enemy), well), 1500)
+
+    -- Somebody Who Is Bought Back Returns Earlier Than Anybody Could Know
+    Testing.Kill(enemy.entityID)
+    WaitUntil(HoN.GetGameTime() + 5000)
+    Expect('whether it is expected later', Remember(enemy).time > HoN.GetGameTime(), true)
+    Testing.RespawnHero(enemy.entityID)
+
+    local time = HoN.GetGameTime()
+
+    WaitUntil(time + 1000)
+    ExpectWithin('since when it can have come somewhere after it was bought back', Remember(enemy).time, time, time + 2 * stepLength)
+end
+
+function checks.Enemy_Begins_At_Its_Well()
+    local own, enemy = BeginDuel()
+
+    LeaveAlone(own, enemy)
+    ReloadScripts()
+
+    local memory = WaitFor('the new brain to remember the enemy', 30, function() return Remember(enemy) end)
+    local well = FindWell(enemy.team)
+
+    ExpectWithin('how far from its well it is remembered', Vector3.Distance2D(memory.position, well), 0, rounding)
+    ExpectWithin('how far it really is from there', Vector3.Distance2D(FindTruth(enemy), well), rounding, memory.GetReach(HoN.GetGameTime()))
+end
+
+function checks.Copy_Of_A_Hero_Does_Not_Pull_The_Memory_Away()
+    local own, enemy = BeginDuel(6)
+    local place = Give(enemy, 'Item_ManaBurn2')
+    local copies
+
+    Use(enemy, place, 'Item_ManaBurn2')
+    WaitFor('the copies', 5, function()
+        copies = {}
+
+        for _, unit in pairs(HoN.GetUnitsInRadius(beside, 1000, heroes + alive)) do
+            if unit:GetTeam() == enemy.team and unit ~= enemy.hero then
+                table.insert(copies, unit)
+            end
+        end
+
+        return #copies == 2 and IsInSight(enemy)
+    end)
+
+    local function GetDistanceFromCopies()
+        local position = Remember(enemy).position
+
+        return math.min(Vector3.Distance2D(position, copies[1]:GetPosition()), Vector3.Distance2D(position, copies[2]:GetPosition()))
+    end
+
+    -- Nobody Sees The Hero For A While, So That The Team Can Only Take One Of The Copies For It
+    Testing.SetPosition(enemy.entityID, farther.x + 2000, farther.y)
+    WaitFor('the hero to go out of sight', 5, function() return not IsInSight(enemy) end)
+    coroutine.yield()
+    ExpectWithin('how far from the copies the hero is remembered', GetDistanceFromCopies(), 0, rounding)
+
+    -- It Comes Back Beside Them, And All Of Them Walk In Different Directions
+    Put(enemy, Vector3.Create(beside.x, beside.y + 300))
+    WaitFor('the hero to come back into sight', 5, function() return IsInSight(enemy) end)
+    enemy.Run(function()
+        enemy.bot:OrderPosition(enemy.hero, 'Move', Vector3.Create(beside.x, beside.y + 700))
+        enemy.bot:OrderPosition(copies[1], 'Move', Vector3.Create(beside.x + 400, beside.y - 200))
+        enemy.bot:OrderPosition(copies[2], 'Move', Vector3.Create(beside.x - 100, beside.y - 600))
+    end)
+
+    local former = Remember(enemy).position
+
+    for _ = 1, 40 do
+        coroutine.yield()
+
+        local position = Remember(enemy).position
+
+        ExpectWithin('how far the memory jumps between two frames', Vector3.Distance2D(position, former), 0, 60)
+        former = position
+    end
+
+    ExpectWithin('how far from the copies the hero is still remembered', GetDistanceFromCopies(), 0, rounding)
+
+    -- No Copy Can Use An Ability, So That Everybody Knows The Hero From Now On
+    Testing.Refresh(enemy.entityID)
+    Use(enemy, 0, enemy.abilities[0], own)
+    coroutine.yield()
+    ExpectWithin('how far from the hero it is remembered once it has used an ability', Vector3.Distance2D(Remember(enemy).position, FindTruth(enemy)), 0, rounding)
+
+    local last
+
+    Testing.SetPosition(enemy.entityID, farther.x + 2000, farther.y)
+    WaitFor('the hero to go out of sight again', 5, function()
+        last = IsInSight(enemy) and FindTruth(enemy) or last
+
+        return not IsInSight(enemy)
+    end)
+    coroutine.yield()
+    Expect('whether a copy is still in sight', (copies[1]:GetPosition() or copies[2]:GetPosition()) ~= nil, true)
+    ExpectWithin('how far from where it was seen the hero is remembered', Vector3.Distance2D(Remember(enemy).position, last), 0, rounding)
+
+    -- The Scoreboard Tells That The Hero Died, Although Somebody Who Looks Like It Is Still There
+    Testing.Kill(enemy.entityID)
+    coroutine.yield()
+    coroutine.yield()
+    ExpectWithin('how far from its well it is remembered after its death', Vector3.Distance2D(Remember(enemy).position, FindWell(enemy.team)), 0, rounding)
+end
