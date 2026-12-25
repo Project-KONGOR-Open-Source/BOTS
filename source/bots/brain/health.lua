@@ -37,6 +37,9 @@ local longestWalk = 1.2
 -- Whoever Has Hit The Hero May Do So Again For This Long, In Milliseconds
 local hitTime = 5000
 
+-- Hits That Follow Each Other No Later Than This Count As One, In Milliseconds
+local joiningTime = 100
+
 -- How The Hero Is In This Frame, How Much Of Its Health Is Left Once Everything Has Landed That Is In The Air, And Whether Anybody But A Creep Has Shot Any Of That
 local hero, current, maximum, healing = nil, 0, 0, 0
 local remaining, isShotAt = 0, false
@@ -505,8 +508,10 @@ function health.Update()
         if event.Type == 'Damage' and (event.SourceUnit == nil or event.SourceUnit:IsHero() or event.SourceUnit:IsBuilding()) then
             local now = HoN.GetGameTime()
 
-            hitInterval = lastHitTime ~= nil and math.min(hitTime, now - lastHitTime) or hitTime
-            lastHitTime = now
+            if lastHitTime == nil or now - lastHitTime > joiningTime then
+                hitInterval = lastHitTime ~= nil and math.min(hitTime, now - lastHitTime) or hitTime
+                lastHitTime = now
+            end
         end
     end
 end

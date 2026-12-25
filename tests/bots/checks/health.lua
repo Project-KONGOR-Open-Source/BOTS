@@ -204,6 +204,31 @@ function checks.Uses_An_Item_At_A_Tree_In_Time()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hits_That_Land_Together_Count_As_One()
+    local hero, heroID = PutHero(arena, { 'Item_HealthPotion' })
+    local quietTime = 0
+
+    Replace(object.brain, 'Act', object.health.UseItem)
+    Replace(object.positioning, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
+    Replace(object.health, 'IsGoingHome', function() return false end)
+    object:Order(hero, 'Hold')
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+
+    -- Nobody Knows Of The Hits Before Any More
+    for _ = 1, 120 do
+        coroutine.yield()
+    end
+
+    for _ = 1, 2 do
+        Testing.DamageEntity(heroID, 10)
+        coroutine.yield()
+    end
+
+    quietTime = math.huge
+    WaitFor('the hero to drink', 0.6, function() return hero:HasState('State_HealthPotion') end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Does_Not_Use_An_Item_Again_While_It_Works()
     local UseItem = object.health.UseItem
     local tree = GetNearestTree(arena)
