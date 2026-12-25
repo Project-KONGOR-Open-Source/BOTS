@@ -930,6 +930,40 @@ function checks.Enemy_Tower_Reaches_As_Far_As_It_Attacks()
     Testing.RespawnHero(heroID)
 end
 
+function checks.Building_That_Guards_The_Enemy_Well_Counts_As_A_Tower()
+    local map = object.map
+    local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
+    local heroID = Testing.GetPlayerHeroIndex(object:GetPlayerID())
+    local guard
+
+    for _, building in pairs(GetEverything(buildings)) do
+        if building:GetTeam() == GetEnemyTeam() and building:IsUnitType('Well_AttackStructure') then
+            guard = building
+        end
+    end
+
+    Expect('whether the building is a tower', guard:IsTower(), false)
+    Replace(object.brain, 'Act', function() end)
+
+    -- Behind The Building, As Seen From The Middle Of The Map, No Tower Reaches The Hero
+    local place = guard:GetPosition() + Vector3.Normalize(guard:GetPosition() - map.GetLanePosition('middle', map.GetLaneDistance('middle', guard:GetPosition()) / 2)) * 300
+
+    for _, tower in pairs(GetEverything(buildings)) do
+        if tower:IsTower() and tower:GetTeam() == GetEnemyTeam() then
+            Expect('whether a tower is too far away', Vector3.Distance2D(tower:GetPosition(), place) > tower:GetAttackRange() + 200, true)
+        end
+    end
+
+    Testing.SetPosition(heroID, place.x, place.y)
+    WaitFor('the building to attack the hero', 5, function() return hero:GetHealth() < hero:GetMaxHealth() / 2 or not hero:IsAlive() end)
+    Expect('whether the place counts as under a tower', map.IsUnderEnemyTower(place, hero), true)
+
+    -- Takes The Hero Home Again
+    Testing.Kill(heroID)
+    coroutine.yield()
+    Testing.RespawnHero(heroID)
+end
+
 -- Match: map:soccer mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 -- Match: map:devowars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Map_Without_Lanes_Is_Harmless()
