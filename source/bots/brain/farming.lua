@@ -48,8 +48,8 @@ local known = {}
 local now, hero, fighter, swungAtUnit
 local rivals = {}
 
--- Returns From Where, How Soon, And How Far A Hero Can Strike
-local function GetFighter(unit, timing)
+-- Returns From Where, How Soon, And How Far A Hero Can Strike That Is Ready Again At This Time, If It Is Not Already
+local function GetFighter(unit, isSwinging, readyTime)
     local position, projectileSpeed = unit:GetPosition(), attack.GetProjectileSpeed(unit)
     local _, forwardOffset = attack.GetProjectile(unit)
 
@@ -64,7 +64,7 @@ local function GetFighter(unit, timing)
         actionSteps = CountSteps(unit:GetAdjustedAttackActionTime()),
         cooldownSteps = CountSteps(unit:GetAdjustedAttackCooldown()),
         -- A Swing Costs Nothing Until It Strikes, So A Hero That Is In One Can Begin Another At Once
-        readyStep = timing.impactTime == nil and timing.readyTime ~= nil and CountSteps(timing.readyTime - now) or 0
+        readyStep = not isSwinging and readyTime ~= nil and CountSteps(readyTime - now) or 0
     }
 end
 
@@ -78,7 +78,7 @@ local function LookAtHero()
 
     local timing = hero:GetAttackTiming()
 
-    fighter = GetFighter(hero, timing)
+    fighter = GetFighter(hero, timing.impactTime ~= nil, timing.readyTime)
     swungAtUnit = timing.impactTime ~= nil and hero:GetAttackTarget() or nil
 
     return true
@@ -86,11 +86,16 @@ end
 
 -- Notes How The Enemy Heroes Are At Present
 local function LookAtRivals(seenUnits)
+    local scene = forecast.GetScene()
+
     rivals = {}
 
     for _, unit in pairs(seenUnits) do
         if unit:IsHero() and unit:GetTeam() ~= object:GetTeam() and unit:GetCanAttack() then
-            table.insert(rivals, GetFighter(unit, unit:GetAttackTiming()))
+            local actor, timing = scene ~= nil and scene.byUnit[unit] or nil, unit:GetAttackTiming()
+
+            -- The Game Does Not Tell When A Hero Is Ready That Has Struck Out Of The Fog, But The Bot Can Work It Out
+            table.insert(rivals, GetFighter(unit, timing.impactTime ~= nil, timing.readyTime or actor ~= nil and actor.hiddenReadyTime or nil))
         end
     end
 end

@@ -681,6 +681,54 @@ function checks.Enemy_Hero_In_A_Swing_Counts_As_One_That_Is_Ready()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Enemy_Hero_That_Has_Struck_Out_Of_Sight_Is_Not_Ready()
+    local hero = SendToArena(object)
+    local enemy, enemyID = BringEnemy(arena + east * 900)
+    local stepLength = object.attack.stepLength
+    local healths = {}
+
+    ControlHealth(healths)
+    Replace(object.brain, 'Act', function() end)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 },
+        { team = object:GetTeam(), kind = 'Siege', position = arena + east * 900 + north * 300 }
+    }
+
+    -- A Single Hit Of The Enemy Hero Would Take The Creep After One Of This Hero
+    local damage = WeakenEnemies(hero, creeps[1])
+
+    healths[creeps[1]] = function() return damage * 1.5 end
+
+    -- Turns The Hero To The Creep
+    object:OrderEntity(hero, 'Attack', creeps[1])
+    WaitFor('the hero to begin a swing', 5, function() return hero:GetAttackTiming().impactTime ~= nil end)
+    object:Order(hero, 'Hold')
+
+    local enemyHero = enemy:GetHeroUnit()
+
+    Testing.OrderAttack(enemyID, entityIDs[2])
+    WaitFor('the enemy hero to begin a swing', 5, function() return enemyHero:GetAttackTiming().impactTime ~= nil end)
+
+    -- The Enemy Hero Strikes Out Of Sight, And Comes Into Sight Again Right Before This Hero Strikes, Who Is Then Ready Again Before The Next Hit Of The Enemy Hero Can Land
+    local strikeTime = enemyHero:GetAttackTiming().impactTime
+
+    Testing.ApplyState(enemyID, 'State_Pet_Stealth', strikeTime - HoN.GetGameTime() + 2 * stepLength)
+    WaitFor('the enemy hero to go out of sight', 1, function() return enemyHero:GetPosition() == nil end)
+    WaitFor('the time to swing', 1, function() return HoN.GetGameTime() >= strikeTime + 5 * stepLength - hero:GetAdjustedAttackActionTime() end)
+    object:OrderEntity(hero, 'Attack', creeps[1])
+    WaitFor('the enemy hero to come into sight again', 1, function() return enemyHero:GetPosition() ~= nil end)
+    coroutine.yield()
+    Expect('whether the hero still swings', hero:GetAttackTiming().impactTime ~= nil, true)
+    Expect('whether the game tells that the enemy hero is not ready', enemyHero:GetAttackTiming().readyTime, nil)
+    Expect('whether the swing goes on', #object.brain.plan > 0 and object.brain.plan[1].target == creeps[1], true)
+
+    for _, entityID in ipairs(entityIDs) do
+        Testing.Delete(entityID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Two_Masters_Do_Not_Hold_Each_Other_In_Broken_Swings()
     local enemy = GetBots(GetEnemyTeam())[1]
     local Act = enemy.brain.Act

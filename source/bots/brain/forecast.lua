@@ -501,6 +501,11 @@ function forecast.Update()
     end
 end
 
+-- Returns What The Bot Sees Of The Fights Around Its Hero In This Step, As "sight.lua" Puts It Together, Or Nothing While Its Hero Is Dead
+function forecast.GetScene()
+    return present ~= nil and present.time == HoN.GetGameTime() and present.scene or nil
+end
+
 -- Returns What Would Come Of Hits Of The Bot's Own, Each With "target", "time", "lowest", And "highest", To Be Handed To The Questions Below In The Same Step
 -- If It Cannot Tell About One Of The Targets, The Questions Answer Nothing For What This Returns, Which Is Never Nothing Itself, Since They Take That For No Hits At All
 -- A Swing Of The Bot's Own That Is In Progress Is In No Forecast, So It Has To Be One Of The Hits To Count
