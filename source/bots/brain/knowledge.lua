@@ -6,6 +6,7 @@
 --     levels          The Highest Level
 --     cooldown, manaCost, range, castTime, castActionTime, channelTime
 --                     What The API Calls By These Names, Or Nothing Where The Definition Has None; What Something Else Than Its Use Sets Off Does Not Come Again Before Its Cooldown Is Over Either
+--     requiredLevel   The Level That The Hero Needs For Each Of Its Levels, Or Nothing For One That Is Not Learned
 --     effects         What It Does To A Hero That It Meets; The Order Only Counts For "isAgain"
 --     unread          The Names Of Whatever Else It Does, Which No Effect Tells: Of Actions, Events, And Attributes; That A Unit Walks Through Something, Or Can Be Killed By Its Friends, Is Left Out
 --                     Further "repetition" If It Begins Again And Again, "depth" If It Is Too Long To Follow, And "error" If It Could Not Be Read At All
@@ -140,6 +141,11 @@ end
 -- Whoever Knows That Some Of Its "modifiers" Hold Can Name Them In A Set, And Gets What It Does With These
 function knowledge.Read(typeName, modifiers)
     return GetReading(typeName, modifiers or {})
+end
+
+-- Returns Whether "Read" Would Answer At Once, For Whoever Can Wait Until It Was Read Ahead
+function knowledge.IsRead(typeName)
+    return GetReadings().abilities[typeName] ~= nil
 end
 
 -- Returns The Reading For An Ability Or An Item As It Is Now, With The Modifiers That Hold

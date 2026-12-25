@@ -95,7 +95,7 @@ local function MakeReading(walk, attributes, levels)
         channelTime = walk.channelTime ~= nil and walk.channelTime.known or nil
     }
 
-    for field, name in pairs({ cooldown = 'cooldowntime', manaCost = 'manacost', castTime = 'casttime', castActionTime = 'castactiontime' }) do
+    for field, name in pairs({ cooldown = 'cooldowntime', manaCost = 'manacost', castTime = 'casttime', castActionTime = 'castactiontime', requiredLevel = 'requiredlevel' }) do
         local value = ReadNumbers(attributes[name], levels)
 
         reading[field] = value ~= nil and value.known or nil

@@ -1985,6 +1985,21 @@ function checks.Reading_Tells_Whose_Cooldowns_It_Shortens()
     end
 end
 
+function checks.Reading_Tells_Which_Levels_The_Hero_Needs()
+    Expect('the levels for an ability', Describe(object.knowledge.Read('Ability_Frosty1').requiredLevel), '{1 3 5 7}')
+    Expect('the levels for an ultimate ability', Describe(object.knowledge.Read('Ability_Frosty4').requiredLevel), '{6 11 16}')
+    Expect('the levels for an item', object.knowledge.Read('Item_PostHaste').requiredLevel, nil)
+end
+
+function checks.Nobody_Has_To_Ask_For_What_Was_Not_Read_Yet()
+    Replace(HoN.GetTeamBotBrain(), 'readings', {})
+
+    Expect('whether it was read at first', object.knowledge.IsRead('Ability_Frosty1'), false)
+    object.knowledge.Read('Ability_Frosty1')
+    Expect('whether it was read afterwards', object.knowledge.IsRead('Ability_Frosty1'), true)
+    Expect('whether another one was read', object.knowledge.IsRead('Ability_Frosty2'), false)
+end
+
 function checks.Ability_Is_Read_As_It_Is_Now()
     ClearMap()
 
