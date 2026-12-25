@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.GetBots, checking.ReloadScripts
+local Expect, WaitFor, Replace, ClearMap, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots, checking.ReloadScripts
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, heroes, gadgets, alive = 0x01, 0x02, 0x04, 0x10, 0x20
@@ -229,6 +229,7 @@ end
 function checks.Swing_Lands_When_Worked_Out()
     local hero, heroID = TakeHero()
 
+    ClearMap()
     Testing.SetPosition(heroID, arena.x + 600, arena.y)
 
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Melee', arena)
@@ -270,6 +271,7 @@ end
 function checks.Swing_In_Progress_Goes_On_Only_For_The_Same_Target()
     local hero, heroID = TakeHero()
 
+    ClearMap()
     Testing.SetPosition(heroID, arena.x, arena.y)
 
     local first, firstID = SpawnCreep(GetEnemyTeam(), 'Melee', arena + east * 100)
@@ -307,6 +309,7 @@ end
 function checks.Damage_Lies_Between_Lowest_And_Highest()
     local hero, heroID = TakeHero()
 
+    ClearMap()
     Testing.SetPosition(heroID, arena.x + 100, arena.y)
 
     for _, kind in ipairs { 'Melee', 'Ranged', 'Siege' } do
@@ -330,6 +333,7 @@ end
 function checks.Hits_Of_Creeps_Are_Worked_Out()
     local _, heroID = TakeHero()
 
+    ClearMap()
     SendHeroHome(heroID)
 
     for kind, distance in pairs { Melee = 100, Ranged = 400, Siege = 600 } do
@@ -358,6 +362,8 @@ end
 function checks.Hits_Of_Towers_Are_Worked_Out()
     local hero, heroID = TakeHero()
 
+    ClearMap()
+
     for level = 1, 2 do
         local tower = FindTower(level)
 
@@ -365,14 +371,10 @@ function checks.Hits_Of_Towers_Are_Worked_Out()
 
         local place = tower:GetPosition() + Vector3.Normalize(arena - tower:GetPosition()) * 410
 
-        -- The Creeps Of The Lane Would Disturb The Duels
-        Testing.KillCreeps()
-
         local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', place)
 
         CheckHits('a tower of level ' .. level .. ' on a creep', tower, creep, creepID, 4)
         Delete(creepID)
-        Testing.KillCreeps()
 
         -- The Tower Finds A Hero That Was Put Somewhere Only Once It Has Walked
         Testing.SetPosition(heroID, place.x + 50, place.y)
@@ -475,8 +477,8 @@ end
 function checks.Ward_Strikes_Only_Within_Its_Reach()
     local _, heroID = TakeHero()
 
+    ClearMap()
     SendHeroHome(heroID)
-    Testing.KillNeutrals()
 
     local ward, wardID = SpawnUnit(object:GetTeam(), 'Gadget_PollywogPriestWard', arena)
     local near, nearID = SpawnCreep(GetEnemyTeam(), 'Melee', arena + east * 400)
@@ -492,8 +494,8 @@ end
 function checks.Only_What_Turns_Takes_Time_For_It()
     local _, heroID = TakeHero()
 
+    ClearMap()
     SendHeroHome(heroID)
-    Testing.KillNeutrals()
 
     -- It Looks North When It Is Put There, And Goes On Doing So While It Strikes What Is Behind It, But It Does Not Last Long
     local turret, turretID = SpawnUnit(object:GetTeam(), 'Pet_Engineer_Ability4', arena + north * 300)
@@ -537,8 +539,8 @@ end
 function checks.Projectile_Flies_Back_To_A_Target_That_Is_Closer_Than_Its_Start()
     local _, heroID = TakeHero()
 
+    ClearMap()
     SendHeroHome(heroID)
-    Testing.KillNeutrals()
 
     local attacker, attackerID = SpawnUnit(object:GetTeam(), 'Neutral_AntloreKing', arena + east * 20)
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Melee', arena)
@@ -551,6 +553,7 @@ end
 function checks.Attacks_Are_Worked_Out_Whatever_The_Team_Brain_Has_Read()
     local hero, heroID = TakeHero()
 
+    ClearMap()
     Testing.SetPosition(heroID, arena.x + 600, arena.y)
 
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Melee', arena)
@@ -583,6 +586,7 @@ function checks.What_Cannot_Be_Read_Is_Not_Read_Again()
     local attack = object.attack
     local hero, heroID = TakeHero()
 
+    ClearMap()
     Testing.SetPosition(heroID, arena.x + 600, arena.y)
 
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Melee', arena)
@@ -621,6 +625,7 @@ function checks.Nothing_Is_Worked_Out_That_A_Bot_Cannot_Know()
     local hero, heroID = TakeHero()
     local tower, peacefulBuilding
 
+    ClearMap()
     Testing.SetPosition(heroID, arena.x + 600, arena.y)
 
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena)

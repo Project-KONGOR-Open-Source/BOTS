@@ -73,6 +73,19 @@ local function ReplaceSetting(name, value)
     setting:Set(value)
 end
 
+-- Leaves The Map To A Check That Puts Its Own Creeps Somewhere, With No Other Creeps And No New Waves Until It Is Over
+local function ClearMap()
+    -- In A Match That Begins While No Waves Come, None Ever Comes, Not Even For The Checks After This One
+    WaitFor('the match to begin', 180, function() return HoN.GetMatchTime() > 0 end)
+    ReplaceSetting('sv_spawnCreeps', 'false')
+    Testing.KillCreeps()
+    Testing.KillNeutrals()
+
+    -- Units See Less Far At Night, Which Would Otherwise Fall At Another Moment With Each Check That Is Added
+    Testing.SetTimeOfDawn(HoN.GetMatchTime())
+    coroutine.yield()
+end
+
 -- Returns The Bots Of A Team, In The Order Of Its Line-Up
 local function GetBots(team)
     local bots = {}
@@ -102,7 +115,7 @@ local function ReloadScripts()
     WaitFor('the scripts to be read again', 30, function() return BrainCheck.bots[BrainCheck.playerID] ~= reloaded end)
 end
 
-object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, ReplaceSetting = ReplaceSetting, GetBots = GetBots, ReloadScripts = ReloadScripts }
+object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, ReplaceSetting = ReplaceSetting, ClearMap = ClearMap, GetBots = GetBots, ReloadScripts = ReloadScripts }
 
 local checks = {}
 

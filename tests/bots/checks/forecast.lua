@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceSetting, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceSetting, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ClearMap, checking.GetBots
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, alive = 0x01, 0x02, 0x20
@@ -304,6 +304,7 @@ end
 function checks.Shots_Uphill_Can_Leave_A_Creep_Alive()
     local enemy = GetBots(GetEnemyTeam())[1]
 
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, hilltop + Vector3.Create(0, 300))
 
@@ -351,6 +352,7 @@ end
 function checks.Own_Projectile_Is_Forecast_And_Own_Swing_Is_Not()
     local hero = object:GetHeroUnit()
 
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena)
 
@@ -380,6 +382,7 @@ end
 function checks.Enemy_Hero_May_Stop_Attacking()
     local enemy = GetBots(GetEnemyTeam())[1]
 
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena - east * 1000)
 
@@ -403,6 +406,7 @@ function checks.Spell_Is_Not_Taken_For_An_Attack()
     local enemy = GetBots(GetEnemyTeam())[1]
     local GetProjectiles = HoN.GetProjectiles
 
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena - east * 1000)
 
@@ -442,6 +446,7 @@ end
 function checks.Hit_That_Has_Landed_Is_Not_Forecast_Again()
     local hero = object:GetHeroUnit()
 
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena)
 
@@ -477,6 +482,7 @@ end
 function checks.Projectile_Lands_Though_Its_Hero_Is_Out_Of_Sight()
     local enemy = GetBots(GetEnemyTeam())[1]
 
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena - east * 1000)
 
@@ -515,6 +521,7 @@ function checks.Projectile_Lands_Though_Its_Hero_Is_Out_Of_Sight()
 end
 
 function checks.Creep_That_Has_To_Turn_Strikes_Later()
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena - Vector3.Create(0, 1000))
 
@@ -557,6 +564,7 @@ function checks.Creep_That_Has_To_Turn_Strikes_Later()
 end
 
 function checks.Attacker_That_Strikes_From_The_Fog_Is_Not_Ready_Again()
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, riverbed - Vector3.Create(0, 600))
 
@@ -595,6 +603,7 @@ function checks.Attacker_That_Strikes_From_The_Fog_Is_Not_Ready_Again()
 end
 
 function checks.Shot_That_Is_Seen_Before_Its_Attacker_Counts_Once()
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, riverbed - Vector3.Create(0, 600))
 
@@ -631,6 +640,7 @@ function checks.Shot_That_Is_Seen_Before_Its_Attacker_Counts_Once()
 end
 
 function checks.Attacker_That_Is_Out_Of_Sight_For_A_Moment_Has_Not_Struck_Again()
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, riverbed - Vector3.Create(0, 600))
 
@@ -654,6 +664,7 @@ function checks.Attacker_That_Is_Out_Of_Sight_For_A_Moment_Has_Not_Struck_Again(
 end
 
 function checks.Attacker_Out_Of_Sight_Goes_On()
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena - east * 1000)
 
@@ -694,6 +705,7 @@ function checks.Attacker_Out_Of_Sight_Goes_On()
 end
 
 function checks.Creep_That_Is_Taken_Over_Is_None_Of_The_Lane_Any_More()
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena - east * 1000)
 
@@ -721,6 +733,7 @@ function checks.Heroes_Of_Either_Side_May_Stop_Attacking()
     local ally, enemy = GetBots(object:GetTeam())[2], GetBots(GetEnemyTeam())[1]
     local allyID, enemyID = GetHeroID(ally), GetHeroID(enemy)
 
+    ClearMap()
     KeepHeroesAtHome()
 
     -- One Of The Two Goes On, And The Other One Walks Away
@@ -762,6 +775,7 @@ function checks.Heroes_Who_Attack_Each_Other_Leave_The_Forecast_Certain()
     local ally, enemy = GetBots(object:GetTeam())[2], GetBots(GetEnemyTeam())[1]
     local allyID, enemyID = GetHeroID(ally), GetHeroID(enemy)
 
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena - Vector3.Create(0, 1000))
 
@@ -797,10 +811,10 @@ function checks.Heroes_Who_Attack_Each_Other_Leave_The_Forecast_Certain()
 end
 
 function checks.Hits_Of_The_Bot_Change_What_Others_Do()
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena - east * 1000)
 
-    -- The Hero Alone Does Not See That Far At Night
     local attacker, attackerID = SpawnCreep(object:GetTeam(), 'Melee', arena)
     local first, firstID = SpawnCreep(GetEnemyTeam(), 'Melee', arena + east * 90)
     local second, secondID = SpawnCreep(GetEnemyTeam(), 'Melee', arena - east * 90)
@@ -840,13 +854,12 @@ function checks.Hits_Of_The_Bot_Change_What_Others_Do()
 end
 
 function checks.Tower_Kills_A_Creep_When_Forecast()
+    ClearMap()
     KeepHeroesAtHome()
 
     local tower = GetEnemyTower()
     local direction = Vector3.Normalize(arena - tower:GetPosition())
 
-    -- The Creeps Of The Lane Would Join In
-    Testing.KillCreeps()
     PutHero(object, tower:GetPosition() + direction * 1500)
 
     local place = tower:GetPosition() + direction * 400
@@ -884,6 +897,7 @@ function checks.Tower_Kills_A_Creep_When_Forecast()
 end
 
 function checks.Siege_Creep_Goes_On_With_Its_Target()
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena - east * 1000)
 
@@ -913,6 +927,7 @@ function checks.Siege_Creep_Goes_On_With_Its_Target()
 end
 
 function checks.Next_Target_Is_The_Same_Whenever_A_Bot_Asks()
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena - Vector3.Create(0, 1000))
 
@@ -962,6 +977,7 @@ function checks.Next_Target_Is_The_Same_Whenever_A_Bot_Asks()
 end
 
 function checks.Tower_Chooses_Its_Next_Target_When_It_Can_Swing_Again()
+    ClearMap()
     KeepHeroesAtHome()
 
     local tower = GetEnemyTower()
@@ -969,8 +985,6 @@ function checks.Tower_Chooses_Its_Next_Target_When_It_Can_Swing_Again()
     local direction = Vector3.Normalize(arena - place)
     local side = Vector3.Create(-direction.y, direction.x)
 
-    -- The Creeps Of The Lane Would Join In
-    Testing.KillCreeps()
     PutHero(object, place + direction * 1500)
 
     local target, targetID = SpawnCreep(object:GetTeam(), 'Melee', place + direction * 400)
@@ -1011,14 +1025,13 @@ function checks.Tower_Chooses_Its_Next_Target_When_It_Can_Swing_Again()
 end
 
 function checks.Tower_Waits_For_Its_Next_Look_When_Its_Target_Is_Gone()
+    ClearMap()
     KeepHeroesAtHome()
 
     local tower = GetEnemyTower()
     local place = tower:GetPosition()
     local direction = Vector3.Normalize(arena - place)
 
-    -- The Creeps Of The Lane Would Join In
-    Testing.KillCreeps()
     PutHero(object, place + direction * 1500)
 
     local target, targetID = SpawnCreep(object:GetTeam(), 'Melee', place + direction * 400)
@@ -1058,10 +1071,9 @@ function checks.Tower_Turns_To_A_Hero_Who_Attacks_A_Hero()
     local distance = object.map.GetLaneDistance('middle', place)
     local direction = Vector3.Normalize(object.map.GetLanePosition('middle', distance - 400) - place)
 
+    ClearMap()
     KeepHeroesAtHome()
 
-    -- The Creeps Of The Lane Would Join In
-    Testing.KillCreeps()
     PutHero(object, object.map.GetLanePosition('middle', distance - 900))
     PutHero(enemy, place - direction * 200)
     Testing.Stun(GetHeroID(enemy), 60000)
@@ -1086,6 +1098,7 @@ end
 function checks.Ranged_Creep_Turns_To_A_Hero_Who_Attacks_A_Hero_For_A_While()
     local hero, enemy = object:GetHeroUnit(), GetBots(GetEnemyTeam())[1]
 
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena + Vector3.Create(200, -600))
     PutHero(enemy, arena + Vector3.Create(400, 200))
@@ -1137,6 +1150,8 @@ function checks.Hero_Who_Attacks_A_Hero_May_Stop_Or_Go_On_Whatever_The_Other_One
     local hero, enemy = object:GetHeroUnit(), GetBots(GetEnemyTeam())[1]
     local heroID, enemyID = GetHeroID(object), GetHeroID(enemy)
 
+    ClearMap()
+
     -- One Of The Two Goes On, And The Other One Stops
     for _, stoppingID in ipairs { enemyID, heroID } do
         KeepHeroesAtHome()
@@ -1173,6 +1188,8 @@ end
 function checks.Hits_Of_The_Bot_Count_Whether_Or_Not_An_Enemy_Goes_On_Attacking_It()
     local enemy = GetBots(GetEnemyTeam())[1]
     local heroID, enemyID = GetHeroID(object), GetHeroID(enemy)
+
+    ClearMap()
 
     -- The Weakest Hit Lands While The Enemy Hero Goes On, Or The Hardest One After It Has Stopped
     for _, isStopping in ipairs { false, true } do
@@ -1216,6 +1233,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5 bots2:BrainGlaciusBot@5
 function checks.Shot_That_Is_Shown_As_Two_Projectiles_Is_One_Hit()
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena)
 
@@ -1303,6 +1321,7 @@ function checks.Bots_Near_Each_Other_Share_A_Forecast()
         return lookCount
     end
 
+    ClearMap()
     KeepHeroesAtHome()
 
     for index, bot in ipairs(bots) do
@@ -1331,6 +1350,7 @@ function checks.Nothing_Is_Forecast_That_A_Bot_Cannot_Know()
     local forecast = object.forecast
     local tower
 
+    ClearMap()
     KeepHeroesAtHome()
     PutHero(object, arena)
 
