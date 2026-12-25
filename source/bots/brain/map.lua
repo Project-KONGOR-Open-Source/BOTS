@@ -290,7 +290,7 @@ local function LookAtCreeps()
 
                 if lane.enemyFront == nil or walkedDistance > lane.enemyWalkedDistance then
                     lane.enemyFront, lane.enemyWalkedDistance, lane.enemyFrontPosition = creep.distance, walkedDistance, position
-                    lane.lastEnemyFront, lane.lastEnemyWalkedDistance, lane.lastEnemyTime = creep.distance, walkedDistance, time
+                    lane.lastEnemyWalkedDistance, lane.lastEnemyTime = walkedDistance, time
                 end
             end
 
@@ -321,47 +321,46 @@ local function LookAtCreeps()
     end
 end
 
--- Returns How Far Along The Lane The Foremost Creeps Of The Enemy Should Be While The Team Sees None Of Them, And How Far They Should Have Walked On Their Own Line
-local function GuessEnemyFront(lane, own, untilNextWave)
+-- Returns How Far Along A Lane Creeps Of The Enemy Are That Have Walked This Far On Their Own Line, Which Is At Their Spawner If They Are Still To Leave It
+local function GetEnemyDistance(lane, walkedDistance)
+    return (FindOnLine(lane.ownLine, GetPoint(lane.enemyLine, walkedDistance)))
+end
+
+-- Returns How Far The Foremost Creeps Of The Enemy Should Have Walked On Their Own Line While The Team Sees None Of Them, Which Is Less Than Nothing If They Are Still To Leave Their Spawner
+local function GuessEnemyWalkedDistance(lane, own, untilNextWave)
     local waveDistance = creepSpeed * HoN.GetCreepWaveSpawnInterval() / 1000
 
-    -- Where The Enemy's Creeps Would Have To Start On The Bot's Own Line, To Reach The Middle Together With Those Of The Bot's Own Team
-    local start = lane.middle * 2
-
     -- The First Wave Has Left When The Match Began, And Nothing Has Come Farther
-    local farthest = math.max(own, start - creepSpeed * (HoN.GetMatchTime() / 1000 + 1))
+    local farthest = creepSpeed * (HoN.GetMatchTime() / 1000 + 1)
 
     -- Creeps That Would Be In Sight In Spite Of A Delay Are Gone
-    local function CanBeAt(distance)
-        return distance > farthest and not HoN.CanSeePosition(GetPoint(lane.ownLine, distance + creepSpeed * delaySeconds))
+    local function CanHaveWalked(distance)
+        return distance < farthest and GetEnemyDistance(lane, distance) > own and not HoN.CanSeePosition(GetPoint(lane.enemyLine, distance - creepSpeed * delaySeconds))
     end
 
     -- The Next Wave Is Yet To Come, And Each Wave Before It Has Walked For Longer
-    local front = start + creepSpeed * untilNextWave
+    local walkedDistance = -creepSpeed * untilNextWave
 
-    for _ = 1, front < math.huge and math.ceil(front / waveDistance) or 0 do
-        if not CanBeAt(front - waveDistance) then
+    for _ = 1, untilNextWave < math.huge and math.ceil((lane.ownStart - walkedDistance) / waveDistance) or 0 do
+        if not CanHaveWalked(walkedDistance + waveDistance) then
             break
         end
 
-        front = front - waveDistance
+        walkedDistance = walkedDistance + waveDistance
     end
 
-    local walkedDistance = start - front
-
     -- Creeps That Were Held Up By A Fight Walk On From Where They Were Last Seen
-    if lane.lastEnemyFront ~= nil then
-        local distanceSince = creepSpeed * (HoN.GetGameTime() - lane.lastEnemyTime) / 1000
-        local lastFront = lane.lastEnemyFront - distanceSince
+    if lane.lastEnemyWalkedDistance ~= nil then
+        local lastWalkedDistance = lane.lastEnemyWalkedDistance + creepSpeed * (HoN.GetGameTime() - lane.lastEnemyTime) / 1000
 
-        if not CanBeAt(lastFront) then
-            lane.lastEnemyFront = nil
-        elseif lastFront < front then
-            front, walkedDistance = lastFront, lane.lastEnemyWalkedDistance + distanceSince
+        if CanHaveWalked(lastWalkedDistance) then
+            walkedDistance = math.max(walkedDistance, lastWalkedDistance)
+        else
+            lane.lastEnemyWalkedDistance = nil
         end
     end
 
-    return front, walkedDistance
+    return walkedDistance
 end
 
 -- Returns Where The Foremost Creeps Of The Two Teams Will Meet On A Lane, Or Fight Already; Both Walk Equally Fast
@@ -384,10 +383,11 @@ local function ForecastMeeting(lane)
     local enemy, enemyWalkedDistance = lane.enemyFront, lane.enemyWalkedDistance
 
     if enemy == nil then
-        enemy, enemyWalkedDistance = GuessEnemyFront(lane, own, untilNextWave)
+        enemyWalkedDistance = GuessEnemyWalkedDistance(lane, own, untilNextWave)
+        enemy = GetEnemyDistance(lane, enemyWalkedDistance)
     end
 
-    if own == -math.huge and enemy == math.huge then
+    if own == -math.huge and enemyWalkedDistance == -math.huge then
         return GetPoint(lane.ownLine, lane.middle)
     end
 

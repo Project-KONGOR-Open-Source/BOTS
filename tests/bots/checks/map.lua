@@ -313,6 +313,9 @@ function checks.Creeps_Meet_Where_Forecast()
                     if fight ~= nil then
                         local front, position = FindFront(bot, bot:GetTeam(), lane)
                         local _, enemyPosition = FindFront(bots[3 - index], bots[3 - index]:GetTeam(), lane)
+
+                        Expect('whether both teams have a creep near ' .. lane .. ' when the waves meet', position ~= nil and enemyPosition ~= nil, true)
+
                         local meetingDistance = front + Vector3.Distance2D(position, enemyPosition) / 2
 
                         ExpectWithin('how far along the lane the forecast' .. name .. ' was from where the waves met', math.abs(bot.map.GetLaneDistance(lane, forecasts[index][lane]) - meetingDistance), meetingTolerance)
@@ -456,6 +459,70 @@ function checks.Unseen_Creeps_Are_Met_Where_Forecast()
     local expected = (length * 0.65 + FindFront(object, GetEnemyTeam(), lane)) / 2
 
     ExpectWithin('how far off the forecast is', math.abs(map.GetLaneDistance(lane, map.GetCreepMeeting(lane)) - expected), tolerance)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar_old mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Unseen_Creeps_Are_Expected_On_Their_Own_Line()
+    local interval = HoN.GetCreepWaveSpawnInterval()
+    local gap = 100
+    local untilNextWave
+
+    -- No Creep Can Have Walked For Longer Than The Match Lasts, And Here They Walk The Whole Lane
+    WaitFor('the match to be old enough', 180, function() return HoN.GetMatchTime() > interval * 3 end)
+    WaitForWaveToLeave()
+    Testing.KillCreeps()
+
+    -- What The Team Remembers Of Creeps That It Has Seen Would Count As Well
+    ReloadScripts()
+    KeepHeroesAtHome()
+
+    local map, enemyMap = object.map, GetBots(GetEnemyTeam())[1].map
+
+    -- In Sight Of The Bot's Own Creeps And Towers, It Would Hardly Ever Come To A Guess
+    Replace(HoN, 'CanSeePosition', function() return false end)
+    Replace(HoN, 'GetTimeUntilCreepWaveSpawn', function() return untilNextWave end)
+
+    -- Returns How Far Along The Lane Creeps Of The Enemy Are That Have Walked This Far
+    local function GetEnemyDistance(lane, walkedDistance)
+        return map.GetLaneDistance(lane, enemyMap.GetLanePosition(lane, walkedDistance))
+    end
+
+    local function ExpectMeeting(what, lane, expected)
+        WaitForNextLook()
+        ExpectWithin('how far off the forecast on ' .. lane .. ' is ' .. what, math.abs(map.GetLaneDistance(lane, map.GetCreepMeeting(lane)) - expected), gap / 2)
+    end
+
+    for _, lane in ipairs(map.GetLanes()) do
+        for _, share in ipairs { 0.3, 0.7 } do
+            local place = map.GetLanePosition(lane, GetEnemyDistance(lane, 0) * share)
+
+            Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), place.x, place.y)
+
+            local creep = WaitFor('the own creep on ' .. lane, 5, function() return select(2, next(HoN.GetUnitsInRadius(place, gap, units + alive))) end)
+            local own, creepSpeed = map.GetLaneDistance(lane, creep:GetPosition()), creep:GetMoveSpeed()
+            local waveDistance = creepSpeed * interval / 1000
+            local walkedDistance, restOfWay = 0, 0
+
+            while GetEnemyDistance(lane, walkedDistance + 10) > own + gap do
+                walkedDistance = walkedDistance + 10
+            end
+
+            while GetEnemyDistance(lane, walkedDistance + restOfWay) > own + restOfWay do
+                restOfWay = restOfWay + 10
+            end
+
+            untilNextWave = (math.ceil(walkedDistance / waveDistance) * waveDistance - walkedDistance) / creepSpeed
+            ExpectMeeting('with an own creep at ' .. share .. ' of the way', lane, own + restOfWay)
+            Testing.KillCreeps()
+            coroutine.yield()
+        end
+
+        untilNextWave = interval / 1000 / 2
+        ExpectMeeting('when the creeps have come to the end of their way', lane, GetEnemyDistance(lane, math.huge))
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
