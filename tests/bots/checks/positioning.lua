@@ -173,7 +173,7 @@ function checks.Never_Walks_Past_An_Enemy_Tower_For_Nothing()
     ExpectLoss('to walk from the side of the tower to its front', front)
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Does_Not_Go_Behind_A_Tower_That_Creeps_Keep_Busy()
     local tower, direction = GetEnemyTower()
     local position = tower:GetPosition()
