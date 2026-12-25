@@ -20,7 +20,13 @@ sight.horizon = horizon
 -- Bots Whose Heroes Are No Farther Apart Than This Share A Forecast, In Game Units
 local sharedDistance = 500
 
-local ceil, floor, max, sqrt = math.ceil, math.floor, math.max, math.sqrt
+-- How Many Steps Can Lie Between Two Looks At A Unit Until The Bot No Longer Knows What It Has Done Meanwhile
+local longestGap = 2
+
+-- How Often The Bot Looks How Strong A Unit Is That No Player Controls, In Milliseconds
+local readingInterval = 400
+
+local ceil, floor, max, min, sqrt = math.ceil, math.floor, math.max, math.min, math.sqrt
 
 local neutralTeam = HoN.GetNeutralTeam()
 
@@ -76,6 +82,30 @@ local function CountFromSwing(actor, swingTime, time, isSwinging)
     actor.firstReadyStep = CountSteps(swingTime + actor.cooldown - time)
 end
 
+-- Notes What Hardly Ever Changes About A Unit That No Player Controls: Whose It Is, And How Strong It Is
+local function ReadStrength(actor, team)
+    local unit = actor.unit
+
+    -- A Player Can Take Over A Creep, And What A Player Controls Does What The Player Wants
+    actor.team = team
+    actor.isOwn = team == object:GetTeam()
+    actor.isPlayers = not actor.isBuilding and (unit:IsHero() or unit:GetOwnerPlayerID() ~= nil)
+    actor.isCreep = not actor.isBuilding and not actor.isPlayers
+    actor.isOfLane = actor.isCreep and team ~= neutralTeam
+
+    -- Units Of A Kind Rank Their Targets In The Same Way, And Are Ranked In The Same Way, But What A Player Controls Is Of Another Kind
+    actor.kind = actor.isPlayers and actor.typeName .. ' Of A Player' or actor.typeName
+
+    actor.fullStride = actor.isBuilding and 0 or unit:GetMoveSpeed() * stepLength / 1000
+    actor.maxHealth = unit:GetMaxHealth()
+    actor.healing = unit:GetHealthRegen() * stepLength / 1000
+    actor.attackRange = unit:GetAttackRange()
+    actor.reach = actor.attackRange + actor.corner
+    actor.actionTime, actor.duration, actor.cooldown = unit:GetAdjustedAttackActionTime(), unit:GetAdjustedAttackDuration(), unit:GetAdjustedAttackCooldown()
+    actor.actionSteps, actor.durationSteps, actor.cooldownSteps = CountSteps(actor.actionTime), CountSteps(actor.duration), CountSteps(actor.cooldown)
+    actor.damages = {}
+end
+
 -- Notes How A Unit Is At Present, And Returns Whether The Bot Can Tell
 local function LookAt(actor, time)
     local unit = actor.unit
@@ -86,35 +116,26 @@ local function LookAt(actor, time)
         return false
     end
 
-    local position, heading, targetUnit = unit:GetPosition(), unit:GetHeading(), unit:GetAttackTarget()
+    local position, targetUnit = unit:GetPosition(), unit:GetAttackTarget()
 
-    -- What It Has Walked Since The Last Step Tells Where It Is Going
-    local isKnown = actor.time ~= nil and time - actor.time == stepLength
+    -- What It Has Walked Since The Last Look Tells Where It Is Going
+    local gap = actor.time ~= nil and floor((time - actor.time) / stepLength + 0.5) or math.huge
+    local isKnown = gap <= longestGap
 
-    actor.movementX, actor.movementY = isKnown and position.x - actor.startX or 0, isKnown and position.y - actor.startY or 0
+    actor.movementX, actor.movementY = isKnown and (position.x - actor.startX) / gap or 0, isKnown and (position.y - actor.startY) / gap or 0
     actor.time = time
 
-    -- A Player Can Take Over A Creep, And What A Player Controls Does What The Player Wants
-    actor.team = unit:GetTeam()
-    actor.isOwn = actor.team == object:GetTeam()
-    actor.isPlayers = not actor.isBuilding and (unit:IsHero() or unit:GetOwnerPlayerID() ~= nil)
-    actor.isCreep = not actor.isBuilding and not actor.isPlayers
-    actor.isOfLane = actor.isCreep and actor.team ~= neutralTeam
+    local team = unit:GetTeam()
 
-    -- Units Of A Kind Rank Their Targets In The Same Way, And Are Ranked In The Same Way, But What A Player Controls Is Of Another Kind
-    actor.kind = actor.isPlayers and actor.typeName .. ' Of A Player' or actor.typeName
+    if actor.isPlayers or team ~= actor.team or time >= actor.nextReadingTime then
+        ReadStrength(actor, team)
+        actor.nextReadingTime = time + readingInterval
+    end
 
     actor.startX, actor.startY = position.x, position.y
-    actor.headingX, actor.headingY = heading.x, heading.y
-    actor.stride = (actor.isBuilding or unit:IsImmobilized()) and 0 or unit:GetMoveSpeed() * stepLength / 1000
-    actor.health, actor.maxHealth = unit:GetHealth(), unit:GetMaxHealth()
-    actor.healing = unit:GetHealthRegen() * stepLength / 1000
-    actor.attackRange = unit:GetAttackRange()
-    actor.reach = actor.attackRange + actor.corner
-    actor.actionTime, actor.duration, actor.cooldown = unit:GetAdjustedAttackActionTime(), unit:GetAdjustedAttackDuration(), unit:GetAdjustedAttackCooldown()
-    actor.actionSteps, actor.durationSteps, actor.cooldownSteps = CountSteps(actor.actionTime), CountSteps(actor.duration), CountSteps(actor.cooldown)
+    actor.stride = unit:IsImmobilized() and 0 or actor.fullStride
+    actor.health = unit:GetHealth()
     actor.canStrike = not unit:IsStunned() and not unit:IsDisarmed()
-    actor.damages = {}
 
     local readyTime, turningSteps = timing.readyTime, nil
 
@@ -138,10 +159,11 @@ local function LookAt(actor, time)
         readyTime = actor.hiddenReadyTime
     end
 
-    -- Only A Swing That Has Struck Costs A Cooldown, So This Is Whom The Unit Has Struck, Or Launched Its Projectile At, In The Last Step
+    -- Only A Swing That Has Struck Costs A Cooldown, So This Is Whom The Unit Has Struck, Or Launched Its Projectile At, Since The Last Look, And How Many Steps Before The Last One
     local hasStruck = isKnown and actor.hitStep ~= nil and timing.impactTime == nil and readyTime ~= nil
 
     actor.hasStruckUnseen = hasStruckUnseen
+    actor.struckAge = hasStruckUnseen and 1 or hasStruck and max(0, min(gap - 1, gap - 1 - actor.hitStep)) or 0
     actor.struckUnit = hasStruckUnseen and targetUnit or hasStruck and actor.targetUnit or nil
 
     -- Between Two Swings A Unit May Name No Target, But Goes On With The One It Had If It Goes On At All
@@ -180,7 +202,10 @@ local function Remember(actor, time)
         return false
     end
 
-    actor.struckUnit = actor.hitStep == 0 and time - actor.countedTime == stepLength and actor.targetUnit or nil
+    local gap = floor((time - actor.countedTime) / stepLength + 0.5)
+
+    actor.struckUnit = actor.hitStep ~= nil and actor.hitStep < gap and gap <= longestGap and actor.targetUnit or nil
+    actor.struckAge = actor.struckUnit ~= nil and gap - 1 - actor.hitStep or 0
 
     local cycle = max(actor.durationSteps, actor.cooldownSteps) * stepLength
     local swingTime = actor.swingTime + floor((time - actor.swingTime) / cycle) * cycle
@@ -351,7 +376,7 @@ local function GetRemainder(target, x, y)
     return sqrt((target.startX - x) * (target.startX - x) + (target.startY - y) * (target.startY - y))
 end
 
--- Notes A Projectile That A Unit Has Launched In The Last Step, In Which Neither Of The Two Has Moved Since
+-- Notes A Projectile That A Unit Has Launched Since The Last Look, Since When Neither Of The Two Has Moved Much
 local function Launch(actor, target, time)
     local lowest, highest = sight.GetHit(actor, target)
     local isSeen = actor.time == time
@@ -384,7 +409,7 @@ local function Launch(actor, target, time)
         isListed = false
     }
 
-    Fly(flight, target, actor.forwardOffset + (isSeen and actor.hasStruckUnseen and flight.distance or 0))
+    Fly(flight, target, actor.forwardOffset + actor.struckAge * flight.distance)
     table.insert(target.flights, flight)
 end
 
@@ -487,6 +512,12 @@ end
 
 -- Finds Out What Is On Its Way To A Creep, From What The Bot Sees In The Air, And From What It Knows To Have Been Launched
 local function FollowFlights(known, target, projectiles, time)
+    target.followedTime = time
+
+    if projectiles == nil and #target.flights == 0 then
+        return
+    end
+
     local former, flights, unnamed = target.flights, {}, {}
 
     for _, flight in ipairs(former) do
@@ -536,7 +567,7 @@ local function FollowFlights(known, target, projectiles, time)
         flight.step = sight.CountFlight(flight.x, flight.y, target.startX, target.startY, target.movementX, target.movementY, 0, flight.distance) - 1
     end
 
-    target.flights, target.followedTime = flights, time
+    target.flights = flights
 end
 
 -- Returns All Projectiles That The Bot Sees, By Their Targets
@@ -588,8 +619,14 @@ local function FindEnemies(actors, actor)
     return enemies
 end
 
--- Finds The Enemies Of Everybody Who Chooses Targets By Itself, Which Are The Same For All Units Of A Kind
-local function FindAllEnemies(scene)
+-- Finds The Enemies Of Everybody Who Chooses Targets By Itself, Which Are The Same For All Units Of A Kind; Whoever Needs Them Calls This, And Only The First Call For A Scene Does Anything
+function sight.FindAllEnemies(scene)
+    if scene.areEnemiesFound then
+        return
+    end
+
+    scene.areEnemiesFound = true
+
     local kinds = {}
 
     -- The Game Tells How A Unit Ranks Another One Only If The Bot Sees Both
@@ -676,11 +713,12 @@ local function LookAround(shared, centre, radius)
 
     shared.projectiles = shared.projectiles or GetProjectiles()
     scene.projectiles = shared.projectiles
-    FindAllEnemies(scene)
 
     for _, actor in ipairs(scene.actors) do
         -- A Unit That Has No Target Any More Chooses Another One As Soon As Its Swing Is Over, And Goes On With That Until It Can Swing Again, But Names It Only Then
         if actor.targetUnit ~= nil and scene.byUnit[actor.targetUnit] == nil and scene.byUnit[actor.nextUnit] == nil and actor.freeStep == 0 and actor.firstReadyStep > 0 and not actor.isPlayers and ShowsSurroundings(scene, actor) then
+            sight.FindAllEnemies(scene)
+
             local foe = sight.FindFoe(actor, nil, actor.x, actor.y, 0)
 
             actor.nextUnit = foe ~= nil and foe.unit or nil
@@ -709,7 +747,10 @@ function sight.GetScene(shared, centre, radius)
         end
     end
 
-    local scene = LookAround(shared, centre, radius + sharedDistance)
+    -- The Bots Whose Heroes Reach Farther Can Share It Too
+    shared.radius = max(shared.radius or 0, radius)
+
+    local scene = LookAround(shared, centre, shared.radius + sharedDistance)
 
     table.insert(shared.scenes, scene)
 
