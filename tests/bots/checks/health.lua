@@ -364,6 +364,57 @@ function checks.Tree_Can_Disappear_On_The_Way()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Choice_Of_An_Item_Can_Come_To_Nothing()
+    local OrderItemEntity = object.OrderItemEntity
+    local tree = GetNearestTree(arena)
+    local isGone, isChosen, isBusy = false, false, true
+    local fellableTree = { GetPosition = function() return not isGone and tree:GetPosition() or nil end, IsValid = function() return true end }
+    local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 450
+
+    -- Whatever Happens Between The Choice And The Order, While The Hero Is Busy With A Swing
+    for _, case in ipairs {
+        { name = 'nothing happens', Happen = function() end, orderCount = 1 },
+        { name = 'its tree is gone', Happen = function() isGone = true end },
+        { name = 'it is used up', Happen = function(heroID) Testing.ClearToolCharges(heroID) end },
+        { name = 'it works already', Happen = function(heroID) Testing.ApplyState(heroID, 'State_RunesOfTheBlight', 5000) end }
+    } do
+        local hero, heroID = PutHero(place, { 'Item_RunesOfTheBlight' })
+        local orderCount, mistakes = 0, {}
+
+        isGone, isBusy = false, true
+
+        Replace(HoN, 'GetTreesInRadius', function()
+            isChosen = true
+
+            return isGone and {} or { fellableTree }
+        end)
+
+        Replace(object, 'OrderItemEntity', function(bot, item, target)
+            orderCount = orderCount + 1
+
+            return OrderItemEntity(bot, item, target == fellableTree and tree or target)
+        end)
+
+        Replace(object.farming, 'Plan', function() return {} end)
+        Replace(object.farming, 'Act', function() return isBusy end)
+        Replace(object.health, 'IsGoingHome', function() return false end)
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+        isChosen = false
+        WaitFor('the choice', 5, function() return isChosen end)
+        Replace(_G, 'Echo', function(text) table.insert(mistakes, text) end)
+        case.Happen(heroID)
+        isBusy = false
+
+        for _ = 1, 10 do
+            coroutine.yield()
+        end
+
+        Expect('what was logged when ' .. case.name, table.concat(mistakes, ' '), '')
+        Expect('how often the hero uses the item when ' .. case.name, orderCount, case.orderCount or 0)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Tree_Out_Of_Reach_Is_Given_Up()
     local tree = GetNearestTree(arena)
     local hero, heroID = PutHero(tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 450, { 'Item_RunesOfTheBlight' })

@@ -284,7 +284,12 @@ function health.UseItem()
 
     if IsUsingItem(now) then
         return true
-    elseif choice == nil or not IsUseful(choice.item, choice.effect) then
+    end
+
+    -- Somebody Can Have Felled The Tree Since The Choice
+    local place = choice ~= nil and choice.tree ~= nil and choice.tree:GetPosition() or nil
+
+    if choice == nil or choice.tree ~= nil and place == nil or not IsUseful(choice.item, choice.effect) then
         choice = nil
 
         return false
@@ -292,8 +297,7 @@ function health.UseItem()
 
     object:OrderItemEntity(choice.item, choice.tree or hero)
 
-    if choice.tree ~= nil then
-        local place = choice.tree:GetPosition()
+    if place ~= nil then
         local walkingTime = Vector3.Distance2D(hero:GetPosition(), place) / hero:GetMoveSpeed() * 1000
 
         trip = { tree = choice.tree, place = place, effect = choice.effect, nextTime = now + usingInterval, latestTime = now + longestTrip * walkingTime + choice.effect.usingTime + usingInterval }
