@@ -917,12 +917,12 @@ function checks.Swing_Of_An_Enemy_Hero_Does_Not_Change_The_Plan()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
-function checks.Creep_Under_An_Enemy_Tower_Is_Left_Alone()
+function checks.Creep_That_Costs_More_Than_It_Brings_Is_Left_Alone()
     local hero = SendToArena(object)
     local kills = hero:GetCreepKills()
 
-    -- A Tower Whose Reach Begins Between The Hero And The Place From Where It Would Strike
-    Replace(object.map, 'IsUnderEnemyTower', function(position) return position.x > arena.x + 150 end)
+    -- A Danger Whose Reach Begins Between The Hero And The Place From Where It Would Strike
+    Replace(object.positioning, 'GetLoss', function(x) return x > arena.x + 150 and 1000 or 0 end)
 
     local creeps, entityIDs = SpawnCreeps {
         { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 1000 }
@@ -935,8 +935,8 @@ function checks.Creep_Under_An_Enemy_Tower_Is_Left_Alone()
         coroutine.yield()
     end
 
-    -- The Hero Strikes From Outside Of The Tower's Reach At A Creep Within It
-    Replace(object.map, 'IsUnderEnemyTower', function(position) return position.x > arena.x + 900 end)
+    -- The Hero Strikes From Outside Of This Reach At A Creep Within It
+    Replace(object.positioning, 'GetLoss', function(x) return x > arena.x + 900 and 1000 or 0 end)
     WaitFor('the death of the creep', 10, function() return IsDead(creeps[1]) end)
     coroutine.yield()
     Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)

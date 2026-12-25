@@ -1,0 +1,384 @@
+-- Checks Of Where A Hero Stands Until Its Next Swing
+
+local object = getfenv(0).object
+local checks = object.checks
+local checking = object.checking
+local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
+
+-- What "HoN.GetUnitsInRadius" Is Asked For
+local units, buildings, alive = 0x01, 0x02, 0x20
+
+-- Even Ground Away From The Lanes, With Room To The East, Where Nobody Disturbs A Fight
+local arena = Vector3.Create(11700, 6300)
+local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
+
+local function GetEnemyTeam()
+    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
+end
+
+local function GetHeroID(bot)
+    return Testing.GetPlayerHeroIndex(bot:GetPlayerID())
+end
+
+-- What Each Bot Does When No Check Holds It Back
+local acts = {}
+
+-- Clears The Map For This Bot, Whose Hero Then Stands Somewhere With All Its Health, While All Other Heroes Stay In Their Bases, And Has It Take The Creeps To Meet Where The Check Says
+local function PutHero(player, position, GetMeeting)
+    ClearMap()
+    Replace(player.map, 'GetCreepMeeting', GetMeeting)
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        for _, bot in ipairs(GetBots(team)) do
+            acts[bot] = acts[bot] or bot.brain.Act
+            Replace(bot.brain, 'Act', bot == player and acts[bot] or function() end)
+            Testing.Kill(GetHeroID(bot))
+        end
+    end
+
+    coroutine.yield()
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        for _, bot in ipairs(GetBots(team)) do
+            Testing.RespawnHero(GetHeroID(bot))
+        end
+    end
+
+    Testing.SetPosition(GetHeroID(player), position.x, position.y)
+    coroutine.yield()
+    coroutine.yield()
+
+    return player:GetHeroUnit()
+end
+
+-- Puts A Creep Somewhere, And Returns It Once The Bot Sees It, With The Number By Which "Testing" Knows It
+local function SpawnCreep(team, kind, position)
+    local typeName = (team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. kind
+    local creepID = Testing.SpawnUnit(typeName, -1, team, position.x, position.y)
+
+    Testing.OrderHold(creepID)
+
+    local creep = WaitFor('the creep to come into sight', 5, function()
+        for _, unit in pairs(HoN.GetUnitsInRadius(position, 10, units + alive)) do
+            if unit:GetTypeName() == typeName then
+                return unit
+            end
+        end
+    end)
+
+    return creep, creepID
+end
+
+-- Takes Health From A Unit Until It Has Hardly More Than This; Damage Counts Only At The End Of A Frame
+local function LowerHealth(unit, entityID, health)
+    while unit:GetHealth() > health + 1 do
+        Testing.DamageEntity(entityID, unit:GetHealth() - health)
+        coroutine.yield()
+    end
+end
+
+-- Returns The Outermost Tower Of The Enemy On The Middle Lane, And The Direction From It Along The Lane To The Bot's Own Base
+local function GetEnemyTower()
+    local map = object.map
+
+    for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, buildings + alive)) do
+        if building:IsTower() and building:GetTeam() == GetEnemyTeam() and building:GetLevel() == 1 then
+            local distance = map.GetLaneDistance('middle', building:GetPosition())
+
+            if Vector3.Distance2D(map.GetLanePosition('middle', distance), building:GetPosition()) < 500 then
+                return building, Vector3.Normalize(map.GetLanePosition('middle', distance - 1000) - building:GetPosition())
+            end
+        end
+    end
+end
+
+local function WaitUntil(time)
+    WaitFor('the time to pass', 30, function() return HoN.GetGameTime() >= time end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Never_Stands_Under_An_Enemy_Tower_For_Nothing()
+    local tower, direction = GetEnemyTower()
+    local meeting = tower:GetPosition() + direction * 300
+
+    for index, bot in ipairs(GetBots(object:GetTeam())) do
+        local hero = PutHero(bot, tower:GetPosition() + direction * 1800, function() return Vector3.Create(meeting.x, meeting.y) end)
+        local nearest = math.huge
+
+        -- The Weaker Bot Would Stand As Much Nearer To The Tower As Its Level Allows
+        if index == 2 then
+            Replace(bot.levels, 'GetDistanceError', function() return direction * -300 end)
+        end
+
+        for _ = 1, 200 do
+            coroutine.yield()
+            nearest = math.min(nearest, Vector3.Distance2D(hero:GetPosition(), tower:GetPosition()))
+
+            if bot.map.IsUnderEnemyTower(hero:GetPosition(), hero) then
+                error(bot:GetName() .. ' walks under the tower, up to ' .. nearest .. ' away from it')
+            elseif bot.brain.destination ~= nil and bot.map.IsUnderEnemyTower(bot.brain.destination, hero) then
+                error(bot:GetName() .. ' wants to stand under the tower')
+            end
+        end
+
+        if nearest > 1500 then
+            error(bot:GetName() .. ' comes no nearer to the tower than ' .. nearest)
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Is_Worth_A_Hit_From_A_Tower_But_Not_Death()
+    local tower, direction = GetEnemyTower()
+    local start = tower:GetPosition() + direction * 1000
+
+    Replace(object.health, 'IsGoingHome', function() return false end)
+
+    -- The Hero Reaches The Creep Only From Under The Tower, Which Has Nobody Else To Attack; A Hit Of The Tower Leaves The Hero Some Health In The First Case, And None In The Second One
+    for _, case in ipairs { { health = 1, isTaken = true }, { health = 0.1, isTaken = false } } do
+        local hero = PutHero(object, start, function() return start end)
+        local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Melee', tower:GetPosition() + direction * 150)
+        local kills = hero:GetCreepKills()
+
+        LowerHealth(hero, GetHeroID(object), hero:GetMaxHealth() * case.health)
+        LowerHealth(creep, creepID, object.attack.GetDamage(hero, creep) * 0.8)
+
+        for _ = 1, 120 do
+            coroutine.yield()
+
+            if not case.isTaken and object.map.IsUnderEnemyTower(hero:GetPosition(), hero) then
+                error('a hero that has ' .. hero:GetHealth() .. ' health left walks under a tower')
+            end
+        end
+
+        Expect('how many creeps a hero takes with a share of its health of ' .. case.health, hero:GetCreepKills() - kills, case.isTaken and 1 or 0)
+        Expect('whether it lives', hero:IsAlive(), true)
+        Expect('whether it is still under the tower', object.map.IsUnderEnemyTower(hero:GetPosition(), hero), false)
+
+        if not case.isTaken then
+            Testing.Delete(creepID)
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Place_Under_A_Tower_Is_Judged_For_The_Whole_Stay()
+    local tower, direction = GetEnemyTower()
+    local start = tower:GetPosition() + direction * 1500
+    local place = tower:GetPosition() + direction * 600
+    local GetDeathTime = object.forecast.GetDeathTime
+    local deathTime
+
+    PutHero(object, start, function() return start end)
+
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', tower:GetPosition() + direction * 300)
+
+    Replace(object.forecast, 'GetDeathTime', function(unit)
+        if unit == creep then
+            return deathTime, deathTime
+        end
+
+        return GetDeathTime(unit)
+    end)
+
+    WaitFor('the tower to attack the creep', 5, function() return tower:GetAttackTarget() == creep end)
+
+    -- The Tower Is Busy With The Creep, And Turns To The Hero Once The Creep Is Dead
+    for _, case in ipairs { { life = 5000, isHit = false }, { life = 1000, isHit = true } } do
+        local now = HoN.GetGameTime()
+
+        deathTime = now + case.life
+        WaitUntil(now + 300)
+        now = HoN.GetGameTime()
+        Expect('whether a stay of two seconds costs something, when the creep lives for ' .. case.life .. ' milliseconds', object.positioning.GetLoss(place.x, place.y, now, now + 2000) > 0, case.isHit)
+        Expect('whether the tower hits the hero where it stands, far away', object.positioning.IsHitByOthers(2000), false)
+    end
+
+    -- A Place Out Of The Reach Of The Tower Costs Nothing
+    Expect('what it costs to stand far away', object.positioning.GetLoss(start.x, start.y, HoN.GetGameTime(), HoN.GetGameTime() + 5000), 0)
+    Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Tower_That_Nobody_Sees_Counts_Too()
+    local tower, direction = GetEnemyTower()
+    local start = tower:GetPosition() + direction * 2600
+    local place = tower:GetPosition() + direction * 500
+
+    PutHero(object, start, function() return Vector3.Create(start.x, start.y) end)
+    WaitFor('the tower to go out of sight', 10, function() return tower:GetAttackTiming() == nil end)
+
+    local lookCount = object.positioning.GetLookCount()
+
+    WaitFor('the bot to look around', 5, function() return object.positioning.GetLookCount() > lookCount end)
+
+    local now = HoN.GetGameTime()
+
+    Expect('what it costs to stand under the tower', object.positioning.GetLoss(place.x, place.y, now, now), math.huge)
+    Expect('what it costs to walk past the tower', object.positioning.GetLossOnWay(start, tower:GetPosition() - direction * 1500, now), math.huge)
+    Expect('what it costs to stand far away', object.positioning.GetLoss(start.x, start.y, now, now), 0)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Walks_To_The_Next_Creep_Before_It_Needs_The_Hit()
+    local hero = PutHero(object, arena, function() return Vector3.Create(arena.x, arena.y) end)
+    local GetHealth = object.forecast.GetHealth
+    local denies = hero:GetCreepDenies()
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', arena + east * 1500)
+    local damage = object.attack.GetDamage(hero, creep)
+    local weakTime = HoN.GetGameTime() + 5000
+
+    -- The Creep Can Be Taken Only After Some Time, And Only For A Moment
+    Replace(object.forecast, 'GetHealth', function(unit, time)
+        if unit == creep then
+            local health = time < weakTime and damage * 5 or time < weakTime + 600 and damage * 0.8 or 0
+
+            return health, health
+        end
+
+        return GetHealth(unit, time)
+    end)
+
+    local arrivalTime
+
+    LowerHealth(creep, creepID, damage * 0.8)
+
+    WaitFor('the swing', 10, function()
+        local swing = object.brain.plan[1]
+
+        if arrivalTime == nil and swing ~= nil and Vector3.Distance2D(hero:GetPosition(), creep:GetPosition()) <= swing.reach then
+            arrivalTime = HoN.GetGameTime()
+        end
+
+        return hero:GetAttackTiming().impactTime ~= nil
+    end)
+
+    if arrivalTime == nil or HoN.GetGameTime() - arrivalTime < 150 then
+        error('the hero comes only ' .. (arrivalTime ~= nil and HoN.GetGameTime() - arrivalTime or 0) .. ' milliseconds before it swings')
+    end
+
+    WaitFor('the death of the creep', 3, function() return not creep:IsValid() or creep:IsAlive() == false end)
+    coroutine.yield()
+    Expect('how many creeps the hero has taken', hero:GetCreepDenies() - denies, 1)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainMagmusBot@5 bots2:BrainGlaciusBot@5
+function checks.Stays_Out_Of_The_Reach_Of_Enemy_Creeps()
+    local place = arena + east * 1200
+    local hero = PutHero(object, arena, function() return Vector3.Create(place.x, place.y) end)
+    local enemy = GetBots(GetEnemyTeam())[1]
+    local creeps, creepIDs, nearest = {}, {}, math.huge
+
+    -- Nobody Stands Between The Creeps And The Hero, Which Can Take None Of Them Yet
+    for index = 1, 3 do
+        creeps[index], creepIDs[index] = SpawnCreep(GetEnemyTeam(), 'Melee', place + north * (index * 120 - 240))
+        Testing.SetEntityOwner(creepIDs[index], enemy:GetPlayerID())
+    end
+
+    coroutine.yield()
+
+    -- Creeps Attack Whoever Comes Near By Themselves Only When They Attack Their Way To A Place, As Those Of A Lane Do
+    for index, creep in ipairs(creeps) do
+        enemy:OrderPosition(creep, 'Attack', creep:GetPosition())
+    end
+
+    coroutine.yield()
+
+    for _, creepID in ipairs(creepIDs) do
+        Testing.SetEntityOwner(creepID, -1)
+    end
+
+    local health = hero:GetHealth()
+
+    for _ = 1, 160 do
+        coroutine.yield()
+        nearest = math.min(nearest, Vector3.Distance2D(hero:GetPosition(), place))
+
+        if hero:GetHealth() < health then
+            error('the hero is hit, ' .. nearest .. ' away from the middle of the creeps')
+        end
+    end
+
+    if nearest > 1300 then
+        error('the hero comes no nearer than ' .. nearest)
+    end
+
+    for _, creepID in ipairs(creepIDs) do
+        Testing.Delete(creepID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Does_Not_Stand_In_The_Way_Of_Own_Creeps()
+    local hero = PutHero(object, arena, function() return arena + east * 500 end)
+
+    WaitFor('the hero to stand still', 5, function() return hero:GetBehavior() == nil or hero:GetBehavior():GetType() ~= 'Move' end)
+
+    -- The Creep Walks Right Through The Place Where The Hero Stands
+    local position = hero:GetPosition()
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', position - east * 700)
+
+    Testing.OrderMove(creepID, position.x + 1500, position.y)
+    WaitFor('the creep to reach the place of the hero', 6, function() return creep:GetPosition().x >= position.x - 20 end)
+
+    local width = math.abs(hero:GetPosition().y - position.y)
+
+    if width < 40 then
+        error('the hero stands ' .. width .. ' beside the way of the creep')
+    end
+
+    Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Does_Not_Run_After_A_Meeting_That_Jumps()
+    local first, second = arena, arena + east * 1400
+    local meeting = function() return first end
+    local hero = PutHero(object, arena, function() return meeting() end)
+    local walked, last = 0, nil
+
+    WaitFor('the hero to stand still', 10, function() return hero:GetBehavior() == nil or hero:GetBehavior():GetType() ~= 'Move' end)
+
+    -- The Meeting Is Now Here And Now There, And Sometimes Nowhere
+    meeting = function()
+        local phase = math.floor(HoN.GetGameTime() / 700) % 3
+
+        return phase == 0 and first or phase == 1 and second or nil
+    end
+
+    last = hero:GetPosition()
+
+    for _ = 1, 160 do
+        coroutine.yield()
+        walked = walked + Vector3.Distance2D(hero:GetPosition(), last)
+        last = hero:GetPosition()
+    end
+
+    if walked > 200 then
+        error('the hero has walked ' .. walked)
+    end
+
+    -- Once It Stays Somewhere Else, The Hero Follows
+    meeting = function() return second end
+    WaitFor('the hero to follow', 15, function() return Vector3.Distance2D(hero:GetPosition(), second) < 900 end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Weaker_Bot_Stands_Beside_The_Best_Place()
+    local places = {}
+
+    for index, offset in ipairs { Vector3.Create(), north * 120 } do
+        local hero = PutHero(object, arena, function() return arena + east * 1000 end)
+
+        Replace(object.levels, 'GetDistanceError', function() return offset end)
+        WaitFor('the hero to walk', 5, function() return hero:GetPosition().x > arena.x + 200 end)
+        WaitFor('the hero to stand still', 10, function() return hero:GetBehavior() == nil or hero:GetBehavior():GetType() ~= 'Move' end)
+        places[index] = hero:GetPosition()
+    end
+
+    local distance = Vector3.Distance2D(places[1], places[2])
+
+    if distance < 50 or distance > 300 then
+        error('a hero that misjudges its place stands ' .. distance .. ' away from it')
+    end
+end

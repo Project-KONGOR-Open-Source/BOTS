@@ -1,0 +1,593 @@
+-- Where The Hero Stands Until Its Next Swing: Where It Can Take The Most, Less What It Loses There
+
+local object = getfenv(0).object
+
+object.positioning = {}
+
+local positioning = object.positioning
+
+-- A Hero That Is No Farther From Where It Should Be Than This Stays Where It Is, In Game Units
+positioning.tolerance = 50
+
+local forecast, health, levels, map, sight = object.forecast, object.health, object.levels, object.map, object.sight
+
+-- Weighing Places In Every Frame Would Only Take Time, In Milliseconds
+local weighingInterval = 250
+local nextLookingTime, nextWeighingTime = 0, 0
+
+-- How Much Later Than Planned A Swing At A Creep Can Begin At Most, And How Early The Hero Likes To Be There, In Milliseconds
+local latestDelay, spareTime = 500, 200
+
+-- How Much Better Another Place Has To Be Than The One Where The Hero Is Or Is Going
+local movingWorth = 4
+
+-- What It Costs To Stand In The Way Of A Creep Of The Own Team, And For How Long The Creep Is Taken To Walk On, In Milliseconds
+local blockingWorth, blockingTime = 8, 1000
+
+-- For How Long A Place Is Judged At Least And At Most, In Milliseconds
+local shortestStay, longestStay = 2000, 5000
+
+-- How Far Behind The Place From Where It Strikes The Hero Waits At Most, And How Far Behind The Creeps It Is Safe, In Game Units
+local waitingDistance, safeDistance = 400, 1200
+
+-- How Far The Hero Steps Aside For A Creep Of The Own Team, In Game Units
+local sideStep = 100
+
+-- On Which Sides Of A Creep The Hero Can Stand, As Shares Of The Direction Home And Of The One Across It
+local sides = { { along = 1, beside = 0 }, { along = 0.5, beside = 0.866 }, { along = 0.5, beside = -0.866 } }
+
+-- Towers Farther Away Than This Do Not Matter Yet, In Game Units
+local seeingDistance = 3000
+
+-- How Much Nearer To A Creep Than Its Reach The Hero Stands, And Into Which Pieces It Divides A Way, In Game Units
+local spareReach, pieceLength = 20, 200
+
+-- The Meeting Of The Creeps Can Move By This Much Before The Hero Follows, In Game Units, And When It Jumps Farther Than It Can Walk, It Has To Stay There For This Long, In Milliseconds
+local followingDistance, jumpingDistance, settlingTime = 250, 700, 2000
+
+local abs, ceil, floor, huge, max, min, sqrt = math.abs, math.ceil, math.floor, math.huge, math.max, math.min, math.sqrt
+
+-- What Holds At The Last Look: The Time, The Hero And How It Moves, And Everybody Who Could Attack It
+local now, hero, heroX, heroY, heroSpeed = 0, nil, 0, 0, 0
+local dangers = {}
+
+-- The Towers Nearby That Nobody Of The Team Sees, So That Nobody Knows Whom They Attack
+local unseenTowers = {}
+
+-- The Creeps Of The Own Team That Are Walking, With Where To
+local walkers = {}
+
+-- How Many Units Attacked The Hero At The Last Look, And How Many Looks There Were
+local attackerCount, lookCount = 0, 0
+
+-- The Place That Was Chosen Last, For Which Act The Hero Misjudges It, Where It Goes Because Of That, And Whether It Dies Wherever It Stands
+local chosen, act, place
+local isDeadly = false
+
+-- Where The Hero Expects The Next Creeps, On Which Lane, And Where They Have Jumped To Since When
+local focus, focusLane, jumpedTo, jumpedTime
+
+-----------------------------------------------------------------------------
+-- What The Hero Loses At A Place
+-----------------------------------------------------------------------------
+
+-- Returns How High A Unit Ranks A Target At This Distance Between Their Corners; "sight.FindFoe" Counts In The Same Way, But Has To Be Too Fast To Call This
+local function GetRank(actor, ranks, gap, isTarget)
+    local rank = -huge
+
+    if gap <= actor.aggroRange then
+        rank = ranks.aggro - gap / actor.aggroRange
+    end
+
+    if gap <= actor.attackRange then
+        rank = max(rank, ranks.attack - gap / actor.attackRange, isTarget and ranks.current or -huge)
+    end
+
+    if gap <= actor.proximityRange then
+        rank = max(rank, ranks.proximity - gap / actor.proximityRange)
+    end
+
+    return rank
+end
+
+-- Returns Whom A Unit Can Attack Instead Of The Hero, Each With Its "rank" And With When It Is Dead At The Earliest, As "deathTime", And How The Unit Ranks The Hero
+local function FindGuards(actor, heroActor, deathTimes)
+    local enemies, guards, heroRanks = actor.enemies, {}, nil
+
+    for index = 1, #enemies, 2 do
+        local other, ranks = enemies[index], enemies[index + 1]
+
+        if other == heroActor then
+            heroRanks = ranks
+        elseif not other.isPlayers then
+            local gap = max(0, sqrt((other.startX - actor.startX) ^ 2 + (other.startY - actor.startY) ^ 2) - other.corner - actor.corner)
+            local rank = GetRank(actor, ranks, gap, other.unit == actor.targetUnit)
+
+            if rank > -huge then
+                -- Many Units Can Have The Same Guard
+                deathTimes[other] = deathTimes[other] or other.isCreep and forecast.GetDeathTime(other.unit) or huge
+                table.insert(guards, { rank = rank, deathTime = deathTimes[other] })
+            end
+        end
+    end
+
+    return guards, heroRanks
+end
+
+-- Notes Everybody Who Could Attack The Hero: Towers And Creeps, And An Enemy Hero Only If It Already Does
+local function LookAtDangers(scene, heroActor)
+    local damages, deathTimes = {}, {}
+
+    dangers, unseenTowers, walkers, attackerCount = {}, {}, {}, 0
+
+    for _, tower in ipairs(map.GetEnemyTowers()) do
+        if scene.byUnit[tower.unit] == nil and Vector3.Distance2D(tower.position, hero:GetPosition()) < seeingDistance then
+            table.insert(unseenTowers, { x = tower.position.x, y = tower.position.y, reach = tower.reach + heroActor.corner })
+        end
+    end
+
+    for _, actor in ipairs(scene.actors) do
+        local isAttacking = actor.targetUnit == hero
+
+        if not actor.isOwn and actor.canStrike and (isAttacking or actor.isBuilding or actor.isOfLane) then
+            local guards, heroRanks = nil, nil
+
+            if not actor.isPlayers then
+                guards, heroRanks = FindGuards(actor, heroActor, deathTimes)
+            end
+
+            -- Units Of A Kind Do The Same Damage, And Working It Out Is Dear
+            if damages[actor.kind] == nil then
+                local _, highest = sight.GetHit(actor, heroActor)
+
+                damages[actor.kind] = highest
+            end
+
+            attackerCount = attackerCount + (isAttacking and 1 or 0)
+
+            table.insert(dangers, {
+                actor = actor,
+                x = actor.startX,
+                y = actor.startY,
+                -- A Unit That Fights Stays Where It Is
+                speedX = actor.targetUnit == nil and actor.movementX / object.attack.stepLength or 0,
+                speedY = actor.targetUnit == nil and actor.movementY / object.attack.stepLength or 0,
+                corner = actor.corner + heroActor.corner,
+                range = actor.attackRange,
+                -- A Unit That Can Walk Comes Nearer Until It Notices The Hero
+                limit = actor.isBuilding and actor.attackRange or max(actor.aggroRange, actor.attackRange),
+                speed = actor.stride > 0 and actor.stride / object.attack.stepLength or nil,
+                damage = damages[actor.kind],
+                actionTime = actor.actionTime,
+                cooldown = actor.cooldown,
+                readyTime = scene.time + actor.firstReadyStep * object.attack.stepLength,
+                deathTime = actor.isCreep and select(2, forecast.GetDeathTime(actor.unit)) or huge,
+                isAttacking = isAttacking,
+                guards = guards,
+                heroRanks = heroRanks
+            })
+        elseif actor.isOwn and actor.isOfLane and actor.targetUnit == nil then
+            local stride = sqrt(actor.movementX ^ 2 + actor.movementY ^ 2)
+
+            if stride > 0 then
+                table.insert(walkers, {
+                    x = actor.startX,
+                    y = actor.startY,
+                    directionX = actor.movementX / stride,
+                    directionY = actor.movementY / stride,
+                    distance = actor.stride / object.attack.stepLength * blockingTime,
+                    width = actor.corner + heroActor.corner
+                })
+            end
+        end
+    end
+end
+
+-- Returns When A Unit Turns To A Hero At This Distance Between Their Corners, Which Is Once Nobody Is Left Whom It Would Rather Attack
+local function FindTurningTime(danger, gap)
+    if danger.guards == nil or danger.heroRanks == nil then
+        return danger.isAttacking and now or huge
+    end
+
+    local rank = GetRank(danger.actor, danger.heroRanks, min(gap, danger.limit), danger.isAttacking)
+    local turningTime = now
+
+    for _, guard in ipairs(danger.guards) do
+        if guard.rank >= rank and guard.deathTime > turningTime then
+            turningTime = guard.deathTime
+        end
+    end
+
+    return turningTime
+end
+
+-- Returns How Much Damage A Unit Does To A Hero At Most That Stands No Farther From A Place Than "tolerance", From When It Arrives There Until It Leaves
+local function GetDamageOf(danger, x, y, arrivalTime, leavingTime, tolerance)
+    local gap = max(0, sqrt((x - danger.x) ^ 2 + (y - danger.y) ^ 2) - danger.corner - tolerance)
+    local walkingTime = 0
+
+    if danger.speed ~= nil then
+        walkingTime = max(0, gap - danger.range) / danger.speed
+    elseif gap > danger.range then
+        return 0
+    else
+        -- The Hero Has To Walk Into The Reach Of A Tower And Out Of It Again
+        local crossingTime = (danger.range - gap) / heroSpeed
+
+        arrivalTime, leavingTime = max(now, arrivalTime - crossingTime), leavingTime + crossingTime
+    end
+
+    -- Most Units Are Too Far Away, Whomever They Attack
+    if max(now, arrivalTime) + walkingTime + danger.actionTime > leavingTime then
+        return 0
+    end
+
+    local strikingTime = max(FindTurningTime(danger, gap), arrivalTime) + walkingTime
+    local firstTime = max(strikingTime, danger.readyTime) + danger.actionTime
+    local lastTime = min(leavingTime, danger.deathTime)
+
+    if firstTime > lastTime then
+        return 0
+    end
+
+    return danger.damage * (floor((lastTime - firstTime) / danger.cooldown) + 1)
+end
+
+-- Returns Whether A Tower Reaches A Place, Or What Is No Farther From It Than "tolerance", That Nobody Of The Team Sees
+local function IsUnderUnseenTower(x, y, tolerance)
+    for _, tower in ipairs(unseenTowers) do
+        if (x - tower.x) ^ 2 + (y - tower.y) ^ 2 <= (tower.reach + tolerance) ^ 2 then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Returns What The Hero Loses At Most Near A Place, In Gold, Where Nothing Is Worth Its Death; Stops Counting Once It Is More Than "limit"
+local function AddLosses(x, y, arrivalTime, leavingTime, tolerance, limit)
+    local damage, loss = 0, 0
+
+    if IsUnderUnseenTower(x, y, tolerance) then
+        return huge
+    end
+
+    for _, danger in ipairs(dangers) do
+        local added = GetDamageOf(danger, x, y, arrivalTime, leavingTime, tolerance)
+
+        if added > 0 then
+            damage = damage + added
+            loss = health.GetCost(damage)
+
+            if loss > limit then
+                break
+            end
+        end
+    end
+
+    return loss
+end
+
+-- Returns What The Hero Loses Exactly At A Place At Most, From When It Arrives There Until It Leaves
+function positioning.GetLoss(x, y, arrivalTime, leavingTime)
+    return AddLosses(x, y, arrivalTime, leavingTime, 0, huge)
+end
+
+-- Returns What The Hero Loses At Most On A Straight Way That It Begins At This Time
+function positioning.GetLossOnWay(from, to, startTime)
+    local distance = Vector3.Distance2D(from, to)
+    local pieceCount = ceil(distance / pieceLength)
+    local pieceTime = distance / pieceCount / heroSpeed
+    local damage = 0
+
+    for index = 1, pieceCount do
+        local place = from + (to - from) * (index / pieceCount)
+
+        if IsUnderUnseenTower(place.x, place.y, 0) then
+            return huge
+        end
+    end
+
+    for _, danger in ipairs(dangers) do
+        local noticedTime = 0
+
+        for index = 1, pieceCount do
+            local place, time = from + (to - from) * (index / pieceCount), startTime + index * pieceTime
+            local gap = max(0, sqrt((place.x - danger.x - danger.speedX * (time - now)) ^ 2 + (place.y - danger.y - danger.speedY * (time - now)) ^ 2) - danger.corner)
+
+            if gap <= danger.limit and FindTurningTime(danger, gap) <= time then
+                noticedTime = noticedTime + pieceTime
+            end
+        end
+
+        damage = damage + danger.damage * ceil(noticedTime / danger.cooldown)
+    end
+
+    return health.GetCost(damage)
+end
+
+-- Takes In Who Could Attack The Hero, Which Is To Be Called In Every Frame Before The Questions About Places
+function positioning.Update()
+    local scene = forecast.GetScene()
+
+    hero = object:GetHeroUnit()
+
+    if scene == nil or scene.byUnit[hero] == nil then
+        hero, dangers, unseenTowers, chosen, place, focus, nextLookingTime = nil, {}, {}, nil, nil, nil, 0
+
+        return
+    end
+
+    local count = 0
+
+    for _, actor in ipairs(scene.actors) do
+        count = count + (actor.targetUnit == hero and not actor.isOwn and 1 or 0)
+    end
+
+    -- Whoever Turns To The Hero Changes Everything At Once
+    if scene.time < nextLookingTime and count <= attackerCount then
+        return
+    end
+
+    local heroActor = scene.byUnit[hero]
+
+    now, nextLookingTime = scene.time, scene.time + weighingInterval
+    heroX, heroY, heroSpeed = heroActor.startX, heroActor.startY, hero:GetMoveSpeed() / 1000
+    lookCount = lookCount + 1
+    LookAtDangers(scene, heroActor)
+end
+
+-- Returns The Number Of The Last Look, After Which All Answers About Losses Can Be Others
+function positioning.GetLookCount()
+    return lookCount
+end
+
+-----------------------------------------------------------------------------
+-- Where It Is Best To Stand
+-----------------------------------------------------------------------------
+
+-- Follows The Meeting Of The Creeps, But Neither Every Little Move Of It Nor One That Is Over Again At Once
+local function FollowMeeting(lane)
+    local meeting = map.GetCreepMeeting(lane)
+
+    if lane ~= focusLane then
+        focus, jumpedTo, focusLane, chosen, place, nextWeighingTime = nil, nil, lane, nil, nil, 0
+    end
+
+    if meeting == nil then
+        return
+    elseif focus == nil then
+        focus = meeting
+    end
+
+    local distance = Vector3.Distance2D(focus, meeting)
+
+    if distance <= followingDistance then
+        jumpedTo = nil
+    elseif distance <= jumpingDistance then
+        focus, jumpedTo = meeting, nil
+    elseif jumpedTo == nil or Vector3.Distance2D(jumpedTo, meeting) > jumpingDistance then
+        jumpedTo, jumpedTime = meeting, HoN.GetGameTime()
+    elseif HoN.GetGameTime() >= jumpedTime + settlingTime then
+        focus, jumpedTo = meeting, nil
+    end
+end
+
+-- Returns The First Two Creeps Of The Plan, Each With Where It Is, From How Far Away The Hero Strikes, When The Swing Begins, And What The Creep Is Worth
+local function FindTargets(plan)
+    local targets = {}
+
+    for _, swing in ipairs(plan) do
+        if #targets < 2 and (targets[1] == nil or targets[1].unit ~= swing.target) then
+            local position = swing.target:GetPosition()
+
+            table.insert(targets, { unit = swing.target, x = position.x, y = position.y, reach = swing.reach, time = swing.time, worth = swing.worth })
+        end
+    end
+
+    return targets
+end
+
+-- Returns The Direction In Which The Lane Leads Home From A Place
+local function GetWayBack(lane, position)
+    local distance = map.GetLaneDistance(lane, position)
+
+    if distance == nil then
+        return 0, 0
+    end
+
+    local here, behind = map.GetLanePosition(lane, distance), map.GetLanePosition(lane, max(0, distance - safeDistance))
+    local length = Vector3.Distance2D(here, behind)
+
+    if length == 0 then
+        return 0, 0
+    end
+
+    return (behind.x - here.x) / length, (behind.y - here.y) / length
+end
+
+-- Returns The Places That Are Worth A Thought
+local function FindPlaces(targets, x, y, reach, backX, backY)
+    local places = { { x = heroX, y = heroY, isKept = true, isHere = true } }
+
+    local function Add(placeX, placeY)
+        places[#places + 1] = { x = placeX, y = placeY }
+    end
+
+    -- Adds Places Around A Creep From Where The Hero Reaches It, On The Side Of The Own Creeps
+    local function AddAround(targetX, targetY, distance)
+        for _, side in ipairs(sides) do
+            Add(targetX + (backX * side.along - backY * side.beside) * distance, targetY + (backY * side.along + backX * side.beside) * distance)
+        end
+    end
+
+    if chosen ~= nil then
+        places[2] = { x = chosen.x, y = chosen.y, isKept = true }
+    end
+
+    for _, target in ipairs(targets) do
+        local distance = sqrt((target.x - heroX) ^ 2 + (target.y - heroY) ^ 2)
+        local striking = max(0, target.reach - spareReach)
+
+        AddAround(target.x, target.y, striking)
+
+        -- The Nearest Place From Where The Hero Reaches The Creep
+        if distance > striking then
+            Add(target.x + (heroX - target.x) * striking / distance, target.y + (heroY - target.y) * striking / distance)
+        end
+
+        -- As Far Back As The Hero Can Wait And Still Come In Time
+        local spareDistance = min(waitingDistance, (target.time - now - spareTime) * heroSpeed)
+
+        if spareDistance > 0 then
+            Add(target.x + backX * (striking + spareDistance), target.y + backY * (striking + spareDistance))
+        end
+    end
+
+    -- Between Two Creeps, The Hero Reaches Both
+    if #targets == 2 then
+        local first, second = targets[1], targets[2]
+        local half = sqrt((first.x - second.x) ^ 2 + (first.y - second.y) ^ 2) / 2
+        local striking = min(first.reach, second.reach) - spareReach
+
+        if half < striking then
+            local distance = sqrt(striking ^ 2 - half ^ 2)
+
+            Add((first.x + second.x) / 2 + backX * distance, (first.y + second.y) / 2 + backY * distance)
+        end
+    elseif #targets == 0 then
+        AddAround(x, y, reach)
+    end
+
+    if #walkers > 0 then
+        Add(heroX - backY * sideStep, heroY + backX * sideStep)
+        Add(heroX + backY * sideStep, heroY - backX * sideStep)
+    end
+
+    Add(x + backX * (reach + waitingDistance), y + backY * (reach + waitingDistance))
+    Add(x + backX * safeDistance, y + backY * safeDistance)
+
+    return places
+end
+
+-- Returns What The Hero Can Take From A Place, Less What It Costs To Be Away From The Creeps
+local function GetGain(targets, x, y, reach, candidate, arrivalTime)
+    local missing = max(0, sqrt((candidate.x - x) ^ 2 + (candidate.y - y) ^ 2) - reach)
+    local gain = (candidate.isKept and movingWorth or 0) - health.secondWorth * missing / heroSpeed / 1000
+
+    for _, target in ipairs(targets) do
+        local walking = max(0, sqrt((candidate.x - target.x) ^ 2 + (candidate.y - target.y) ^ 2) - target.reach) / heroSpeed
+        local delay = arrivalTime + walking - target.time
+
+        gain = gain + target.worth * max(0, min(1, 1 - delay / latestDelay))
+    end
+
+    return gain
+end
+
+-- Returns What It Costs That The Hero Stands In The Way Of The Own Creeps
+local function GetBlockingCost(candidate)
+    local cost = 0
+
+    for _, walker in ipairs(walkers) do
+        local offsetX, offsetY = candidate.x - walker.x, candidate.y - walker.y
+        local along = offsetX * walker.directionX + offsetY * walker.directionY
+        local beside = abs(offsetX * walker.directionY - offsetY * walker.directionX)
+
+        if along > 0 and along < walker.distance and beside < walker.width then
+            cost = cost + blockingWorth
+        end
+    end
+
+    return cost
+end
+
+-- Finds The Place Where The Most Is Left Of What The Hero Can Take, Less What It Loses There, And Returns How Much That Is
+local function Weigh(targets, x, y, reach, backX, backY)
+    local lastTime = targets[#targets] ~= nil and targets[#targets].time or 0
+    local stayingTime = max(now + shortestStay, min(now + longestStay, lastTime))
+    local best, bestWorth = nil, -huge
+
+    for _, candidate in ipairs(FindPlaces(targets, x, y, reach, backX, backY)) do
+        local arrivalTime = now + sqrt((candidate.x - heroX) ^ 2 + (candidate.y - heroY) ^ 2) / heroSpeed
+        local worth = GetGain(targets, x, y, reach, candidate, arrivalTime) - GetBlockingCost(candidate)
+
+        if worth > bestWorth then
+            worth = worth - AddLosses(candidate.x, candidate.y, arrivalTime, max(arrivalTime + shortestStay, stayingTime), positioning.tolerance, worth - bestWorth)
+        end
+
+        if worth > bestWorth and HoN.IsWalkable(Vector3.Create(candidate.x, candidate.y)) then
+            best, bestWorth = candidate, worth
+        end
+    end
+
+    return best, bestWorth
+end
+
+-- Returns Where The Hero Stands That Judges The Chosen Place As Badly As Its Level Does, Which Is Only Beside It If The Hero Loses Nothing More There
+local function Misjudge()
+    local offset = levels.GetDistanceError(act)
+    local x, y = chosen.x + offset.x, chosen.y + offset.y
+    local leavingTime = now + longestStay
+
+    if AddLosses(x, y, now, leavingTime, positioning.tolerance, huge) > AddLosses(chosen.x, chosen.y, now, leavingTime, positioning.tolerance, huge) then
+        return Vector3.Create(chosen.x, chosen.y)
+    end
+
+    return Vector3.Create(x, y)
+end
+
+-- Returns Where The Hero Stands Until Its Next Swing, Or Nothing If It Does Not Matter Or No Place Is Any Good
+function positioning.GetPlace()
+    local lane, time = object.brain.lane, HoN.GetGameTime()
+
+    FollowMeeting(lane)
+
+    -- A Frame In Which The Bot Has Looked At Everybody Has Done Enough
+    if hero == nil or time < nextWeighingTime or time == now then
+        return place
+    end
+
+    nextWeighingTime = time + weighingInterval
+
+    local targets = FindTargets(object.brain.plan)
+    local goal = targets[1] or focus
+
+    if goal == nil then
+        return place
+    end
+
+    local reach = targets[1] ~= nil and targets[1].reach or hero:GetAttackRange() + 2 * hero:GetBoundsRadius() * object.attack.cornerDistance
+    local backX, backY = GetWayBack(lane, goal)
+    local best = Weigh(targets, goal.x, goal.y, reach, backX, backY)
+
+    isDeadly = best == nil
+
+    if best == nil then
+        return place
+    elseif chosen == nil or best.x ~= chosen.x or best.y ~= chosen.y then
+        -- A Hero That Stays Knows Where It Is
+        chosen, act = best, not best.isHere and (targets[1] ~= nil and targets[1].unit or positioning) or nil
+    end
+
+    -- What The Hero Loses Beside The Place Can Change While It Is On Its Way
+    place = act ~= nil and Misjudge() or Vector3.Create(chosen.x, chosen.y)
+
+    return place
+end
+
+-- Returns Whether The Hero Dies Wherever It Stands On The Lane
+function positioning.IsDeadly()
+    return isDeadly
+end
+
+-- Returns Whether Anybody But A Creep Hits The Hero Within This Time, Where It Is Or Where It Goes
+function positioning.IsHitByOthers(duration)
+    for _, danger in ipairs(dangers) do
+        if not danger.actor.isCreep and (GetDamageOf(danger, heroX, heroY, now, now + duration, 0) > 0 or place ~= nil and GetDamageOf(danger, place.x, place.y, now, now + duration, positioning.tolerance) > 0) then
+            return true
+        end
+    end
+
+    return false
+end
