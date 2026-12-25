@@ -11,6 +11,7 @@
 --                     Further "repetition" If It Begins Again And Again, "depth" If It Is Too Long To Follow, And "error" If It Could Not Be Read At All
 --     projectiles, areas
 --                     Lists Of The Names Of The Projectiles And The Areas That Come From It, By Which Somebody Who Sees One Can Tell What Was Used
+--     shortens        A Set Of The Abilities Whose Cooldowns It Can Shorten Or End, With "any" In It Where That Can Be All That The Hero Has
 --     modifiers       A Set Of The Modifiers That Would Change Any Of This, Which "Read" Takes As Its Second Parameter To Tell What It Does With Them
 --                     With One That Brings A Second Use, "target" Still Means The Unit That The First Use Was On
 --                     One That Has No Effect But Makes Such A Modifier Hold For Others Has "modifierkey" In "unread"
@@ -271,7 +272,7 @@ function knowledge.Update()
         -- What Raises An Error Would Do So Again, And Keep The Rest From Being Read
         if shared.walk ~= nil then
             readings.abilities[GetTitle(shared.walk.typeName, shared.walk.keys)] = {
-                use = 'passive', actionTypes = { 'passive' }, levels = 1, effects = {}, unread = { 'error' }, modifiers = {}, proxies = {}, projectiles = {}, areas = {}
+                use = 'passive', actionTypes = { 'passive' }, levels = 1, effects = {}, unread = { 'error' }, modifiers = {}, proxies = {}, projectiles = {}, areas = {}, shortens = {}
             }
         end
 

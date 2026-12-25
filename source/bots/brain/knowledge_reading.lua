@@ -90,7 +90,7 @@ local function MakeReading(walk, attributes, levels)
     local reading = {
         use = uses[actionTypes[walk.levels]] or 'passive', actionTypes = actionTypes,
         targets = attributes.targetscheme ~= nil and attributes.targetscheme ~= '' and attributes.targetscheme:lower() or nil,
-        levels = walk.levels, effects = walk.effects, unread = walk.unread, modifiers = walk.modifiers, proxies = {}, projectiles = walk.projectiles, areas = walk.areas,
+        levels = walk.levels, effects = walk.effects, unread = walk.unread, modifiers = walk.modifiers, proxies = {}, projectiles = walk.projectiles, areas = walk.areas, shortens = walk.shortens,
         range = walk.range ~= nil and walk.range.known or nil,
         channelTime = walk.channelTime ~= nil and walk.channelTime.known or nil
     }
@@ -190,7 +190,7 @@ local function ReadAbility(typeName, keys, proxies, given)
 
     local walk = {
         typeName = typeName, levels = #levels, keys = keys, modifiers = {}, given = given or {}, gives = {}, appeared = {}, projectiles = {}, areas = {},
-        effects = {}, origins = {}, endings = {}, unread = {}, isUnread = {}
+        effects = {}, origins = {}, endings = {}, unread = {}, isUnread = {}, shortens = {}
     }
 
     shared.walk = walk

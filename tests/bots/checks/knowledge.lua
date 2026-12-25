@@ -1969,6 +1969,22 @@ function checks.Modifier_With_The_Highest_Priority_Counts()
     Expect('its cooldown without either', object.knowledge.Read('Ability_Empath4').cooldown[1], 100000)
 end
 
+function checks.Reading_Tells_Whose_Cooldowns_It_Shortens()
+    for name, expected in pairs({
+        Ability_Frosty1 = '{}',
+        Ability_Javaras2 = '{Ability_Javaras2=true}',
+        -- Its Projectile Does So
+        Ability_Goldenveil2 = '{Ability_Goldenveil2=true}',
+        -- A State On The Hero Does So, For Two Other Abilities
+        Ability_DrunkenMaster3 = '{Ability_DrunkenMaster1=true Ability_DrunkenMaster2=true}',
+        -- Its State Only Knows The Places Of The Other Abilities
+        Ability_Warchief4 = '{any=true}',
+        Item_RestorationStone = '{Item_RestorationStone=true any=true}'
+    }) do
+        Expect('whose cooldowns ' .. name .. ' shortens', Describe(object.knowledge.Read(name).shortens), expected)
+    end
+end
+
 function checks.Ability_Is_Read_As_It_Is_Now()
     ClearMap()
 

@@ -379,7 +379,7 @@ function actions.setproxy(node, environment)
 end
 
 function actions.pushability(node, environment)
-    table.insert(environment.stack, { proxies = {}, keys = {}, role = 'place', around = 'self', isAbility = true })
+    table.insert(environment.stack, { proxies = {}, keys = {}, role = 'place', around = 'self', isAbility = true, name = node.attributes.name })
 end
 
 function actions.pushentity(node, environment)
@@ -451,6 +451,34 @@ function actions.startcooldown(node, environment)
         AddUnread('startcooldown')
     end
 end
+
+-- Whatever Is Not Named Here Can Be Anything That The Hero Has, And What Has Made A State Or A Projectile Is The Ability Itself
+local function ShortenCooldown(node, environment)
+    local name = (node.attributes.entity or 'this_entity'):lower()
+    local shortened = 'any'
+
+    if name == 'stack_entity' then
+        local top = environment.stack[#environment.stack]
+
+        shortened = top ~= nil and top.isAbility and top.name or shortened
+    elseif name:sub(1, 5) == 'this_' then
+        shortened = shared.walk.typeName
+    end
+
+    shared.walk.shortens[shortened] = true
+    AddUnread(node.name:lower())
+end
+
+actions.reducecooldown = ShortenCooldown
+actions.resetcooldown = ShortenCooldown
+
+local function ShortenAllCooldowns(node)
+    shared.walk.shortens.any = true
+    AddUnread(node.name:lower())
+end
+
+actions.refreshabilities = ShortenAllCooldowns
+actions.refreshinventoryitems = ShortenAllCooldowns
 
 function actions.random(node, environment)
     local lowest, highest = ReadValue(node.attributes.min, node, environment) or MakeValue(0), ReadValue(node.attributes.max, node, environment) or MakeValue(1)
