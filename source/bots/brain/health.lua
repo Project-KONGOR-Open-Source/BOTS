@@ -18,6 +18,9 @@ health.secondWorth = 8
 -- A Hero At Home Is Healthy With This Share Of Its Health
 local healthyShare = 0.95
 
+-- How Much Longer Than A Straight Walk The Way To A Tree Can Take, As A Share Of It
+local longestTrip = 2
+
 -- Looking Through The Items, And For The Way Home, In Every Frame Would Only Take Time, In Milliseconds
 local usingInterval, waySearchingInterval = 250, 500
 local nextUsingTime, nextWaySearchingTime = 0, 0
@@ -43,6 +46,9 @@ local lastHitTime, hitInterval
 
 -- What The Hero Uses As Soon As It Is Not Busy, And For Which Item It Is On Its Way To A Tree
 local choice, trip
+
+-- Trees That The Hero Has Not Reached In Time, And Does Not Try Again
+local lostTrees = {}
 
 -- What Never Changes In A Match: The Healing Well Of The Team, And What Each Kind Of Item Does
 local well
@@ -207,7 +213,7 @@ local function FindTree(effect, now)
         local walkingTime = Vector3.Distance2D(position, tree:GetPosition()) / speed
 
         -- The Walk Alone Can Cost Too Much Already
-        if walkingTime < latestWalk and health.secondWorth * 2 * walkingTime / 1000 < bestCost then
+        if not lostTrees[tree] and walkingTime < latestWalk and health.secondWorth * 2 * walkingTime / 1000 < bestCost then
             local cost = GetCostOfTree(tree:GetPosition(), effect, now)
 
             if cost < bestCost then
@@ -255,11 +261,13 @@ local function IsUsingItem(now)
 
     trip.nextTime = now + usingInterval
 
-    if GetWorthOfEffect(trip.effect, remaining + GetPendingHealth()) > GetCostOfTree(trip.place, trip.effect, now) then
+    if now > trip.latestTime then
+        lostTrees[trip.tree] = true
+    elseif GetWorthOfEffect(trip.effect, remaining + GetPendingHealth()) > GetCostOfTree(trip.place, trip.effect, now) then
         return true
     end
 
-    trip = nil
+    choice, trip = nil, nil
     object:Order(hero, 'Hold')
 
     return false
@@ -276,7 +284,14 @@ function health.UseItem()
     end
 
     object:OrderItemEntity(choice.item, choice.tree or hero)
-    trip = choice.tree ~= nil and { place = choice.tree:GetPosition(), effect = choice.effect, nextTime = now + usingInterval } or nil
+
+    if choice.tree ~= nil then
+        local place = choice.tree:GetPosition()
+        local walkingTime = Vector3.Distance2D(hero:GetPosition(), place) / hero:GetMoveSpeed() * 1000
+
+        trip = { tree = choice.tree, place = place, effect = choice.effect, nextTime = now + usingInterval, latestTime = now + longestTrip * walkingTime + choice.effect.usingTime + usingInterval }
+    end
+
     choice = nil
 
     return trip ~= nil

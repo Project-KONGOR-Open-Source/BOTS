@@ -319,6 +319,31 @@ function checks.Tree_Can_Disappear_On_The_Way()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Tree_Out_Of_Reach_Is_Given_Up()
+    local tree = GetNearestTree(arena)
+    local hero, heroID = PutHero(tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 450, { 'Item_RunesOfTheBlight' })
+
+    local function IsUsingItem()
+        return hero:GetBehavior() ~= nil and hero:GetBehavior():GetType() == 'Ability'
+    end
+
+    -- The Hero Cannot Walk, As If Something Stood In Its Way To The Only Tree
+    Replace(HoN, 'GetTreesInRadius', function() return { tree } end)
+    Replace(object.farming, 'Plan', function() return {} end)
+    Replace(object.farming, 'Act', function() return false end)
+    Replace(object.health, 'IsGoingHome', function() return false end)
+    Testing.ApplyState(heroID, 'State_SkeletonBoss_Ability1', 20000)
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+    WaitFor('the hero to walk to the tree', 5, IsUsingItem)
+    WaitFor('the hero to give up', 6, function() return not IsUsingItem() end)
+
+    for _ = 1, 40 do
+        coroutine.yield()
+        Expect('whether the hero tries it again', IsUsingItem(), false)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Goes_Home_And_Comes_Back()
     local well = GetWell():GetPosition()
     local place = object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', well) + 5000)
