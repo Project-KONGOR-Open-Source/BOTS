@@ -468,7 +468,7 @@ end
 
 -- Returns The Direction In Which The Lane Leads Home From A Place, And Notes Where The Hero Goes Back To From There
 local function GetWayBack(lane, position)
-    local distance = map.GetLaneDistance(lane, position)
+    local distance, well = map.GetLaneDistance(lane, position), health.GetWell()
 
     if distance == nil then
         retreat = nil
@@ -479,6 +479,12 @@ local function GetWayBack(lane, position)
     retreat = map.GetLanePosition(lane, max(0, distance - retreatingDistance))
 
     local here, behind = map.GetLanePosition(lane, distance), map.GetLanePosition(lane, max(0, distance - safeDistance))
+
+    -- The Lane Does Not Lead Any Farther Back Than To Where It Begins, But The Creeps Of The Enemy Can Come Farther
+    if distance == 0 and well then
+        here, behind, retreat = Vector3.Create(position.x, position.y), well.position, well.position
+    end
+
     local length = Vector3.Distance2D(here, behind)
 
     if length == 0 then

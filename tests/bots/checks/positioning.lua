@@ -322,6 +322,53 @@ function checks.Tower_That_Nobody_Sees_Counts_Too()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Defends_Its_Own_Base()
+    local well
+
+    for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, buildings + alive)) do
+        if building:GetTeam() == object:GetTeam() and building:IsUnitType('Well') then
+            well = building:GetPosition()
+        end
+    end
+
+    local spawner, meeting = object.map.GetLanePosition('middle', 0), nil
+
+    -- Behind The Place Where The Lane Begins
+    for share = 0.5, 0.9, 0.05 do
+        local place = well + (spawner - well) * share
+
+        if object.map.GetLaneDistance('middle', place) == 0 and HoN.IsWalkable(place) then
+            meeting = place
+        end
+    end
+
+    PutHero(object, object.map.GetLanePosition('middle', 1500), function() return Vector3.Create(meeting.x, meeting.y) end)
+
+    local creepIDs = {}
+
+    for index = 1, 4 do
+        creepIDs[index] = select(2, SpawnCreep(GetEnemyTeam(), 'Melee', meeting + north * (index * 100 - 250)))
+    end
+
+    WaitUntil(HoN.GetGameTime() + 1000)
+
+    -- Near Enough To Reach The Creeps, But Not Among Them
+    for _ = 1, 30 do
+        coroutine.yield()
+
+        local distance = Vector3.Distance2D(object.brain.destination, meeting)
+
+        if distance < 300 or distance > 900 then
+            error('the hero wants to stand ' .. distance .. ' away from the middle of the creeps')
+        end
+    end
+
+    for _, creepID in ipairs(creepIDs) do
+        Testing.Delete(creepID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Walks_To_The_Next_Creep_Before_It_Needs_The_Hit()
     local hero = PutHero(object, arena, function() return Vector3.Create(arena.x, arena.y) end)
     local GetHealth = object.forecast.GetHealth

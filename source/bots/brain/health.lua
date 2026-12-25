@@ -207,8 +207,8 @@ end
 local isGoingHome = false
 local wayPoint, wayCost
 
--- Returns Where The Team Heals, With How Far Away That Works, As "radius", And Which Share Of All Its Health A Hero Gets There In A Second, As "rate"
-local function GetWell()
+-- Returns Where The Team Heals, With How Far Away That Works, As "radius", And Which Share Of All Its Health A Hero Gets There In A Second, As "rate", Or FALSE If There Is None
+function health.GetWell()
     if well ~= nil then
         return well
     end
@@ -317,7 +317,7 @@ end
 
 -- Decides Whether The Hero Goes Home, Or Comes Back, Which Is To Be Called Once In A Frame After The Place Was Chosen
 function health.Decide()
-    if hero == nil or not GetWell() then
+    if hero == nil or not health.GetWell() then
         isGoingHome = false
     elseif isGoingHome then
         isGoingHome = current < maximum * healthyShare
