@@ -945,16 +945,30 @@ function checks.Building_That_Guards_The_Enemy_Well_Counts_As_A_Tower()
     Expect('whether the building is a tower', guard:IsTower(), false)
     Replace(object.brain, 'Act', function() end)
 
-    -- Behind The Building, As Seen From The Middle Of The Map, No Tower Reaches The Hero
-    local place = guard:GetPosition() + Vector3.Normalize(guard:GetPosition() - map.GetLanePosition('middle', map.GetLaneDistance('middle', guard:GetPosition()) / 2)) * 300
+    -- Returns Whether A Hero Can Stand At A Place Where No Tower Reaches It
+    local function IsFree(place)
+        for _, tower in pairs(GetEverything(buildings)) do
+            if tower:IsTower() and tower:GetTeam() == GetEnemyTeam() and Vector3.Distance2D(tower:GetPosition(), place) <= tower:GetAttackRange() + 200 then
+                return false
+            end
+        end
 
-    for _, tower in pairs(GetEverything(buildings)) do
-        if tower:IsTower() and tower:GetTeam() == GetEnemyTeam() then
-            Expect('whether a tower is too far away', Vector3.Distance2D(tower:GetPosition(), place) > tower:GetAttackRange() + 200, true)
+        return HoN.IsWalkable(place)
+    end
+
+    local place
+
+    for angle = 0, 350, 10 do
+        local candidate = guard:GetPosition() + Vector3.Create(math.cos(math.rad(angle)), math.sin(math.rad(angle))) * 500
+
+        if place == nil and IsFree(candidate) then
+            place = candidate
         end
     end
 
+    -- The Building Finds A Hero That Was Put Somewhere Only Once It Has Walked
     Testing.SetPosition(heroID, place.x, place.y)
+    object:OrderPosition(hero, 'Move', guard:GetPosition())
     WaitFor('the building to attack the hero', 5, function() return hero:GetHealth() < hero:GetMaxHealth() / 2 or not hero:IsAlive() end)
     Expect('whether the place counts as under a tower', map.IsUnderEnemyTower(place, hero), true)
 
