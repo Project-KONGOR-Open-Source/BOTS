@@ -373,6 +373,53 @@ function checks.Goes_Home_And_Comes_Back()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Way_Home_Ends_With_The_Trip()
+    local well = GetWell():GetPosition()
+
+    for _, case in ipairs { { name = 'the hero is healthy again', isDying = false }, { name = 'the hero has died', isDying = true } } do
+        local hero, heroID = PutHero(arena, {})
+        local homeward = Vector3.Normalize(well - arena)
+        local isDeadly, isBlocked = true, true
+
+        -- The Hero Has To Go Around Something On Its First Trip, And Not On Its Second One
+        Replace(object.brain, 'Act', function() end)
+        Replace(object.positioning, 'IsDeadly', function() return isDeadly end)
+        Replace(HoN, 'GetPathLength', function(from, to) return Vector3.Distance2D(from, to) end)
+
+        Replace(object.positioning, 'GetDamageOnWay', function(from, to)
+            local way = Vector3.Normalize(to - from)
+
+            return isBlocked and Vector3.Distance2D(from, hero:GetPosition()) < 1 and way.x * homeward.x + way.y * homeward.y > 0.9 and math.huge or 0, 0
+        end)
+
+        local function GoHome()
+            object:Order(hero, 'Hold')
+            LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+            WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+
+            return Vector3.Distance2D(object.health.GetWayHome(), well)
+        end
+
+        Expect('whether the first way leads around something', GoHome() > 1, true)
+        isDeadly, isBlocked = false, false
+
+        if case.isDying then
+            Testing.Kill(heroID)
+            WaitFor('the hero to die', 2, function() return not hero:IsAlive() end)
+            coroutine.yield()
+            Testing.RespawnHero(heroID)
+            Testing.SetPosition(heroID, arena.x, arena.y)
+        else
+            Testing.Refresh(heroID)
+        end
+
+        WaitFor('the end of the trip', 5, function() return hero:IsAlive() and not object.health.IsGoingHome() end)
+        isDeadly = true
+        Expect('how far from its home the next way leads once ' .. case.name, GoHome(), 0)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Does_Not_Run_Away_From_Its_Home()
     local well = GetWell():GetPosition()
     local hero, heroID = PutHero(arena, {})
