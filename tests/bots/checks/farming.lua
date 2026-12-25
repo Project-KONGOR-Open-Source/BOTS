@@ -12,6 +12,9 @@ local units, alive = 0x01, 0x20
 local arena = Vector3.Create(11700, 6300)
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
 
+-- A Bed Of The River, And The Top Of The Hill Beside It
+local riverbed, hilltop = Vector3.Create(3900, 10900), Vector3.Create(3900, 11420)
+
 -- Who Attacks A Creep, From The Slowest Loss Of Health To The Fastest
 local attackerGroups = {
     { 'Melee' },
@@ -533,6 +536,50 @@ function checks.Begun_Swing_Goes_On_In_A_Crowd()
     for _, entityID in ipairs(entityIDs) do
         Testing.Delete(entityID)
     end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Shot_That_Can_Miss_Is_Worth_Less()
+    local hero = SendToArena(object)
+    local healths, worths = {}, {}
+
+    ControlHealth(healths)
+    Replace(object.brain, 'Act', function() end)
+    Replace(object.attack, 'GetBounty', function(creep) return 0, worths[creep] end)
+    Testing.SetPosition(Testing.GetPlayerHeroIndex(object:GetPlayerID()), riverbed.x, riverbed.y)
+
+    -- From Below, The Bot Sees The Hill Only Through A Courier In The Air
+    local courierID = Testing.SpawnUnit('Pet_FlyngCourier', -1, object:GetTeam(), hilltop.x, hilltop.y)
+
+    -- The Hero Can Take Only One Of Two Creeps, And The One Above Needs One Hit In The First Case, And Two In The Second One, Either Of Which Can Miss
+    for _, hitCount in ipairs { 1, 2 } do
+        local creeps, entityIDs = SpawnCreeps {
+            { team = GetEnemyTeam(), kind = 'Ranged', position = hilltop },
+            { team = GetEnemyTeam(), kind = 'Ranged', position = riverbed + east * 350 }
+        }
+
+        local creepAbove, creepBeside = unpack(creeps)
+        local damage = object.attack.GetDamage(hero, creepAbove)
+        local hitShare = 1 - hero:GetMissChance(creepAbove)
+
+        Expect('whether a shot uphill can miss', hitShare < 1, true)
+
+        -- The Creep Beside The Hero Is Worth A Little More Than The Other One Is With The Chance To Miss, And Less Than That Is Without It, Or With It Only For The Last Hit
+        worths[creepAbove], worths[creepBeside] = 100, hitCount == 1 and 100 * hitShare + 5 or 50 * (hitShare + hitShare ^ 2) - 10
+        healths[creepAbove] = DieIn(hitCount == 1 and 1300 or 3200, damage * (hitCount - 0.2))
+        healths[creepBeside] = DieIn(1300, damage * 0.8)
+        coroutine.yield()
+        Expect('whether a swing is planned', #object.brain.plan > 0, true)
+        Expect('whether it is at the creep beside the hero, when the one above needs ' .. hitCount .. ' hits', object.brain.plan[1].target == creepBeside, true)
+
+        for _, entityID in ipairs(entityIDs) do
+            Testing.Delete(entityID)
+        end
+
+        coroutine.yield()
+    end
+
+    Testing.Delete(courierID)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

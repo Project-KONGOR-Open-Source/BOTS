@@ -131,9 +131,11 @@ local function FindThreats(unit, position, misjudgement)
     return threats
 end
 
--- Returns Whether The Hero Would Stand Under An Enemy Tower Once It Has Walked This Far Towards A Creep, Which No Creep Is Worth Here
-local function IsBehindTower(position, walkingShare)
-    return map.IsUnderEnemyTower(Vector3.Create(fighter.x + (position.x - fighter.x) * walkingShare, fighter.y + (position.y - fighter.y) * walkingShare), hero)
+-- Returns From Where The Hero Strikes At A Creep Once It Has Walked Up To It
+local function GetStrikingPlace(position, distance, reach)
+    local walkingShare = distance > reach and 1 - reach / distance or 0
+
+    return Vector3.Create(fighter.x + (position.x - fighter.x) * walkingShare, fighter.y + (position.y - fighter.y) * walkingShare)
 end
 
 -- Notes How A Creep Is At Present, And Returns Whether The Hero Could Take It
@@ -150,8 +152,10 @@ local function LookAtCreep(creep, isOwn)
     local landingTime = attack.GetLandingTime(hero, unit)
     local position, reach = unit:GetPosition(), fighter.reach + unit:GetBoundsRadius() * attack.cornerDistance
     local distance = sqrt((position.x - fighter.x) ^ 2 + (position.y - fighter.y) ^ 2)
+    local strikingPlace = GetStrikingPlace(position, distance, reach)
 
-    if landingTime == nil or distance > reach and IsBehindTower(position, 1 - reach / distance) then
+    -- No Creep Is Worth A Walk Under An Enemy Tower Here
+    if landingTime == nil or distance > reach and map.IsUnderEnemyTower(strikingPlace, hero) then
         return false
     end
 
@@ -161,6 +165,8 @@ local function LookAtCreep(creep, isOwn)
     creep.x, creep.y, creep.reach, creep.isInReach = position.x, position.y, reach, distance <= reach
     creep.lowest, creep.highest = lowest / misjudgement, highest / misjudgement
     creep.landingStep = floor((landingTime - now) / stepLength + 0.5)
+    -- A Shot Can Miss That Goes Uphill
+    creep.hitShare = 1 - (hero:GetMissChance(unit, strikingPlace) or 0)
     creep.lowestHealths, creep.highestHealths, creep.openings = {}, {}, {}
     creep.preparingCount, creep.isTaken = 0, false
     creep.threats = FindThreats(unit, position, misjudgement)
@@ -385,7 +391,9 @@ local function TryCreep(depth, creep, x, y, walkingStep, swingStep, worth, worth
     local stayingWorth = isSwungAt and stayingShare * creep.judgedWorth or 0
 
     if takingStep ~= nil then
-        local takingWorth = creep.judgedWorth * share * (1 - doubt * takingStep / stepCount) + (takingStep == landingStep and stayingWorth or 0)
+        -- The Hits In Advance Must Not Miss Either
+        local hitsShare = creep.hitShare ^ (preparingCount + 1)
+        local takingWorth = creep.judgedWorth * share * hitsShare * (1 - doubt * takingStep / stepCount) + (takingStep == landingStep and stayingWorth or 0)
 
         creep.isTaken = true
         AddSwing(depth, creep, true, takingStep, takingStep - swingSteps, x, y, worth + takingWorth, worthLeft - creep.judgedWorth)
