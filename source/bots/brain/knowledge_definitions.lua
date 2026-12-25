@@ -33,7 +33,7 @@ end
 
 local function GetReadings()
     -- Only The Team's Brain Has Readings Itself, Which Are Those Of Its Bots, And It Must Not Ask For Itself
-    local readings = object.readings or (HoN.GetTeamBotBrain() or object).readings or ownReadings
+    local readings = object.readings or (HoN.GetTeamBotBrain() or {}).readings or ownReadings
 
     -- No Definition Has This Name, So It Is Never Taken For A Unit's
     readings.knowledge = readings.knowledge or { definitions = {}, abilities = {}, readingTime = 0 }

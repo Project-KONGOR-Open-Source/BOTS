@@ -121,9 +121,9 @@ local knownAbilities = {
             { kind = 'state', on = 'area', around = 'self', radius = { 550, 675, 725 }, radiusAtStart = 300, delay = 2000, duration = 3000, areaDuration = { 1750, 2450, 3150 }, slow = 0.3 }
         }
     },
-    -- Has Its Disarming End With The Jump, And Not After A Time
+    -- Has Its Disarming End With The Jump, And Not After A Time; It Also Counts As An Attack For Another Ability, Which Does Something With The Fourth
     Ability_Predator1 = {
-        use = 'unit', targets = 'enemy_units', levels = 4,
+        use = 'unit', targets = 'enemy_units', levels = 4, unread = { 'onrefresh' },
         cooldown = { 16000, 14000, 12000, 10000 }, manaCost = { 90, 100, 110, 120 }, range = 650, castTime = 700, castActionTime = 300,
         effects = {
             { kind = 'state', on = 'self', delay = 0, duration = 0, disables = { disarmed = true }, unknown = { duration = { removal = false } } },
@@ -440,6 +440,27 @@ local knownAbilities = {
             { kind = 'state', on = 'self', trigger = 'always', condition = 'back_impact_angle le 100 and back_impact_angle + 0.55127 gt 0', delay = 0, strengthens = { incomingdamagemultiplier = { -0.179492, -0.269238, -0.358984, -0.44873 } }, unknown = { incomingdamagemultiplier = { back_impact_angle = false } } },
             { kind = 'damage', on = 'area', around = 'self', radius = 650, trigger = 'damaged', condition = 'accumulator ge 130 and ability_level gt 0', speed = 2700, delay = 0, amount = { 20, 40, 60, 80 }, type = 'Physical', unknown = { level = { ability_level = false } } },
             { kind = 'damage', on = 'area', around = 'self', radius = 650, trigger = 'damaged', condition = 'accumulator ge 130 and ability_level gt 0', speed = 2700, delay = 0, amount = { 20, 40, 60, 80 }, type = 'Physical', unknown = { amount = { charges = 25 }, level = { ability_level = false } } }
+        }
+    },
+    -- Hurts Somebody Who Was Hit Shortly Before More, For Which There Is No Effect
+    Ability_Armadon2 = {
+        use = 'self', targets = 'enemy_units', levels = 4, unread = { 'onrefresh', 'useability' },
+        cooldown = 3000, manaCost = 30, castTime = 0, castActionTime = 0,
+        effects = {
+            { kind = 'damage', on = 'area', around = 'self', radius = 650, speed = 2700, delay = 0, amount = { 20, 40, 60, 80 }, type = 'Physical' }
+        }
+    },
+    -- Three Orbs Around The Hero, Each Of Which Hurts Somebody A Little Less Who Was Hit By Another One Before
+    Ability_Calamity2 = {
+        use = 'self', targets = 'enemy_units', levels = 4, unread = { 'dynamicrange', 'kill' },
+        cooldown = 3000, manaCost = { 45, 50, 55, 60 }, range = 250, castTime = 500, castActionTime = 0,
+        effects = {
+            { kind = 'damage', on = 'area', around = 'self', radius = 70, trigger = 'always', delay = 0, amount = { 25, 50, 70, 95 }, type = 'Magic' },
+            { kind = 'damage', on = 'area', around = 'self', radius = 70, trigger = 'always', delay = 0, amount = { 25, 50, 70, 95 }, isAgain = true, type = 'Magic' },
+            { kind = 'damage', on = 'area', around = 'self', radius = 70, trigger = 'always', delay = 0, amount = { 25, 50, 70, 95 }, isAgain = true, type = 'Magic' },
+            { kind = 'damage', on = 'area', around = 'self', radius = 70, trigger = 'always', condition = 'stack_entity != this_proxy_entity', delay = 0, amount = { 25, 50, 70, 95 }, type = 'Magic', unknown = { amount = { charges = { -2.5, -5, -7, -9.5 } } } },
+            { kind = 'damage', on = 'area', around = 'self', radius = 70, trigger = 'always', condition = 'stack_entity != this_proxy_entity', delay = 0, amount = { 25, 50, 70, 95 }, type = 'Magic', unknown = { amount = { charges = { -2.5, -5, -7, -9.5 } } } },
+            { kind = 'damage', on = 'area', around = 'self', radius = 70, trigger = 'always', condition = 'stack_entity != this_proxy_entity', delay = 0, amount = { 25, 50, 70, 95 }, type = 'Magic', unknown = { amount = { charges = { -2.5, -5, -7, -9.5 } } } }
         }
     },
     -- Slows Less And Less, But Is Over With That Long Before The State Ends

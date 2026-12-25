@@ -6,7 +6,7 @@
 --     levels          The Highest Level
 --     cooldown, manaCost, range, castTime, castActionTime, channelTime
 --                     What The API Calls By These Names, Or Nothing Where The Definition Has None; What Something Else Than Its Use Sets Off Does Not Come Again Before Its Cooldown Is Over Either
---     effects         What It Does To A Hero That It Meets, In No Particular Order
+--     effects         What It Does To A Hero That It Meets; The Order Only Counts For "isAgain"
 --     unread          The Names Of Whatever Else It Does, Which No Effect Tells: Of Actions, Events, And Attributes; That A Unit Walks Through Something, Or Can Be Killed By Its Friends, Is Left Out
 --                     Further "repetition" If It Begins Again And Again, "depth" If It Is Too Long To Follow, And "error" If It Could Not Be Read At All
 --     projectiles, areas
@@ -28,6 +28,7 @@
 --     isForAll        TRUE If An Area Or A Line Meets Allies As Well As Enemies
 --     isForOthers     TRUE If The Target Itself Is Left Out, Or The Hero Itself Where "on" Is "allies" And "around" Is "self"
 --     side            "enemy" Or "ally" If It Only Comes When The Ability Is Used On One Of Them, Or Meets One Of Them First And Nobody Else, Although It Could Be Either; What Comes For One Never Comes With What Comes For The Other
+--                     It Names Whom The Use Meets First, And Never Who Is Hurt, Which "on" Tells: Damage To The Enemies In An Area Can Come Because An Ally Was Met
 --     speed           Of The Projectile, The Area, Or The Hero That Has To Arrive First
 --     impactDistance  How Close It Has To Come, If That Is Much
 --     around          Where The Area Has Its Centre, Or The Line Its Beginning: "self" For Wherever The Hero Is By Then, Which Can Be Where A "move" Has Brought It, Or "target" For The Chosen Unit Or Position; For The Use "self" With A "range", That Is The Place So Far Ahead
@@ -43,7 +44,7 @@
 --     hits            In How Many Parts The Amount Comes, Or How Often A State Comes Again, Each Time After "interval"
 --     isPerSecond     TRUE If The Amount Is That Of One Second, Because Nobody Knows For How Long It Goes On
 --     state           The Name Of The State That Brings It
---     isAgain         TRUE If Whoever Has Got The Same State From One Of The Effects Before It Gets Less Than The Amount, Or Nothing
+--     isAgain         TRUE If Whoever Has Got The Same State From One Of The Effects Before It In The List Gets Less Than The Amount, Or Nothing
 --     disables        A Set Of "stunned", "silenced", "disarmed", "immobilised", "perplexed", And "restrained"
 --     slow            The Part Of Its Speed That A Unit Loses, Which Falls Or Rises To "slowAtEnd" If That Is There
 --     strengthens, weakens
@@ -64,6 +65,11 @@
 -- What "level" Has There Is The Name Of The Level At Which The Values Really Are, Such As "ability_level" For That Of Another Ability Of The Hero
 -- "removal" Means That Something Else Ends A State: The Known Time Beside It Is The Longest, Or There Is None If It Is Zero, And An Amount Over This Time Is The Most
 -- What Is Unknown In "strengthens" Or "weakens" Stands In "unknown" By The Name That It Has There
+--
+-- To Add Up What One Unit Gets, Go Through "effects" In Their Order: The First One Of A State That Reaches The Unit Counts In Full, And Each Later One With "isAgain" Adds Between Nothing And Its Amount
+-- Such Later Ones Cannot Be Left Out Either, Because Some Units Are Reached By Nothing Else
+-- With A "trigger", What A State Does At First And What It Does To Somebody Who Is In It Already Are Two Effects With The Same "trigger" And "state", Of Which A Unit Only Gets One Each Time
+-- Without One, "onrefresh" Stands In "unread" If A State Can Do More, Or Something Else, To Somebody Who Is In It Already
 --
 -- "GetEffects" And "GetUse" Tell The Same For An Ability Or An Item Of The Bot As It Is Now, With A Number In The Place Of Each List
 -- "Update" Reads Ahead In Each Frame What Will Be Asked For; Whatever Is Asked For Earlier Is Read At Once, Which Can Take Longer Than A Frame Should

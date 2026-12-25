@@ -25,7 +25,7 @@ local uses = {
 -- The Events Of An Ability Or An Item That Are Run One By One
 local toolEvents = MakeSet('onstart onaction onpreimpact onimpact oncomplete ontoggleon onchannelstart onchannelframe onchannelend onspawn')
 
--- Marks The Amounts Of A State That Is Given Several Times, Although Whoever Is In It Already Does Not Get Them Again
+-- Marks The Amounts Of A State That Is Given Several Times, Although Whoever Is In It Already Gets Less Of Them, Or Nothing
 local function MarkRepeated(effects, origins)
     for index, effect in ipairs(effects) do
         local canRepeat = effect.amount == nil or effect.state == nil or origins[effect].state.canRepeat

@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local shared = object.knowledge.shared
 
-local Calculate, IsAlike, IsZero, MakeList, MakeSet, MakeUnknown, MakeValue, ReadNumbers = shared.Calculate, shared.IsAlike, shared.IsZero, shared.MakeList, shared.MakeSet, shared.MakeUnknown, shared.MakeValue, shared.ReadNumbers
+local Calculate, Copy, IsAlike, IsBelowZero, IsZero, MakeList, MakeSet, MakeUnknown, MakeValue, ReadNumbers = shared.Calculate, shared.Copy, shared.IsAlike, shared.IsBelowZero, shared.IsZero, shared.MakeList, shared.MakeSet, shared.MakeUnknown, shared.MakeValue, shared.ReadNumbers
 local ReadTexts, Split = shared.ReadTexts, shared.Split
 local ApplyModifiers = shared.ApplyModifiers
 local AddEffect, AddUnread, MakeArea, Put, ReadChanges, user = shared.AddEffect, shared.AddUnread, shared.MakeArea, shared.Put, shared.ReadChanges, shared.user
@@ -15,34 +15,60 @@ local stateEvents = MakeSet('onspawn oninflict onframe onimpact onexpired onrefr
 
 local ApplyAuras
 
--- The Actions Whose Amount Can Be Another One When A State Is Renewed
-local amountActions = MakeSet('changehealth damage givemana heal manaburn push takemana')
+-- Returns What A State Does To Somebody Who Is In It Already When It Is Renewed For The First Time, Which Is Not Told
+local function ReadRenewal(event, this, target, context, levels)
+    local walk, aside = shared.walk, {}
 
--- Returns Whether A Script Has An Action That Is Just The Same
-local function HasSameAction(children, action)
-    for _, node in ipairs(children) do
-        if node.name == action.name and IsAlike(node.attributes, action.attributes) or HasSameAction(node.children, action) then
-            return true
+    for name, value in pairs(walk) do
+        aside[name] = type(value) == 'table' and Copy(value, {}) or value
+    end
+
+    aside.effects = {}
+    shared.walk = aside
+
+    local environment = MakeEnvironment(Copy(this, {}), user, target, target, context, levels)
+
+    shared.Execute(event.children, environment)
+    RunWaiting(environment)
+    shared.walk = walk
+
+    return aside.effects
+end
+
+-- Returns Whether One Of These Effects Is The Same As Another One, And Whether One Of Them Is At Least As Much
+local function FindAsMuch(effects, sought)
+    local soughtAmount = { known = sought.amount, unknown = (sought.unknown or {}).amount }
+    local hasAmount = sought.amount ~= nil
+    local isSame, isAsMuch = false, false
+
+    for _, effect in ipairs(effects) do
+        if effect.kind == sought.kind and (effect.amount ~= nil) == hasAmount and (hasAmount or effect.state == sought.state) then
+            local amount = { known = effect.amount, unknown = (effect.unknown or {}).amount }
+            local isAlike = IsAlike(amount, soughtAmount)
+
+            isSame = isSame or isAlike
+            isAsMuch = isAsMuch or isAlike or IsBelowZero(Calculate('sub', soughtAmount, amount))
         end
     end
 
-    return false
+    return isSame, isAsMuch
 end
 
--- Returns Whether Each Amount Of A Script Comes From Another One As Well
-local function HasSameAmounts(children, others)
-    for _, node in ipairs(children) do
-        if amountActions[node.name:lower()] and not HasSameAction(others, node) or not HasSameAmounts(node.children, others) then
-            return false
-        end
+-- Returns Whether Whoever Is In A State Already Gets Less Than At First When It Is Renewed, And Whether There Is Something That Can Be More
+local function CompareRenewal(first, renewed)
+    local isLess, isMore = false, false
+
+    for _, effect in ipairs(first) do
+        isLess = isLess or effect.amount ~= nil and not FindAsMuch(renewed, effect)
     end
 
-    return true
-end
+    for _, effect in ipairs(renewed) do
+        local _, isAsMuch = FindAsMuch(first, effect)
 
--- Returns Whether Somebody Who Is In A State Already Gets Its Amounts In Full Again When It Is Renewed; What Comes With An Attack Is Read As It Is Then As Well
-local function RenewsAmounts(events, trigger)
-    return events.onrefresh ~= nil and HasDeeds(events.onrefresh.children) and (trigger ~= nil or events.oninflict == nil or HasSameAmounts(events.oninflict.children, events.onrefresh.children))
+        isMore = isMore or not isAsMuch
+    end
+
+    return isLess and not isMore, isMore
 end
 
 -- Adds What The Attributes Of A State Do To Its Unit, For As Long As It Is There
@@ -130,15 +156,26 @@ local function ApplyState(typeName, target, duration, node, environment, levels,
         end
 
         -- One That Is Stacked Comes Again Although It Is There
-        local canRepeat = node ~= nil and node.attributes.stack == 'true' or RenewsAmounts(definition.events, context.trigger)
+        local state = { name = typeName:lower(), environment = environment, canRepeat = node ~= nil and node.attributes.stack == 'true' }
+        local onrefresh = definition.events.onrefresh
+        local formerCount = #shared.walk.effects
 
-        context = Change(context, {
-            span = span or false, hits = false, isEachStep = false, isInArea = false,
-            state = { name = typeName:lower(), environment = environment, canRepeat = canRepeat }, stateName = typeName
-        })
+        context = Change(context, { span = span or false, hits = false, isEachStep = false, isInArea = false, state = state, stateName = typeName })
 
         RunEvent(definition, 'onspawn', this, user, target, target, context, levels)
         RunEvent(definition, 'oninflict', this, user, target, target, context, levels)
+
+        if onrefresh ~= nil and HasDeeds(onrefresh.children) then
+            local first = { unpack(shared.walk.effects, formerCount + 1) }
+            local isLess, isMore = CompareRenewal(first, ReadRenewal(onrefresh, this, target, context, levels))
+
+            state.canRepeat = state.canRepeat or not isLess
+
+            -- With A Trigger, It Is Told
+            if isMore and context.trigger == nil then
+                AddUnread('onrefresh')
+            end
+        end
 
         local changed = ApplyModifiers(definition, HoldsForWalk(this, target))
 
@@ -166,9 +203,9 @@ local function ApplyState(typeName, target, duration, node, environment, levels,
             RunEvent(changed, 'onexpired', this, user, target, target, Change(ending, { span = false, state = false, stateName = false, formerState = context.state }), levels)
         end
 
-        -- An Attack Can Find Its State There Already, Which Only Repeats What It Did At First Otherwise
+        -- What A Trigger Sets Off Can Find The State There Already, And What It Does Then Is Told As It Is, So It Needs No Mark
         if context.trigger ~= nil then
-            RunEvent(changed, 'onrefresh', this, user, target, target, context, levels)
+            RunEvent(changed, 'onrefresh', this, user, target, target, Change(context, { state = Copy(state, { canRepeat = true }) }), levels)
         end
 
         ApplyAuras(changed, this, target, context, levels)
