@@ -1156,9 +1156,11 @@ function checks.Ranged_Creep_Turns_To_A_Hero_Who_Attacks_A_Hero_For_A_While()
     local soon, later = time + 3000, time + 6000
     local lowest, highest = object.forecast.GetHealth(creep, soon)
     local laterLowest, laterHighest = object.forecast.GetHealth(creep, later)
+    local _, quietHighest = object.forecast.GetHealth(creep, later, object.forecast.LeaveOutPlayers())
 
     ExpectAtLeast('the highest health of the creep while the hero draws the attacker', highest, health - 1.5 * damage)
     ExpectAtMost('the lowest health of the creep once the attacker is back', laterLowest, health - 1.5 * damage)
+    ExpectAtMost('the highest health of the creep if the hero does not strike again', quietHighest, health - 1.5 * damage)
 
     -- The Hero Attacks Only Once
     WaitFor('the launch', 5, function() return not IsSwinging(hero) end)

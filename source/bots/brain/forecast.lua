@@ -23,17 +23,14 @@ local CountFlight, FindFoe, GetHit, GetPlace, GetScene, IsFaithful = object.sigh
 -- What This Bot Works Out While It Has No Team Brain
 local ownForecasts = {}
 
--- Stands For Every Player Where The Swings Of One Unit Are Left Out
-local everyPlayer = {}
-
 -- What Can Happen If The Hero Does Not Help, Or Nothing While It Is Dead
 local present
 
 -- The Actors Of The Course That Is Being Worked Out, And In Which Step Each Of Them Does Something, And What Lands
 local actors, turns, landings
 
--- The Course Itself, And Whether The Own Side And The Other One Are At Their Strongest In It, Or At Their Weakest
-local playedCourse, isOwnStrongest, isOtherStrongest
+-- The Course Itself, Whether The Own Side And The Other One Are At Their Strongest In It, Or At Their Weakest, And Whether No Player Strikes Again In It
+local playedCourse, isOwnStrongest, isOtherStrongest, arePlayersLeftOut
 
 local function IsStrongest(isOwn)
     if isOwn then
@@ -140,7 +137,7 @@ local function Decide(actor, step)
             foe, distance, isOpen = FindFoe(actor, not isGone and former or nil, x, y, step)
 
             -- Whoever Attacks A Hero Is On The Other Side Than Whom It Draws
-            if isOpen then
+            if isOpen and not arePlayersLeftOut then
                 NoteOpenSide(not actor.isOwn)
             end
 
@@ -269,7 +266,7 @@ local function Begin(actor, scene)
     actor.x, actor.y, actor.strideX, actor.strideY, actor.walkStep = actor.startX, actor.startY, 0, 0, nil
     actor.foe, actor.turnStep, actor.deathStep = foe, nil, nil
     actor.isStrongest, actor.enemies = IsStrongest(actor.isOwn), scene.enemies[actor]
-    actor.heroAttackStep = actor.isAttackingHero and actor.isStrongest and stepCount or actor.lastHeroAttackStep
+    actor.heroAttackStep = actor.isAttackingHero and actor.isStrongest and not arePlayersLeftOut and stepCount or actor.lastHeroAttackStep
     actor.isSwinging, actor.isResting, actor.isIdle = false, false, actor.isBuilding and targetUnit == nil
     actor.readyStep = actor.firstReadyStep
 
@@ -334,10 +331,12 @@ local function TakeHits(landing, step)
 end
 
 -- Works Out What Happens If Each Side Is At Its Strongest, Where Its Players Attack On And All Its Hits Are The Hardest, Or At Its Weakest, Where They Do Not Swing Again And All Its Hits Are The Weakest
--- Leaves Out The Further Swings Of One Unit Or Of Every Player, And Adds Hits That The Bot Thinks Of
-local function PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUnit, hits)
+-- Leaves Out The Further Swings Of The Players Whom The Future Leaves Out, And Adds The Hits In It That The Bot Thinks Of
+local function PlayOut(future, isOwnSideStrongest, isOtherSideStrongest)
+    local scene = future.scene
+
     actors, turns, landings = scene.actors, {}, {}
-    isOwnStrongest, isOtherStrongest = isOwnSideStrongest, isOtherSideStrongest
+    isOwnStrongest, isOtherStrongest, arePlayersLeftOut = isOwnSideStrongest, isOtherSideStrongest, future.arePlayersLeftOut
 
     -- Whether All Other Courses Would Be The Same, And Of Which Sides The Hits Would Differ In Them
     playedCourse = { records = {}, isCertain = true, isOwnSideOpen = false, isOtherSideOpen = false }
@@ -351,7 +350,7 @@ local function PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUn
 
             playedCourse.isCertain = playedCourse.isCertain and not isAttacking
 
-            if not isAttacking or not actor.isStrongest or actor.unit == exceptUnit or exceptUnit == everyPlayer then
+            if not isAttacking or not actor.isStrongest or actor.unit == future.attackingHero or arePlayersLeftOut then
                 actor.turnStep = nil
             end
         end
@@ -372,7 +371,7 @@ local function PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUn
         end
     end
 
-    for _, hit in ipairs(hits or {}) do
+    for _, hit in ipairs(future.hits or {}) do
         Land(hit.step, hit.target, ChooseDamage(true, hit.lowest, hit.highest))
     end
 
@@ -410,7 +409,7 @@ local function AreBothSidesOpen(future, weakest)
     local isOwnSideOpen, isOtherSideOpen = weakest.isOwnSideOpen, weakest.isOtherSideOpen
     local scene = future.scene
 
-    for _, actor in ipairs(future.attackingHero ~= everyPlayer and scene.actors or {}) do
+    for _, actor in ipairs(future.arePlayersLeftOut and {} or scene.actors) do
         if actor.isPlayers and actor.canStrike and actor.unit ~= future.attackingHero and IsAttackingCreep(actor, scene) then
             isOwnSideOpen, isOtherSideOpen = isOwnSideOpen or actor.isOwn, isOtherSideOpen or not actor.isOwn
         end
@@ -421,18 +420,19 @@ end
 
 -- Returns A Course In Which Each Side Is At Its Strongest Or At Its Weakest, Which All Bots Of The Team Share Unless It Depends On Their Own Hero Or On Hits That They Try
 local function GetCourse(future, isOwnSideStrongest, isOtherSideStrongest)
-    local scene = future.scene
-    local exceptUnit = (isOwnSideStrongest or isOtherSideStrongest and future.attackingHero == everyPlayer) and future.attackingHero or nil
-
     if future.hits ~= nil then
-        return PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUnit, future.hits)
+        return PlayOut(future, isOwnSideStrongest, isOtherSideStrongest)
     end
 
-    local name = tostring(isOwnSideStrongest) .. ' ' .. tostring(isOtherSideStrongest)
-    local courses = scene.courses[exceptUnit or scene] or {}
+    local scene = future.scene
 
-    scene.courses[exceptUnit or scene] = courses
-    courses[name] = courses[name] or PlayOut(scene, isOwnSideStrongest, isOtherSideStrongest, exceptUnit)
+    -- The Bot's Own Hero Is Always On The Own Side, And No Player Strikes Again Where Both Sides Are At Their Weakest
+    local key = future.arePlayersLeftOut and (isOwnSideStrongest or isOtherSideStrongest) and 'withoutPlayers' or isOwnSideStrongest and future.attackingHero or scene
+    local name = tostring(isOwnSideStrongest) .. ' ' .. tostring(isOtherSideStrongest)
+    local courses = scene.courses[key] or {}
+
+    scene.courses[key] = courses
+    courses[name] = courses[name] or PlayOut(future, isOwnSideStrongest, isOtherSideStrongest)
 
     return courses[name]
 end
@@ -513,7 +513,7 @@ end
 function forecast.LeaveOutPlayers()
     local scene = forecast.GetScene()
 
-    return scene ~= nil and { time = scene.time, scene = scene, attackingHero = everyPlayer } or {}
+    return scene ~= nil and { time = scene.time, scene = scene, arePlayersLeftOut = true } or {}
 end
 
 -- Returns What Would Come Of Hits, Each With "target", "time", "lowest", And "highest", To Be Handed To The Questions Below In The Same Step, On Top Of What Comes In Another Future If One Is Given
@@ -534,7 +534,9 @@ function forecast.TryHits(hits, future)
         table.insert(tried, { target = GetCreep(present.scene, hit.target), step = CountSteps(hit.time - present.time), lowest = hit.lowest, highest = hit.highest })
     end
 
-    return { time = present.time, scene = present.scene, attackingHero = (future or present).attackingHero, hits = tried }
+    future = future or present
+
+    return { time = present.time, scene = present.scene, attackingHero = future.attackingHero, arePlayersLeftOut = future.arePlayersLeftOut, hits = tried }
 end
 
 -- Returns The Lowest And The Highest Health That The Bot Would See A Creep Have At A Time In The Courses That Are Played, Before Whatever Lands At That Very Time, Or Nothing If It Cannot Tell, As With A Future Of An Earlier Step
