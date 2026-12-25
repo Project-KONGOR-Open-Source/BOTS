@@ -31,7 +31,7 @@ local searchingRadius, detour, arrivingDistance = 600, 900, 100
 -- Which Share Of The Damage On Its Way Another Way Has To Have At Most, Until The Hero Turns Around Although It Would Die On Both
 local turningShare = 0.5
 
--- A Hero That Is Chased Does Not Turn Around By More Than This Angle, Of Which This Is The Cosine
+-- A Hero That Is Chased Does Not Turn Away From Its Home, Or From Where It Was Going, By More Than This Angle, Of Which This Is The Cosine
 local sharpestTurn = math.cos(math.rad(120))
 
 -- How Much Longer Than A Straight Line The Walk To The End Of A Detour Can Be, As A Share Of It
@@ -375,12 +375,16 @@ local function IsReachable(place, position)
     return length ~= nil and length <= Vector3.Distance2D(position, place) * longestWalk
 end
 
--- Returns Whether A Hero That Is Chased Must Not Go To A Place, Since That Is Farther Away From Its Home, Or Back Where It Comes From
-local function LeadsBack(place, position, distance)
-    local walked, way = position - wayStart, place - position
+-- Returns Whether A Way Turns Away From A Direction By More Than A Hero That Is Chased Would
+local function TurnsAway(way, direction)
+    return Vector3.Dot(way, direction) < sharpestTurn * Vector3.Length(way) * Vector3.Length(direction)
+end
 
-    return Vector3.Distance2D(place, well.position) > distance
-        or walked.x * way.x + walked.y * way.y < sharpestTurn * Vector3.Distance2D(position, wayStart) * Vector3.Distance2D(place, position)
+-- Returns Whether A Hero That Is Chased Must Not Go To A Place, Since It Would Run Away From Its Home, Or Back Where It Comes From; It Can Still Step Aside
+local function LeadsBack(place, position)
+    local way = place - position
+
+    return TurnsAway(way, well.position - position) or TurnsAway(way, position - wayStart)
 end
 
 -- Returns Where The Hero Goes To Get Home, Which Is Around The Creeps Of The Enemy If They Stand In Its Way, And Where It Stays Once It Is There; If It Would Die On Every Way, It Takes The One With The Least Damage
@@ -409,7 +413,7 @@ function health.GetWayHome()
     local formerPoint, formerCost, formerAverage, leastAverage = wayPoint, nil, nil, nil
 
     -- Two Ways Can Cost Nearly The Same, And The Hero Must Not Turn Around Between Them
-    if formerPoint ~= nil and formerPoint ~= well.position and Vector3.Distance2D(position, formerPoint) > arrivingDistance and not (isChased and LeadsBack(formerPoint, position, distance)) then
+    if formerPoint ~= nil and formerPoint ~= well.position and Vector3.Distance2D(position, formerPoint) > arrivingDistance and not (isChased and LeadsBack(formerPoint, position)) then
         formerCost, formerAverage = GetCostOfWay(formerPoint, now, position, distance)
 
         if formerCost < math.huge and formerCost <= wayCost then
@@ -422,7 +426,7 @@ function health.GetWayHome()
         local place = position + Vector3.Create(direction.x * cosine - direction.y * sine, direction.y * cosine + direction.x * sine) * length
         local cost, average = math.huge, math.huge
 
-        if not (isChased and LeadsBack(place, position, distance)) then
+        if not (isChased and LeadsBack(place, position)) then
             cost, average = GetCostOfWay(place, now, position, distance)
         end
 

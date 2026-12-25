@@ -662,6 +662,102 @@ function checks.Chased_Hero_Does_Not_Turn_Back()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Chased_Hero_Can_Go_Aside()
+    local well = GetWell():GetPosition()
+    local away = Vector3.Normalize(arena - well)
+
+    -- A Step To The Side Leads Farther Away From Its Home, The Nearer The Hero Is To That
+    for _, distance in ipairs { Vector3.Distance2D(arena, well), 4000, 2000 } do
+        local place = well + away * distance
+        local hero, heroID = PutHero(place, {})
+
+        Replace(object.brain, 'Act', function() end)
+        Replace(object.positioning, 'IsDeadly', function() return true end)
+        Replace(object.positioning, 'IsChased', function() return true end)
+        Replace(HoN, 'GetPathLength', function(from, to) return Vector3.Distance2D(from, to) end)
+
+        -- The Hero Would Die On Every Way That Leads Nearer To Its Home
+        Replace(object.positioning, 'GetDamageOnWay', function(from, to)
+            local isBlocked = Vector3.Distance2D(from, hero:GetPosition()) < 1 and Vector3.Dot(Vector3.Normalize(to - from), away) < -0.5
+
+            return isBlocked and math.huge or 0, isBlocked and 100 or 0
+        end)
+
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+        WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+
+        local start = hero:GetPosition()
+        local wayPoint = object.health.GetWayHome()
+
+        Expect('whether the hero goes aside instead of dying ' .. distance .. ' away from its home', Vector3.Dot(Vector3.Normalize(wayPoint - start), away) > -0.1, true)
+
+        -- The Hero Still Does So On Its Way There
+        Testing.SetPosition(heroID, start.x + (wayPoint.x - start.x) * 0.5, start.y + (wayPoint.y - start.y) * 0.5)
+
+        for _ = 1, 15 do
+            coroutine.yield()
+            object.health.GetWayHome()
+        end
+
+        Expect('how far from the end of its detour the hero turns, ' .. distance .. ' away from its home', Vector3.Distance2D(object.health.GetWayHome(), wayPoint), 0)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Chased_Hero_Walks_Around_A_Tower()
+    local well = GetWell():GetPosition()
+    local typeName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee'
+    local tower
+
+    -- The Tower Of The Enemy On The Middle Lane That Is The Nearest To The Hero's Home
+    for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, buildings + alive)) do
+        local position = building:GetPosition()
+
+        if building:IsTower() and building:GetTeam() == GetEnemyTeam() and Vector3.Distance2D(object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', position)), position) < 700 and (tower == nil or Vector3.Distance2D(position, well) < Vector3.Distance2D(tower, well)) then
+            tower = position
+        end
+    end
+
+    local away = Vector3.Normalize(tower - well)
+    local place = tower + away * 900
+
+    for _, health in ipairs { 120, 240 } do
+        local hero, heroID = PutHero(place, {})
+        local Act = object.brain.Act
+
+        -- The Tower Stands Between The Hero And Its Home, And A Creep Attacks The Hero From Behind
+        Replace(object.brain, 'Act', function() end)
+        object:Order(hero, 'Hold')
+
+        local creepID = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), place.x + away.x * 150, place.y + away.y * 150)
+
+        WaitFor('the creep to chase the hero', 8, function()
+            Testing.OrderAttack(creepID, heroID)
+
+            return object.positioning.IsChased()
+        end)
+
+        LowerHealth(hero, heroID, health)
+        object.brain.Act = Act
+
+        for index = 1, 200 do
+            if index % 10 == 1 then
+                Testing.OrderAttack(creepID, heroID)
+            end
+
+            coroutine.yield()
+
+            if not hero:IsAlive() then
+                error('the hero with ' .. health .. ' health has died ' .. Vector3.Distance2D(hero:GetPosition(), tower) .. ' away from the tower')
+            end
+        end
+
+        Testing.Delete(creepID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Does_Not_Turn_Around_Between_Deadly_Ways()
     local hero, heroID = PutHero(arena, {})
     local best, share = Vector3.Create(1, 0), 0.9
