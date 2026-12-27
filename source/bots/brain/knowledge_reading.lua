@@ -10,7 +10,7 @@ local AddAmount, AddEffect, AddUnread, GetScheme, MakeArea, ReadChanges, user = 
 local AddCondition, Change, Delay, HoldsForWalk, MakeEnvironment, RunEvent, RunTriggers = shared.AddCondition, shared.Change, shared.Delay, shared.HoldsForWalk, shared.MakeEnvironment, shared.RunEvent, shared.RunTriggers
 local RunWaiting = shared.RunWaiting
 local ApplyAuras = shared.ApplyAuras
-local NoteShortened = shared.NoteShortened
+local NoteAside = shared.NoteAside
 local SpawnProjectile = shared.SpawnProjectile
 
 local uses = {
@@ -91,9 +91,10 @@ local function MakeReading(walk, attributes, levels)
     local reading = {
         use = uses[actionTypes[walk.levels]] or 'passive', actionTypes = actionTypes,
         targets = attributes.targetscheme ~= nil and attributes.targetscheme ~= '' and attributes.targetscheme:lower() or nil,
-        levels = walk.levels, effects = walk.effects, unread = walk.unread, modifiers = walk.modifiers, proxies = {}, projectiles = walk.projectiles, areas = walk.areas, shortens = walk.shortens,
+        levels = walk.levels, effects = walk.effects, unread = walk.unread, modifiers = walk.modifiers, proxies = {}, projectiles = walk.projectiles, areas = walk.areas, shortens = walk.shortens, brings = walk.brings,
         range = walk.range ~= nil and walk.range.known or nil,
-        channelTime = walk.channelTime ~= nil and walk.channelTime.known or nil
+        channelTime = walk.channelTime ~= nil and walk.channelTime.known or nil,
+        ignoresCooldown = attributes.ignorecooldown == 'true' or nil
     }
 
     for field, name in pairs({ cooldown = 'cooldowntime', manaCost = 'manacost', castTime = 'casttime', castActionTime = 'castactiontime', requiredLevel = 'requiredlevel' }) do
@@ -175,7 +176,7 @@ end
 -- Returns The Abilities Whose Cooldowns A State Can Shorten Or End For The Unit That Has It, Like The Field "shortens" Of A Reading
 local function ReadShortened(typeName)
     local definition = GetDefinition(typeName)
-    local walk = { typeName = typeName, levels = 1, keys = {}, modifiers = {}, unread = {}, isUnread = {}, shortens = {} }
+    local walk = { typeName = typeName, levels = 1, keys = {}, modifiers = {}, unread = {}, isUnread = {}, shortens = {}, brings = {} }
     local former = shared.walk
 
     shared.walk = walk
@@ -186,11 +187,11 @@ local function ReadShortened(typeName)
         environment.isForBearer = true
 
         for _, event in pairs(definition.events) do
-            NoteShortened(event.children, environment)
+            NoteAside(event.children, environment)
         end
 
         for _, modifier in ipairs(definition.modifiers) do
-            NoteShortened(modifier.children, environment)
+            NoteAside(modifier.children, environment)
         end
     end
 
@@ -218,7 +219,7 @@ local function ReadAbility(typeName, keys, proxies, given)
 
     local walk = {
         typeName = typeName, levels = #levels, keys = keys, modifiers = {}, given = given or {}, gives = {}, appeared = {}, projectiles = {}, areas = {},
-        effects = {}, origins = {}, endings = {}, unread = {}, isUnread = {}, shortens = {}
+        effects = {}, origins = {}, endings = {}, unread = {}, isUnread = {}, shortens = {}, brings = {}
     }
 
     shared.walk = walk

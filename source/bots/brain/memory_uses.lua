@@ -8,7 +8,8 @@
 -- "UpdateUses" Looks At Everything Again, And The Team's Brain Calls It In Every Frame After "Update"
 --
 -- A Use Is Seen By Its Projectile, By Its Area, Or By Its State On A Hero; What Shows None Of Them, Or One That Could Come From Something Else As Well, Always Counts As Ready
--- So Does Whatever Something Else Of The Hero Can Set Back, And Whatever A State Lets The Hero Use A Second Time, As Long As It Lasts
+-- So Does Whatever Something Else Of The Hero, Or A State That An Ally Has Brought, Can Set Back At Any Moment, And Whatever Comes From Something That Was There Before, Such As A Trap
+-- So Does What Can Be Used A Second Time, As Long As The State Lasts That Allows It, Or, If Nobody Can See What Does, As Long As It Can Last At Most
 -- So Does, For A Moment, What Has Something New That Can Change It, Until "knowledge.lua" Has Read Bit By Bit What Comes Of It
 -- An Item That Was Bought Or Handed Over Out Of Sight Is Unknown Until The Hero Is Seen Again, And So Is A Rune That Sets Back All Cooldowns
 
@@ -99,7 +100,7 @@ local function IsReady(user, typeName)
     local time = HoN.GetGameTime()
     local cooldown = cooldowns.Get(user, thing, time)
 
-    return cooldown < huge and time >= thing.useTime + cooldown
+    return cooldown < huge and (time >= thing.useTime + cooldown or cooldowns.CanBeUsedAgain(thing, time))
 end
 
 -- Notes The Earliest Time At Which A Use Can Have Been That Left A Trace, Unless The Trace Can Still Come From The Use Before
@@ -120,14 +121,14 @@ local function NoteUse(use, time)
     for _, version in ipairs(thing.versions) do
         local state = version.state
 
-        if state ~= nil and time < state.ending and cooldowns.GetShortest(user, version.reading) == 0 then
+        if state ~= nil and not cooldowns.IsOver(state.ending, time) and cooldowns.GetShortest(user, version.reading) == 0 then
             time, isAgain = min(time, state.beginning), true
         end
     end
 
     -- A Second Use Only Tells That There Was A First One, Which Can Be Known Already
     if time >= thing.useTime + cooldowns.Get(user, thing, isAgain and huge or time) then
-        thing.useTime = time
+        thing.useTime, thing.seenTime = time, HoN.GetGameTime()
         thing.reduction = user.reductions[thing.isItem]
     end
 end
@@ -137,7 +138,7 @@ end
 -----------------------------------------------------------------------------
 
 local function AddThing(user, typeName, isItem)
-    user.things[typeName] = user.things[typeName] or { typeName = typeName, isItem = isItem, useTime = -huge, earliestTime = -huge, reduction = 0 }
+    user.things[typeName] = user.things[typeName] or { typeName = typeName, isItem = isItem, useTime = -huge, seenTime = -huge, earliestTime = -huge, reduction = 0 }
     user.things[typeName].isThere = true
 end
 

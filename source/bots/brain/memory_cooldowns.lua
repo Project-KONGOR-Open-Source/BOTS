@@ -2,12 +2,15 @@
 
 -- This File Works With A Table For Each Enemy, Which "memory_uses.lua" Makes And Keeps:
 --     enemy           What "memory.lua" Remembers Of It, Of Which Only The "level" Counts Here
---     things          Its Abilities And Items By Their Names, Each With "typeName", "isItem", "isThere", And "useTime", The Earliest Time At Which It Can Have Been Used Last
+--     things          Its Abilities And Items By Their Names, Each With "typeName", "isItem", And "isThere"
+--                     Further "useTime" And "seenTime", Between Which It Was Used Last, As Far As The Team Knows
 --     scene           The States That Were Last Seen On It, As "entries" By Their Names, Each With Its "beginning" And Its "ending"
 --     states          The Last State That Has Brought Each Modifier, Also After Its End
 --     setBack         The Names Of All Whose Cooldowns Can End At Any Moment Without Anybody Seeing It, With "any" For Everything; This File Fills It
 --
 -- "Get" Returns The Shortest Cooldown That The Last Use Of Something Can Have Had, And "GetShortest" That Of A Reading At Any Level That The Hero Can Have Learned
+-- "IsOver" Returns Whether A State That Ends At A Time Has Surely Ended, Which Is A Little Later Than It Says
+-- "CanBeUsedAgain" Returns Whether It Can Be Used A Second Time Although Its Cooldown Runs, Because Of Something That Nobody Sees
 -- "GivesNothing" Returns Whether A State Changes Nothing Of All This, And "ApplyGifts" Has To Be Called Whenever Another One Came Or Went, Or The Hero Has Something Else Or Another Level
 -- "Prepare" Gets The Readings Of Whatever Has Changed Since, As Soon As "knowledge.lua" Has Made Them, And Returns Whether One Of The Things Has Got Another One
 --
@@ -22,6 +25,8 @@ local cooldowns = object.memory.cooldowns
 
 local huge, max, min = math.huge, math.max, math.min
 
+local stepLength = HoN.GetFrameLength()
+
 -- What Each Ability, Item, And State Changes For The Abilities Of The Hero That Has It
 local gifts = {}
 
@@ -31,11 +36,16 @@ function cooldowns.GetShortest(user, reading)
 
     for level = 1, reading.levels do
         if reading.requiredLevel == nil or user.enemy.level >= reading.requiredLevel[level] then
-            shortest = min(shortest, reading.cooldown ~= nil and reading.cooldown[level] or 0)
+            shortest = min(shortest, not reading.ignoresCooldown and reading.cooldown ~= nil and reading.cooldown[level] or 0)
         end
     end
 
     return shortest
+end
+
+-- Returns Whether What Ends At A Time Is Surely Over; The Match Goes On In Steps, And What Has Ended Still Lets The Hero Use Something For One Or Two More
+function cooldowns.IsOver(ending, time)
+    return time >= ending + 2 * stepLength
 end
 
 -- Returns The Shortest Cooldown That The Last Use Can Have Had, With Whatever Can Have Changed It Then Or Changes It Now
@@ -46,12 +56,22 @@ function cooldowns.Get(user, thing, time)
         local cooldown, state = cooldowns.GetShortest(user, version.reading), version.state
 
         -- One That Lets The Hero Use It A Second Time Has No Cooldown, But The First Use Has
-        if state == nil or time < state.ending or cooldown > 0 and thing.useTime >= state.beginning and thing.useTime < state.ending then
+        if version.span == nil and (state == nil or not cooldowns.IsOver(state.ending, time) or cooldown > 0 and thing.useTime >= state.beginning and thing.useTime < state.ending) then
             shortest = min(shortest, cooldown)
         end
     end
 
     return shortest * (1 - thing.reduction)
+end
+
+function cooldowns.CanBeUsedAgain(thing, time)
+    for _, version in ipairs(thing.versions) do
+        if version.span ~= nil and not cooldowns.IsOver(thing.seenTime + version.span, time) then
+            return true
+        end
+    end
+
+    return false
 end
 
 -- Returns What Something Gives To The Hero That Has It: The Modifiers Of Its Abilities, With FALSE For Those That Only Hold Under A Condition, And By How Much Its Cooldowns Are Shorter
@@ -100,8 +120,8 @@ end
 
 -- Works Out What Everything That The Hero Has, As Far As The Team Knows, Changes For Its Abilities And Items
 function cooldowns.ApplyGifts(user)
-    -- Modifiers That Hold, And Modifiers That Can Hold Without Anybody Seeing It
-    user.keys, user.possibleKeys = {}, {}
+    -- Modifiers That Hold, Modifiers That Can Hold Without Anybody Seeing It, And Those Which Something Lets Hold Only For A While After Its Use, With Its Name And That Time
+    user.keys, user.possibleKeys, user.passingKeys = {}, {}, {}
     user.reductions = { [true] = 0, [false] = 0 }
     user.setBack = {}
     user.isCurrent = false
@@ -124,6 +144,14 @@ function cooldowns.ApplyGifts(user)
                 local keys = thing.isItem and isCertain and user.keys or user.possibleKeys
 
                 keys[key] = true
+            end
+
+            for key, span in pairs(thing.versions ~= nil and thing.versions[1].reading.brings or {}) do
+                if span < huge and user.passingKeys[key] == nil then
+                    user.passingKeys[key] = { typeName = typeName, span = span }
+                else
+                    user.possibleKeys[key] = true
+                end
             end
         end
     end
@@ -173,13 +201,35 @@ local function ReadOrAsk(thing, keys)
     return nil
 end
 
--- Gets The Readings Of An Ability Or An Item, And Returns Whether The First Is Another One Now: The First With All Modifiers That Hold, And One More For Each That Can Hold Or That A State Has Brought, If It Makes The Cooldown Shorter
+-- Adds What A Modifier That Can Hold Makes Of The Cooldown Of Something, If That Is Shorter Than Usual: From When To When A State Has Brought It, Or How Long After The Use It Can Hold, Or Neither If Nobody Knows
+local function AddVersion(user, thing, versions, key, usual, other)
+    local cooldown = cooldowns.GetShortest(user, other)
+    local passing = user.passingKeys[key]
+
+    if cooldown >= cooldowns.GetShortest(user, usual) then
+        return
+    elseif user.possibleKeys[key] or passing ~= nil and (passing.typeName ~= thing.typeName or cooldown > 0) then
+        table.insert(versions, { reading = other })
+
+        return
+    end
+
+    if passing ~= nil then
+        table.insert(versions, { reading = other, span = passing.span + max(unpack(other.castActionTime or { 0 })) })
+    end
+
+    if user.states[key] ~= nil then
+        table.insert(versions, { reading = other, state = user.states[key] })
+    end
+end
+
+-- Gets The Readings Of An Ability Or An Item, And Returns Whether The First Is Another One Now: The First With All Modifiers That Hold, And One More For Each That Can Hold, If It Makes The Cooldown Shorter
 -- As Long As One Of Them Is Missing, Nobody Knows How Short The Cooldown Can Be, So The Thing Is "isWaiting" And Counts As Ready
 local function PrepareThing(user, thing)
     thing.missing = nil
 
     local plain = ReadOrAsk(thing, {})
-    local held, versions = {}, {}
+    local held, versions, shortened = {}, {}, {}
 
     for key in pairs(plain and plain.modifiers or {}) do
         held[key] = (user.keys[key] or IsForEverybody(key)) or nil
@@ -188,7 +238,7 @@ local function PrepareThing(user, thing)
     local reading = plain and ReadOrAsk(thing, held)
 
     for key in pairs(reading and reading.modifiers or {}) do
-        if not held[key] and (user.possibleKeys[key] or user.states[key] ~= nil) then
+        if not held[key] and (user.possibleKeys[key] or user.passingKeys[key] ~= nil or user.states[key] ~= nil) then
             local otherKeys = { [key] = true }
 
             for heldKey in pairs(held) do
@@ -197,8 +247,12 @@ local function PrepareThing(user, thing)
 
             local other = ReadOrAsk(thing, otherKeys)
 
-            if other ~= nil and cooldowns.GetShortest(user, other) < cooldowns.GetShortest(user, reading) then
-                table.insert(versions, { reading = other, state = not user.possibleKeys[key] and user.states[key] or nil })
+            if other then
+                AddVersion(user, thing, versions, key, reading, other)
+
+                for typeName in pairs(other.shortens) do
+                    shortened[typeName] = true
+                end
             end
         end
     end
@@ -218,11 +272,16 @@ local function PrepareThing(user, thing)
 
     if thing.isThere and cooldowns.GetShortest(user, reading) < huge then
         for typeName in pairs(reading.shortens) do
+            shortened[typeName] = true
+        end
+
+        for typeName in pairs(shortened) do
             SetBack(user, typeName)
         end
     end
 
-    if former == nil and not thing.isItem and not GetGift(thing.typeName).isEmpty then
+    -- What It Changes For The Others Is Only Known Now
+    if former ~= reading and (next(reading.brings) ~= nil or former ~= nil and next(former.brings) ~= nil or former == nil and not thing.isItem and not GetGift(thing.typeName).isEmpty) then
         cooldowns.ApplyGifts(user)
     end
 

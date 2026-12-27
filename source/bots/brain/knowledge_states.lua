@@ -132,6 +132,42 @@ local function RunImpacts(changed, this, target, span, context, levels)
     end
 end
 
+-- Returns How Long After The Use A State Can Be There, Which Is For Ever If That Depends On The Match
+local function GetLatestEnding(span, context)
+    if span == nil or context.trigger ~= nil or context.speed ~= nil or context.isByDeath then
+        return math.huge
+    end
+
+    local ending = Calculate('add', context.delay, span)
+
+    for name in pairs(ending.unknown or {}) do
+        if name ~= 'removal' then
+            return math.huge
+        end
+    end
+
+    return math.max(unpack(ending.known))
+end
+
+-- Notes The Modifiers That A State Brings Without Anybody Seeing It, With How Long After The Use They Can Hold
+local function NoteModifiers(definition, span, context)
+    if definition.attributes.ishidden ~= 'true' then
+        return
+    end
+
+    local latest = GetLatestEnding(span, context)
+
+    for index = 0, #definition.modifiers do
+        local attributes = index == 0 and definition.attributes or definition.modifiers[index].attributes
+
+        for _, name in ipairs({ 'modifierkey', 'modifierkey2' }) do
+            for _, key in ipairs(Split(attributes[name] or '')) do
+                shared.walk.brings[key] = math.max(shared.walk.brings[key] or 0, latest)
+            end
+        end
+    end
+end
+
 -- Adds What A State Does To Its Unit From Now On; Without A Duration, It Stays Until Something Ends It
 local function ApplyState(typeName, target, duration, node, environment, levels, fields)
     if target == nil or target.role == 'place' then
@@ -186,6 +222,7 @@ local function ApplyState(typeName, target, duration, node, environment, levels,
             return
         end
 
+        NoteModifiers(definition, span, context)
         AddChanges(definition, changed.attributes, target, span, context, environment.context, levels)
         RunEvent(changed, 'onframe', this, user, target, target, Change(context, { isEachStep = true }), levels)
 
@@ -254,3 +291,4 @@ end
 
 shared.ApplyAuras = ApplyAuras
 shared.ApplyState = ApplyState
+shared.NoteModifiers = NoteModifiers

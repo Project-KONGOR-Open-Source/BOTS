@@ -358,10 +358,21 @@ function actions.combatevent(node, environment)
     environment.target = formerTarget
 end
 
+-- Notes That A Script Lets A Modifier Hold, Unless A State Or A Projectile Only Changes Itself; Nobody Can See That, Or How Long It Goes On
+function actions.activatemodifierkey(node, environment)
+    local changed = ResolveObject(node.attributes.entity, environment)
+    local key = node.attributes.name or ''
+
+    if key ~= '' and (changed == nil or changed.isAbility) then
+        shared.walk.brings[key] = math.huge
+    end
+end
+
 function actions.setactivemodifierkey(node, environment)
     local changed = ResolveObject(node.attributes.entity, environment)
     local key = node.attributes.name or ''
 
+    actions.activatemodifierkey(node, environment)
     shared.walk.isSwitch = true
 
     -- A Modifier That Is Only Set When Something Holds Which A Match Decides Is Left To "GetEffects"

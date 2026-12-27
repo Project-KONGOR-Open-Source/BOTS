@@ -38,20 +38,21 @@ local function WaitUntil(time)
 end
 
 -- Returns The Bot Of A Team With Its Hero, And The Number By Which "Testing" Knows The Hero
--- "Run" Has The Bot Itself Do Something, And Returns What It Returned, And "GetRemaining" Says How Long A Cooldown Still Runs, Which Only The Bot Itself Knows
+-- "Run" Has The Bot Itself Do Something, And Returns What It Returned; Only The Bot Itself Knows How Long A Cooldown Still Runs, Which "GetRemaining" Says, And What It Can Use Again, Also While The Cooldown Runs, Which "CanUse" Says
 local function TakeOver(team, index)
     local bot = GetBots(team)[index or 1]
     local side = { bot = bot, team = team, hero = WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end), entityID = Testing.GetPlayerHeroIndex(bot:GetPlayerID()) }
     local order, answer
-    local remainingTimes = {}
+    local remainingTimes, usable = {}, {}
 
     Replace(bot.brain, 'Act', function()
-        remainingTimes = {}
+        remainingTimes, usable = {}, {}
 
         for slot = 0, 3 do
             local ability = side.hero:GetAbility(slot)
 
             remainingTimes[ability:GetTypeName()] = ability:GetActualRemainingCooldownTime()
+            usable[ability:GetTypeName()] = ability:GetLevel() > 0 and ability:IsReady()
         end
 
         for _, item in pairs(side.hero:GetInventory()) do
@@ -66,6 +67,10 @@ local function TakeOver(team, index)
 
     function side.GetRemaining(typeName)
         return remainingTimes[typeName] or 0
+    end
+
+    function side.CanUse(typeName)
+        return side.GetRemaining(typeName) == 0 or usable[typeName] == true
     end
 
     function side.Run(Do)
@@ -296,24 +301,24 @@ local function Use(side, toolIndex, typeName, target)
     return HoN.GetGameTime()
 end
 
--- Follows What The Team Says Until It Takes The Ability For Ready Again, And Returns When That Is; It Must Never Say Otherwise Of One That Is Ready
+-- Follows What The Team Says Until It Takes The Ability For Ready Again, And Returns When That Is; It Must Never Say Otherwise Of One That Can Be Used
 local function WaitUntilReady(side, typeName, seconds)
     return WaitFor(typeName .. ' to be ready', seconds, function()
         local isReady = Remember(side).IsReady(typeName)
 
-        if not isReady and side.GetRemaining(typeName) == 0 then
-            error('the team takes ' .. typeName .. ' for used up, although it is ready')
+        if not isReady and side.CanUse(typeName) then
+            error('the team takes ' .. typeName .. ' for used up, although it can be used')
         end
 
         return isReady and HoN.GetGameTime()
     end)
 end
 
--- Watches Until This Time That The Team Never Takes An Ability For Used Up That Is Ready
+-- Watches Until This Time That The Team Never Takes An Ability For Used Up That Can Be Used
 local function ExpectNoFalseAlarm(side, typeName, start, time)
     while HoN.GetGameTime() < time do
         coroutine.yield()
-        Expect('whether ' .. typeName .. ' counts as used up ' .. HoN.GetGameTime() - start .. ' ms after its use, although it is ready', side.GetRemaining(typeName) == 0 and not Remember(side).IsReady(typeName), false)
+        Expect('whether ' .. typeName .. ' counts as used up ' .. HoN.GetGameTime() - start .. ' ms after its use, although it can be used', side.CanUse(typeName) and not Remember(side).IsReady(typeName), false)
     end
 end
 
@@ -1139,8 +1144,8 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
 function checks.Use_That_Can_Be_Set_Back_Counts_For_Nothing()
-    -- Andromeda Carries What Sets It Back, And Ichor Sets It Back By Itself
-    for heroName, slot in pairs({ Hero_Andromeda = 1, Hero_Ichor = 1 }) do
+    -- Andromeda Carries What Sets It Back, Ichor Sets It Back By Itself, And Another Ability Of Bephelgor Shortens It Under A Condition That Nobody Can See
+    for heroName, slot in pairs({ Hero_Andromeda = 1, Hero_Ichor = 1, Hero_Bephelgor = 3 }) do
         local own, enemy = BeginDuelWith(heroName, 7)
         local name = enemy.abilities[slot]
 
@@ -1186,4 +1191,21 @@ function checks.Trap_Does_Not_Tell_When_It_Was_Laid()
     end
 
     Expect('whether the trap has caught somebody', wasCaught, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Second_Use_That_Nobody_Can_See_Is_Possible()
+    -- Bombardier And Sapphire Get It From A State That Is Hidden, And Aluna From A Script Of Its Own
+    for heroName, slot in pairs({ Hero_Bombardier = 0, Hero_Sapphire = 3, Hero_Aluna = 2 }) do
+        local own, enemy = BeginDuelWith(heroName, 7)
+        local name = enemy.abilities[slot]
+        local start = Use(enemy, slot, name, own)
+
+        ExpectNoFalseAlarm(enemy, name, start, start + 12000)
+
+        -- The Hidden State Of This One Is Over By Now, And Its Cooldown Is Long
+        if heroName == 'Hero_Sapphire' then
+            Expect('whether ' .. name .. ' counts as used up after that', Remember(enemy).IsReady(name), false)
+        end
+    end
 end

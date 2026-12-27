@@ -6,9 +6,10 @@ local tests, actions = shared.tests, shared.actions
 
 local CalculateLists, Copy, IsAlike, IsSame, IsZero, MakeList, MakeSet = shared.CalculateLists, shared.Copy, shared.IsAlike, shared.IsSame, shared.IsZero, shared.MakeList, shared.MakeSet
 local MakeValue = shared.MakeValue
-local Work = shared.Work
+local GetDefinition, Work = shared.GetDefinition, shared.Work
 local AddUnread, CanBeSame, GetRelation, GetScheme, IsInScheme, user = shared.AddUnread, shared.CanBeSame, shared.GetRelation, shared.GetScheme, shared.IsInScheme, shared.user
 local AddCondition, Change, GetTarget, GetValueName, GetViewer, harmless, HasAction = shared.AddCondition, shared.Change, shared.GetTarget, shared.GetValueName, shared.GetViewer, shared.harmless, shared.HasAction
+local NoteModifiers = shared.NoteModifiers
 local HasDeeds, parameterActions, ReadValue, Resolve = shared.HasDeeds, shared.parameterActions, shared.ReadValue, shared.Resolve
 
 -- What Holds For The Units Of A Fight As Long As Nothing Else Is Known: The Hero Is Alive, Is No Copy, And Is In No State Yet
@@ -442,17 +443,33 @@ local function ExecuteAside(children, environment, condition)
     environment.variables, this.accumulator, this.param = formerVariables, formerAccumulator, formerParameter
 end
 
--- Notes Whose Cooldowns A Script Shortens Where It Does Nothing That Counts For Anybody Else, Because It Meets The Hero Itself, Or A Building
-local function NoteShortened(children, environment)
+-- Notes Whose Cooldowns A Script Shortens, And Which Modifiers It Brings, Where It Does Nothing That Counts For Anybody Else, Because It Meets The Hero Itself Or A Building, Or Because Something Unusual Has To Hold
+local function NoteAside(children, environment)
     for _, node in ipairs(children) do
+        Work(1)
+
         local name = node.name:lower()
+        local definition = name == 'applystate' and GetDefinition(node.attributes.name or '')
 
         if name == 'pushability' or shorteningActions[name] then
             actions[name](node, environment)
+        elseif name == 'activatemodifierkey' or name == 'setactivemodifierkey' then
+            actions.activatemodifierkey(node, environment)
+        elseif definition then
+            NoteModifiers(definition, ReadValue(node.attributes.duration, node, environment), environment.context)
         end
 
-        NoteShortened(node.children, environment)
+        NoteAside(node.children, environment)
     end
+end
+
+-- Notes The Same Of A Part Of A Script That Is Left Out, After Which The Rest Goes On As Before
+local function NoteLeftOut(children, environment)
+    local stack = environment.stack
+
+    environment.stack = Copy(stack, {})
+    NoteAside(children, environment)
+    environment.stack = stack
 end
 
 -- Returns Whether Nobody Else Who Is Met Gets Any Of These Actions, Because They End The Projectile That Runs Them, Or Note That They Have Been Done
@@ -494,6 +511,7 @@ function Execute(children, environment, condition)
         local isElse = name == 'else' or name == 'elsecondition'
 
         if isElse and verdict == true then
+            NoteLeftOut(node.children, environment)
             Test = nil
         elseif isElse then
             local isUncertain = verdict == nil
@@ -519,11 +537,7 @@ function Execute(children, environment, condition)
             if verdict == false and text ~= nil and HasDeeds(node.children) then
                 ExecuteAside(node.children, environment, text)
             elseif verdict == false and name ~= 'hasmodifier' then
-                local stack = environment.stack
-
-                environment.stack = Copy(stack, {})
-                NoteShortened(node.children, environment)
-                environment.stack = stack
+                NoteLeftOut(node.children, environment)
             end
 
             if verdict then
@@ -547,4 +561,4 @@ function Execute(children, environment, condition)
 end
 
 shared.Execute = Execute
-shared.NoteShortened = NoteShortened
+shared.NoteAside = NoteAside
