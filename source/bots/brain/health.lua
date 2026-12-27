@@ -362,14 +362,13 @@ end
 
 -- Returns Where A Walk Home Ends, Since The Well Itself Can Stand On Ground Where Nobody Can Walk
 local function GetGoal(position)
-    if well.goal ~= nil then
-        return well.goal
+    -- No Way Leads Anywhere From A Place Where Nobody Can Walk, Which Says Nothing About The Goal
+    if well.goal ~= nil or not HoN.IsWalkable(position) then
+        return well.goal or well.position
     end
 
-    well.goal = well.position
-
     for distance = 0, well.radius * goalShare, goalStep do
-        for angle = 0, 360 - goalAngle, goalAngle do
+        for angle = 0, distance > 0 and 360 - goalAngle or 0, goalAngle do
             local place = well.position + Vector3.Create(math.cos(math.rad(angle)), math.sin(math.rad(angle))) * distance
 
             if HoN.IsWalkable(place) and HoN.GetPathLength(place, position) then
@@ -380,7 +379,7 @@ local function GetGoal(position)
         end
     end
 
-    return well.goal
+    return well.position
 end
 
 -- Returns The Corners Of The Walk Home, By A Place If There Is One, Or Nothing If The Hero Cannot Get To That Place
@@ -447,6 +446,11 @@ local function GetCostOfWay(way, now, distance)
             judged[index] = cornerLeft >= nextLeft and corner or last + (corner - last) * ((left - nextLeft) / (left - cornerLeft))
             left = cornerLeft
         end
+    end
+
+    -- Behind The End Of A Detour The Way Is A Straight Line, So The Walk Home Must Count As One Too, Or A Detour Would Look Shorter
+    if way == homeWalk then
+        length = distance
     end
 
     local damage, average = object.positioning.GetDamageOnWay(judged, now)

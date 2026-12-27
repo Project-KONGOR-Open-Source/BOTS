@@ -821,6 +821,77 @@ function checks.Hero_Does_Not_Take_A_Way_That_Bends_Under_A_Tower()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Goes_Straight_Home_When_Every_Way_Is_As_Dangerous()
+    local well = GetWell():GetPosition()
+
+    -- From Here, The Walk Home Is Several Hundred Units Longer Than A Straight Line
+    for _, place in ipairs { Vector3.Create(3581, 14032), Vector3.Create(14340, 5007) } do
+        local hero = PutHero(place, {})
+
+        Replace(object.brain, 'Act', function() end)
+        object:Order(hero, 'Hold')
+        Replace(object.positioning, 'IsDeadly', function() return true end)
+        Replace(object.positioning, 'GetDamageOnWay', function() return 1, 1 end)
+        WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+        Expect('how far from its home the way leads from ' .. place.x .. ', ' .. place.y, Vector3.Distance2D(object.health.GetWayHome(), well), 0)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Looks_For_Its_Goal_Until_It_Finds_One()
+    local GetPath, GetPathLength = HoN.GetPath, HoN.GetPathLength
+    local hero, heroID = PutHero(arena, {})
+    local isDeadly, goal, tried, count, repeated = false, nil, {}, 0, 0
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+    Replace(object.positioning, 'IsDeadly', function() return isDeadly end)
+
+    Replace(HoN, 'GetPath', function(from, to)
+        goal = to
+
+        return GetPath(from, to)
+    end)
+
+    Replace(HoN, 'GetPathLength', function(from)
+        local place = from.x .. ', ' .. from.y
+
+        count, repeated = count + 1, repeated + (tried[place] and 1 or 0)
+        tried[place] = true
+    end)
+
+    -- Begins A Trip Home From A Place
+    local function GoHome(place)
+        isDeadly = false
+        Testing.Refresh(heroID)
+        WaitFor('the end of the trip', 5, function() return not object.health.IsGoingHome() end)
+        Testing.SetPosition(heroID, place.x, place.y)
+        isDeadly = true
+        coroutine.yield()
+        WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+        object.health.GetWayHome()
+    end
+
+    -- Earlier Checks Have Found The Goal Already
+    object.health.GetWell().goal = nil
+
+    GoHome(Vector3.Create(11394, 6043))
+    Expect('whether the hero stands where it can walk', HoN.IsWalkable(hero:GetPosition()), false)
+    Expect('how many places it tries from there', count, 0)
+
+    local IsWalkable = HoN.IsWalkable
+
+    Replace(HoN, 'IsWalkable', function() return true end)
+    GoHome(arena)
+    Expect('whether it tries places when it can walk', count > 1, true)
+    Expect('how many of them it tries again', repeated, 0)
+
+    HoN.IsWalkable, HoN.GetPathLength = IsWalkable, GetPathLength
+    GoHome(arena)
+    Expect('whether the hero can walk to its goal in the end', HoN.IsWalkable(goal) and GetPathLength(arena, goal) ~= nil, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Detour_Ends_Where_The_Hero_Can_Walk()
     local homeward = Vector3.Normalize(GetWell():GetPosition() - arena)
     local hero, heroID, isEnding, longSide
