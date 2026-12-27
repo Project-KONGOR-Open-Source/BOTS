@@ -109,7 +109,7 @@ local function GetRank(actor, ranks, gap, isTarget)
 end
 
 -- Returns Whom A Unit Can Attack Instead Of The Hero, Each With Its "rank" And With When It Is Dead At The Earliest, As "deathTime", Which Nobody Knows Beyond The Forecast, And How The Unit Ranks The Hero
-local function FindGuards(actor, heroActor, deathTimes)
+local function FindGuards(actor, heroActor, deathTimes, future)
     local enemies, guards, heroRanks = actor.enemies, {}, nil
 
     for index = 1, #enemies, 2 do
@@ -123,7 +123,7 @@ local function FindGuards(actor, heroActor, deathTimes)
 
             if rank > -huge then
                 -- Many Units Can Have The Same Guard
-                deathTimes[other] = deathTimes[other] or other.isCreep and forecast.GetDeathTime(other.unit) or now + sight.horizon
+                deathTimes[other] = deathTimes[other] or other.isCreep and forecast.GetDeathTime(other.unit, future) or now + sight.horizon
                 table.insert(guards, { rank = rank, deathTime = deathTimes[other] })
             end
         end
@@ -134,9 +134,10 @@ end
 
 -- Notes Everybody Who Could Attack The Hero: Towers And Creeps, And An Enemy Hero Only If It Already Does
 local function LookAtDangers(scene, heroActor)
-    local damages, deathTimes = {}, {}
+    local damages, deathTimes, future = {}, {}, forecast.LeaveOutPlayers(true)
 
     dangers, unseenTowers, towerFronts, walkers, attackerCount = {}, {}, {}, {}, 0
+    sight.FindAllEnemies(scene)
 
     for _, tower in ipairs(map.GetEnemyTowers()) do
         if Vector3.Distance2D(tower.position, hero:GetPosition()) < seeingDistance then
@@ -160,7 +161,7 @@ local function LookAtDangers(scene, heroActor)
             local guards, heroRanks = nil, nil
 
             if not actor.isPlayers then
-                guards, heroRanks = FindGuards(actor, heroActor, deathTimes)
+                guards, heroRanks = FindGuards(actor, heroActor, deathTimes, future)
             end
 
             -- Units Of A Kind Do The Same Damage, And Working It Out Is Dear
@@ -189,7 +190,7 @@ local function LookAtDangers(scene, heroActor)
                 actionTime = actor.actionTime,
                 cooldown = actor.cooldown,
                 readyTime = scene.time + actor.firstReadyStep * object.attack.stepLength,
-                deathTime = actor.isCreep and select(2, forecast.GetDeathTime(actor.unit)) or huge,
+                deathTime = actor.isCreep and select(2, forecast.GetDeathTime(actor.unit, future)) or huge,
                 isAttacking = isAttacking,
                 guards = guards,
                 heroRanks = heroRanks
