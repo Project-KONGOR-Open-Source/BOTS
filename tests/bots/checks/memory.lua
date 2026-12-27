@@ -1094,6 +1094,24 @@ function checks.Shuffle_In_Sight_Leaves_The_Team_Guessing()
     local own, enemy = BeginDuel(6)
     local place = Give(enemy, 'Item_ManaBurn2')
     local rounds, rightCount = 20, 0
+    local GetUnitsInRadius = HoN.GetUnitsInRadius
+
+    -- The True One Comes First Whenever The Game Is Asked For All Heroes, So Whoever Goes By That Order Is Right Each Time
+    Replace(HoN, 'GetUnitsInRadius', function(position, radius, mask)
+        local units = GetUnitsInRadius(position, radius, mask)
+
+        if mask ~= heroes + alive then
+            return units
+        end
+
+        local list = {}
+
+        for _, unit in pairs(units) do
+            table.insert(list, unit == enemy.hero and 1 or #list + 1, unit)
+        end
+
+        return list
+    end)
 
     for round = 1, rounds do
         Testing.Refresh(enemy.entityID)
