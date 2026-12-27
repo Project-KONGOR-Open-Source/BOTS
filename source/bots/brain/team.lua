@@ -6,6 +6,7 @@ runfile '/bots/brain/map.lua'
 runfile '/bots/brain/knowledge.lua'
 runfile '/bots/brain/memory.lua'
 runfile '/bots/brain/memory_traces.lua'
+runfile '/bots/brain/memory_cooldowns.lua'
 runfile '/bots/brain/memory_uses.lua'
 
 -- The Bots Ask Their Team Brain, Which Has Nobody Else To Ask
