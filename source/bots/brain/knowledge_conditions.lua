@@ -15,6 +15,8 @@ local HasDeeds, parameterActions, ReadValue, Resolve = shared.HasDeeds, shared.p
 local certainTypes = MakeSet('alive all hero organic persistent player_controlled unit visible')
 local uncertainTypes = MakeSet('agility full intelligence melee moving ranged strength owned')
 
+local shorteningActions = MakeSet('reducecooldown resetcooldown refreshabilities refreshinventoryitems')
+
 local Execute
 
 -- Returns A Value In Words, For The Text Of A Condition
@@ -440,6 +442,19 @@ local function ExecuteAside(children, environment, condition)
     environment.variables, this.accumulator, this.param = formerVariables, formerAccumulator, formerParameter
 end
 
+-- Notes Whose Cooldowns A Script Shortens Where It Does Nothing That Counts For Anybody Else, Because It Meets The Hero Itself, Or A Building
+local function NoteShortened(children, environment)
+    for _, node in ipairs(children) do
+        local name = node.name:lower()
+
+        if name == 'pushability' or shorteningActions[name] then
+            actions[name](node, environment)
+        end
+
+        NoteShortened(node.children, environment)
+    end
+end
+
 -- Returns Whether Nobody Else Who Is Met Gets Any Of These Actions, Because They End The Projectile That Runs Them, Or Note That They Have Been Done
 -- An Area That Ends Itself Still Meets Everybody Who Is In It At That Moment
 local function HappenOnlyOnce(children, condition, loop)
@@ -503,6 +518,12 @@ function Execute(children, environment, condition)
 
             if verdict == false and text ~= nil and HasDeeds(node.children) then
                 ExecuteAside(node.children, environment, text)
+            elseif verdict == false and name ~= 'hasmodifier' then
+                local stack = environment.stack
+
+                environment.stack = Copy(stack, {})
+                NoteShortened(node.children, environment)
+                environment.stack = stack
             end
 
             if verdict then

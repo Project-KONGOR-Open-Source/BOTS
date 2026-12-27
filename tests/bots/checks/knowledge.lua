@@ -181,7 +181,7 @@ local knownAbilities = {
     },
     -- Moves Mana As Long As It Is Channelled
     Ability_WitchSlayer3 = {
-        use = 'unit', targets = 'enemy_mana_units', levels = 4, unread = { 'channelrange' },
+        use = 'unit', targets = 'enemy_mana_units', levels = 4, unread = { 'channelrange', 'resetcooldown' },
         cooldown = { 17000, 14000, 11000, 8000 }, manaCost = 10, range = 700, castTime = 850, castActionTime = 300, channelTime = 4000,
         effects = {
             { kind = 'mana', on = 'target', delay = 0, duration = 4000, amount = { -100, -200, -300, -400 } },
@@ -1980,6 +1980,9 @@ function checks.Reading_Tells_Whose_Cooldowns_It_Shortens()
     for name, expected in pairs({
         Ability_Frosty1 = '{}',
         Ability_Javaras2 = '{Ability_Javaras2=true}',
+        -- It Does So Where It Does Nothing Else, Because It Meets The Hero Itself, Or A Building
+        Ability_Skrap2 = '{Ability_Skrap2=true}',
+        Ability_Kane4 = '{Ability_Kane4=true}',
         -- Its Projectile Does So
         Ability_Goldenveil2 = '{Ability_Goldenveil2=true}',
         -- A State On The Hero Does So, For Two Other Abilities
