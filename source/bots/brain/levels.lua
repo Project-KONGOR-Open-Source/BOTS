@@ -11,12 +11,13 @@ object.levels = levels
 -- Damage: How Far Off An Estimate Of Damage Or Remaining Health May Be, As A Share Of It, Evenly Spread Between Minus This And This
 -- Distance: How Far Off An Aim Point Or A Range May Be, In Game Units, Evenly Spread Over A Circle Of This Radius
 -- Judgement: How Far Off The Worth Of A Plan May Be, As A Share Of It, Evenly Spread Between Minus This And This
--- Only The Timing Comes From The Owner; The Others Are First Guesses, Which Measurements Will Replace
+-- The Longest Timing Comes From The Owner, And The Rest From Measured Duels, In Which The Share Of The Creeps That A Bot Takes Goes Up In About Even Steps
+-- The Timings Shrink Much Faster Than That, Since Being A Little Late Loses A Creep To A Better Player Almost As Surely As Being Very Late
 levels.spreads = {
-    { timing = 750, damage = 0.20, distance = 160, judgement = 0.30 },
-    { timing = 560, damage = 0.15, distance = 120, judgement = 0.225 },
-    { timing = 375, damage = 0.10, distance = 80, judgement = 0.15 },
-    { timing = 190, damage = 0.05, distance = 40, judgement = 0.075 },
+    { timing = 750, damage = 0.40, distance = 160, judgement = 0.40 },
+    { timing = 200, damage = 0.25, distance = 110, judgement = 0.25 },
+    { timing = 100, damage = 0.15, distance = 70, judgement = 0.15 },
+    { timing = 50, damage = 0.07, distance = 35, judgement = 0.07 },
     { timing = 0, damage = 0, distance = 0, judgement = 0 }
 }
 
