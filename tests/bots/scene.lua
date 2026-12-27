@@ -2,7 +2,7 @@
 
 local object = getfenv(0).object
 local checking = object.checking
-local WaitFor, Replace, ClearMap, GetBots = checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
+local WaitFor, Replace, ClearMap, GetBots, ThinkAs = checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots, checking.ThinkAs
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, heroes, buildings, alive = 0x01, 0x04, 0x08, 0x20
@@ -325,6 +325,8 @@ function checking.PlayScene(scene)
             mate = bot
         end
     end
+
+    ThinkAs(player)
 
     local hero, heroID = player:GetHeroUnit(), Testing.GetPlayerHeroIndex(player:GetPlayerID())
     local owners = { [scene.team] = mate:GetPlayerID(), [otherTeam] = GetBots(otherTeam)[1]:GetPlayerID() }

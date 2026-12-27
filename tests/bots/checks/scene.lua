@@ -49,18 +49,22 @@ function checks.Scene_Is_Decided_As_In_Its_Match()
     end
 end
 
+-- The Team With Two Bots Plays The Scene
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainWitchSlayerBot@5|BrainGlaciusBot@5 bots2:BrainMagmusBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainMagmusBot@5 bots2:BrainWitchSlayerBot@5|BrainGlaciusBot@5
 function checks.Scene_Has_The_Creeps_Meet_Where_They_Met_Then()
-    local length = object.map.GetLaneDistance(lostCreep.lane, object.map.GetLanePosition(lostCreep.lane, math.huge))
+    local team = #checking.GetBots(HoN.GetLegionTeam()) == 2 and HoN.GetLegionTeam() or HoN.GetHellbourneTeam()
+    local map = checking.GetBots(team)[1].map
+    local length = map.GetLaneDistance(lostCreep.lane, map.GetLanePosition(lostCreep.lane, math.huge))
     -- The Bot Itself Would Expect The Creeps About In The Middle Of The Lane, Where The Scene Has The Hero
-    local meeting = object.map.GetLanePosition(lostCreep.lane, length * 0.2)
+    local meeting = map.GetLanePosition(lostCreep.lane, length * 0.2)
     local scene = {}
 
     for name, value in pairs(lostCreep) do
         scene[name] = value
     end
 
-    scene.units, scene.meeting = {}, { x = meeting.x, y = meeting.y }
+    scene.team, scene.units, scene.meeting = team, {}, { x = meeting.x, y = meeting.y }
 
     local distance = GetDistance(checking.PlayScene(scene), meeting)
 

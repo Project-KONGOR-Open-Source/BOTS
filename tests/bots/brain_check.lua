@@ -5,7 +5,7 @@ local playerID = object:GetPlayerID()
 
 -- What The Bots Of A Match Share With Its Checks, And What Outlasts A Script That Is Read Again; "globals" Has The Names Of All Globals From Before The First Brain
 if BrainCheck == nil then
-    BrainCheck = { playerID = playerID, bots = {}, replaced = {}, globals = {} }
+    BrainCheck = { playerID = playerID, thinkerID = playerID, bots = {}, replaced = {}, globals = {} }
 
     for name in pairs(_G) do
         BrainCheck.globals[name] = true
@@ -25,7 +25,21 @@ runfile '/bots/brain/brain.lua'
 local checkScript = Cvar.GetCvar('bot_checkScript')
 
 -- A Brain That Did Not Load Has Its Mistake In The Log, And Leaves Nothing To Check
-if checkScript == nil or playerID ~= BrainCheck.playerID or object.onthink == nil then
+if checkScript == nil or object.onthink == nil then
+    return
+end
+
+local think = object.onthink
+
+function object:onthink(variables)
+    think(self, variables)
+
+    if playerID == BrainCheck.thinkerID and BrainCheck.RunChecks ~= nil then
+        BrainCheck.RunChecks()
+    end
+end
+
+if playerID ~= BrainCheck.playerID then
     return
 end
 
@@ -101,6 +115,12 @@ local function GetBots(team)
     return bots
 end
 
+-- Lets The Check Go On In The Frames Of Another Bot Until It Is Over, Since The Game Tells A Bot Only What Its Own Team Can See
+local function ThinkAs(bot)
+    BrainCheck.thinkerID = bot:GetPlayerID()
+    coroutine.yield()
+end
+
 -- Has The Match Server Read All Scripts Again; The Check Goes On, But "object" And Whatever Else It Has Got From A Bot Before Are Then Those Of The Old Scripts
 local function ReloadScripts()
     local reloaded = BrainCheck.bots[BrainCheck.playerID]
@@ -115,7 +135,7 @@ local function ReloadScripts()
     WaitFor('the scripts to be read again', 30, function() return BrainCheck.bots[BrainCheck.playerID] ~= reloaded end)
 end
 
-object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, ReplaceSetting = ReplaceSetting, ClearMap = ClearMap, GetBots = GetBots, ReloadScripts = ReloadScripts }
+object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, ReplaceSetting = ReplaceSetting, ClearMap = ClearMap, GetBots = GetBots, ThinkAs = ThinkAs, ReloadScripts = ReloadScripts }
 
 runfile '/bots/scene.lua'
 
@@ -150,12 +170,12 @@ local function EndCheck(result)
     end
 
     BrainCheck.replaced = {}
-    BrainCheck.running = nil
+    BrainCheck.running, BrainCheck.thinkerID = nil, BrainCheck.playerID
     Echo('BOT CHECK ' .. result)
 end
 
 -- Runs The Present Check Up To Where It Waits For The Next Frame
-local function RunChecks()
+function BrainCheck.RunChecks()
     if BrainCheck.running == nil then
         BrainCheck.name = table.remove(BrainCheck.names, 1)
 
@@ -179,11 +199,4 @@ local function RunChecks()
     elseif coroutine.status(BrainCheck.running) == 'dead' then
         EndCheck('PASS ' .. BrainCheck.name)
     end
-end
-
-local think = object.onthink
-
-function object:onthink(variables)
-    think(self, variables)
-    RunChecks()
 end
