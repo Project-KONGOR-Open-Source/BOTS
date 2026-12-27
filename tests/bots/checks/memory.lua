@@ -133,11 +133,22 @@ local function Revive(side)
     end
 end
 
-local function DeleteCopies(side)
+-- Returns The Numbers By Which "Testing" Knows The Copies Of A Hero
+local function FindCopies(side)
+    local entityIDs = {}
+
     for _, entity in pairs(Testing.GetWorldEntityList()) do
         if entity.entityID ~= side.entityID and Testing.GetEntityInfo(entity.entityID).typeName == side.hero:GetTypeName() then
-            Testing.Delete(entity.entityID)
+            table.insert(entityIDs, entity.entityID)
         end
+    end
+
+    return entityIDs
+end
+
+local function DeleteCopies(side)
+    for _, entityID in ipairs(FindCopies(side)) do
+        Testing.Delete(entityID)
     end
 
     coroutine.yield()
@@ -337,6 +348,25 @@ local function MakeCopies(side, place)
 
         return #copies == 2 and IsInSight(side) and copies
     end)
+end
+
+-- Puts Some Copies Of A Hero Where Nobody Sees Them, Or At A Place Where The Own Hero Does, And Waits Until As Many That Look Like The Hero Are In Sight
+local function PutCopies(side, entityIDs, position, count)
+    for _, entityID in ipairs(entityIDs) do
+        Testing.SetPosition(entityID, position.x, position.y)
+        Testing.OrderHold(entityID)
+    end
+
+    WaitFor('the copies to be there', 5, function()
+        local seenCount = 0
+
+        for _, unit in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, heroes + alive)) do
+            seenCount = seenCount + (unit:GetTypeName() == side.hero:GetTypeName() and unit:GetTeam() == side.team and 1 or 0)
+        end
+
+        return seenCount == count
+    end)
+    coroutine.yield()
 end
 
 function checks.Enemy_Is_Remembered_Where_It_Was_Seen()
@@ -1126,6 +1156,27 @@ function checks.Shuffle_In_Sight_Leaves_The_Team_Guessing()
     end
 
     ExpectWithin('how often the team took the right one of three for the hero', rightCount, 1, rounds - 1)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
+function checks.Known_Copy_That_Comes_Back_Is_Not_Taken_For_The_Hero()
+    local own, enemy = BeginDuel(6)
+
+    MakeCopies(enemy, Give(enemy, 'Item_ManaBurn2'))
+
+    local copyID = FindCopies(enemy)[1]
+
+    -- No Copy Can Use An Ability, So That Everybody Knows The Hero From Now On, And Nobody Loses Sight Of It
+    Testing.Refresh(enemy.entityID)
+    Use(enemy, 0, enemy.abilities[0], own)
+    coroutine.yield()
+
+    for round = 1, 10 do
+        PutCopies(enemy, { copyID }, Vector3.Create(farther.x + 2000, farther.y), 2)
+        PutCopies(enemy, { copyID }, Vector3.Create(beside.x + 700, beside.y), 3)
+        Expect('whether the hero is in sight in round ' .. round, IsInSight(enemy), true)
+        Expect('whether the team still follows it in round ' .. round, Remember(enemy).unit == enemy.hero, true)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainPredatorBot@5

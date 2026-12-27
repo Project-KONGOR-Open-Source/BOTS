@@ -21,7 +21,7 @@
 -- From "knowledge.lua", This File Takes Whom An Ability Or An Item Can Bring Back To Life, How Soon, And From Which Level On; It Takes Nothing From "memory_uses.lua", Which Is Built On It
 --
 -- The Reach Counts The Highest Speed That The Hero Had Shortly Before It Went Out Of Sight, And Neither A Blink, Nor A Sprint That It Begins Later, Nor The Way Home With An Item
--- Nobody Can Tell A Hero From Its Copies By Looking, So The Team Takes Any Of Them For The Hero, And Follows It Until Another One Appears Or Does What No Copy Can
+-- Nobody Can Tell A Hero From Its Copies By Looking, So The Team Takes Any Of Them For The Hero, And Follows It Until Another One Appears Close To It Or Does What No Copy Can
 -- A Hero That Plays Twice On The Same Team Is Remembered Like One
 -- An Item That Nobody Saw Can Bring A Hero Back Where It Died, And Then It Is Told To Be At Its Well Until It Is Seen
 
@@ -50,6 +50,9 @@ local itemInterval = 500
 
 -- Nearly Every Slow Is Over After This Time
 local slowDuration = 5000
+
+-- Whatever Shuffles A Hero And Its Copies Puts Them On A Circle Around Its Place, And This Is Clearly More Than The Widest Circle Is Across, Because Blocked Ground Can Push Them Further Apart
+local shuffleDistance = 500
 
 local well
 
@@ -173,15 +176,20 @@ local function ReadScoreboard(time)
 end
 
 -- Returns The Unit That The Team Takes For The Hero: The One That It Followed Until Now, Or Else Any That Has Not Turned Out To Be A Copy
--- When Another One Appears, Nobody Can Tell Any More Which Of Them Was Followed, Because Whatever Makes Copies Can Put Them And The Hero In Random Places
+-- When Another One Appears Close To It, Nobody Can Tell Any More Which Of Them Was Followed, Because Whatever Makes Copies Can Put Them And The Hero In Random Places
+-- One That Comes Into Sight Elsewhere Changes Nothing, Because Nobody Loses Sight Of The One That Was Followed
 local function ChooseUnit(enemy, units)
     local isCopy, possible = {}, {}
-    local chosen = enemy.unit
 
     for _, unit in ipairs(units) do
         isCopy[unit] = enemy.isCopy[unit] or false
+    end
 
-        if enemy.isCopy[unit] == nil then
+    local former = isCopy[enemy.unit] ~= nil and enemy.unit or nil
+    local chosen = former
+
+    for _, unit in ipairs(former ~= nil and units or {}) do
+        if enemy.isCopy[unit] == nil and Distance2D(unit:GetPosition(), former:GetPosition()) < shuffleDistance then
             chosen = nil
         end
     end
