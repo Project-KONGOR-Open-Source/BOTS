@@ -267,7 +267,7 @@ local function LookAtStatesOfEnemy(user, time)
     local scene, unit = user.scene, user.enemy.unit
     local former = scene.entries
 
-    -- Whoever Had To Guess Cannot Know Whether It Is Still The Same One
+    -- "followTime" Is When This Unit Was Looked At First, And Whoever Had To Guess Cannot Know Whether It Is Still The Same One
     if scene.unit ~= unit or user.enemy.guessTime > scene.time then
         scene.unit, scene.followTime = unit, time
     end
