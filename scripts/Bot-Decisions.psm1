@@ -277,7 +277,7 @@ function Read-BotMatch {
     param([string] $LogPath, [string] $Name)
 
     $paths = Find-MatchLog -LogPath $LogPath
-    $decisions = @(Read-Decisions -Text (Read-LogFile -Path $paths.Bots))
+    $decisions = [System.Collections.Generic.List[object]]::new([object[]] @(Read-Decisions -Text (Read-LogFile -Path $paths.Bots)))
     $events = Read-MatchEvents -Text (Read-LogFile -Path $paths.Match)
     $heroNames = @{}
 
