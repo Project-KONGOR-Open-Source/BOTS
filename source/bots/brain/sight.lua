@@ -20,8 +20,10 @@ sight.horizon = horizon
 -- Bots Whose Heroes Are No Farther Apart Than This Share A Forecast, In Game Units
 local sharedDistance = 500
 
--- How Many Steps Can Lie Between Two Looks At A Unit Until The Bot No Longer Knows What It Has Done Meanwhile
-local longestGap = 2
+-- In One Of How Many Steps The Bots Of A Team Look Around, So If More Lie Between Two Looks At A Unit, It Was Out Of Sight, And The Bot Does Not Know What It Has Done Meanwhile
+local lookingInterval = 2
+
+sight.lookingInterval = lookingInterval
 
 -- How Often The Bot Looks How Strong A Unit Is That No Player Controls, In Milliseconds
 local readingInterval = 400
@@ -120,7 +122,7 @@ local function LookAt(actor, time)
 
     -- What It Has Walked Since The Last Look Tells Where It Is Going
     local gap = actor.time ~= nil and floor((time - actor.time) / stepLength + 0.5) or math.huge
-    local isKnown = gap <= longestGap
+    local isKnown = gap <= lookingInterval
 
     actor.movementX, actor.movementY = isKnown and (position.x - actor.startX) / gap or 0, isKnown and (position.y - actor.startY) / gap or 0
     actor.time = time
@@ -204,7 +206,7 @@ local function Remember(actor, time)
 
     local gap = floor((time - actor.countedTime) / stepLength + 0.5)
 
-    actor.struckUnit = actor.hitStep ~= nil and actor.hitStep < gap and gap <= longestGap and actor.targetUnit or nil
+    actor.struckUnit = actor.hitStep ~= nil and actor.hitStep < gap and gap <= lookingInterval and actor.targetUnit or nil
     actor.struckAge = actor.struckUnit ~= nil and gap - 1 - actor.hitStep or 0
 
     local cycle = max(actor.durationSteps, actor.cooldownSteps) * stepLength

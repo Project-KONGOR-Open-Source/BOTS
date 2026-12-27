@@ -35,8 +35,8 @@ local stayingShare = 0.2
 -- How Many Swings Are Planned, How Many Hits Can Prepare One Creep, And How Many Orders Of Swings Each Of The Two Searches Of A Frame Tries At Most
 local swingLimit, preparingLimit, searchLimit = 4, 3, 150
 
--- In One Of How Many Steps The Hero Plans Anew As Long As Everything Comes As Forecast, And How Many Steps Before It May Have To Begin A Swing It Does So In Any Case
-local turnCount, urgentSteps = 8, 2
+-- In One Of How Many Steps The Hero Plans Anew As Long As Everything Comes As Forecast, Which Are Some Of Those In Which Its Team Looks Around Anyway, And How Many Steps Before It May Have To Begin A Swing It Does So In Any Case
+local turnCount, urgentSteps = 4 * object.sight.lookingInterval, 2
 
 local ceil, floor, max, min, sqrt = math.ceil, math.floor, math.max, math.min, math.sqrt
 
@@ -47,8 +47,11 @@ local known = {}
 -- When The Hero Can Take A Creep
 -----------------------------------------------------------------------------
 
--- What Holds In This Frame: The Hero And How It Fights, The Unit That It Swings At, And How The Enemy Heroes Fight That The Bot Sees, Who Can Take The Creeps As Well
-local now, hero, fighter, timing, readyStep, swungAtUnit
+-- What Holds In This Frame: The Hero, What It Tells About Its Swings, In How Many Steps It Can Swing, And The Unit That It Swings At
+local now, hero, timing, readyStep, swungAtUnit
+
+-- What Held When The Hero Has Planned Last, Counted From Then: How It Fought, And How The Enemy Heroes Did That The Bot Saw, Who Can Take The Creeps As Well
+local fighter
 local rivals = {}
 
 -- What Comes If No Hero Strikes Again; Nobody Can Rely On An Enemy Hero To Finish Its Swing And To Attack On, Which It Does Only As Long As It Likes
@@ -589,7 +592,7 @@ function farming.IsTurn()
         end
     end
 
-    return (floor(HoN.GetGameTime() / stepLength + 0.5) + 2 * lanePlace + object:GetTeam()) % turnCount == 0
+    return (floor(HoN.GetGameTime() / stepLength + 0.5) + object.sight.lookingInterval * lanePlace + object:GetTeam()) % turnCount == 0
 end
 
 -- Returns Whether An Enemy Hero Has Struck Since The Last Plan, After Which It Cannot Take A Creep For A While

@@ -534,10 +534,10 @@ function forecast.Look()
 end
 
 -- Has The Bot Look Again If It Is Time For That, Which Is To Be Called Once In A Step, Before The Questions Below
--- Little Happens In A Single Step, So The Bots Of A Team Look Together In Every Second One, And In Between Only If Their Own Hero Is Under Attack
+-- Little Happens In A Single Step, So The Bots Of A Team Look Together Now And Then, And In Between Only If Their Own Hero Is Under Attack
 function forecast.Update()
     local hero, time = object:GetHeroUnit(), HoN.GetGameTime()
-    local isTimeToLook = (floor(time / stepLength + 0.5) + object:GetTeam()) % 2 == 0
+    local isTimeToLook = (floor(time / stepLength + 0.5) + object:GetTeam()) % sight.lookingInterval == 0
 
     if isTimeToLook or hero == nil or not hero:IsAlive() or not IsPresentKnown() or IsAttacked(present.scene, hero) then
         forecast.Look()
