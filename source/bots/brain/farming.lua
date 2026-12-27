@@ -369,8 +369,8 @@ end
 -- In Which Order The Hero Takes The Most
 -----------------------------------------------------------------------------
 
--- The Creeps That The Hero Could Take, From The One That Others Kill First To The One That They Kill Last, And The One That Is Planned For Alone, If Any
-local creeps, onlyCreep = {}, nil
+-- The Creeps That The Hero Could Take, From The One That Others Kill First To The One That They Kill Last, Those That Are Not Worth What They Cost, And The One That Is Planned For Alone, If Any
+local creeps, refused, onlyCreep = {}, {}, nil
 
 -- The Swings That Are Being Tried, And The Best Ones So Far
 local triedCreeps, triedSteps, triedTakes = {}, {}, {}
@@ -540,7 +540,7 @@ local function FindCreeps()
     local seenUnits = HoN.GetUnitsInRadius(hero:GetPosition(), fighter.stride * stepCount + hero:GetAttackRange(), units + heroes + alive)
 
     LookAtRivals(seenUnits)
-    creeps, quietFuture = {}, forecast.LeaveOutPlayers()
+    creeps, refused, quietFuture = {}, {}, forecast.LeaveOutPlayers()
 
     for _, unit in pairs(seenUnits) do
         local team = unit:GetTeam()
@@ -569,8 +569,8 @@ local function FindCreeps()
             SetFuture(creep, nextFuture)
         end
 
-        if IsWeak(creep) and (wasWeak and creep.landingStep ~= nil or not wasWeak and LookAtCreep(creep)) and JudgeCreep(creep) then
-            table.insert(creeps, creep)
+        if IsWeak(creep) and (wasWeak and creep.landingStep ~= nil or not wasWeak and LookAtCreep(creep)) then
+            table.insert(JudgeCreep(creep) and creeps or refused, creep)
         end
     end
 
@@ -699,9 +699,40 @@ function farming.Plan()
         }
     end
 
-    object.journal.NotePlan(plan, creeps)
+    object.journal.NotePlan(plan, creeps, refused)
 
     return plan
+end
+
+-- Returns In How Many Milliseconds After The Last Plan A Hit Of An Enemy Hero Could Take A Creep At The Earliest, If One Could Within The Forecast, For The Journal
+function farming.GetRivalTime(creep)
+    local first = stepCount
+
+    for _, threat in ipairs(creep.threats) do
+        local step = max(threat.step, FindFall(creep, false, threat.damage))
+
+        -- Nobody Takes A Creep That Is Dead In Any Case By Then
+        if step < first and select(2, GetHealth(creep, step)) > 0 then
+            first = step
+        end
+    end
+
+    return first < stepCount and first * stepLength or nil
+end
+
+-- Returns What Speaks Against A Hit At A Creep Of The Last Plan That Is Worth What It Costs, For The Journal: It Is Dead Before The Hit Lands ("late"), It Does Not Get Weak Enough ("strong"), Or The Hit Is Not Likely Enough To Take It ("unsure")
+function farming.GetObstacle(creep)
+    local landingStep = creep.landingStep
+
+    if creep.deniableHealth ~= nil then
+        landingStep = max(landingStep, creep.deniableStep + fighter.actionSteps + creep.flightSteps)
+    end
+
+    if FindTakingStep(creep, 0, landingStep) ~= nil then
+        return 'unsure'
+    end
+
+    return creep.deathStep < math.huge and creep.deathStep <= landingStep and 'late' or 'strong'
 end
 
 -----------------------------------------------------------------------------

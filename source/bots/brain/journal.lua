@@ -167,7 +167,7 @@ local function TellSettled(now, isEnd)
     end
 end
 
--- Returns Which Errors The Level Of The Bot Makes It Commit At A Creep, If Any: How Many Milliseconds Late Its Swing Begins, And How Far Off It Takes Its Damage And The Worth Of The Creep To Be, In Percent
+-- Returns Which Errors The Level Of The Bot Makes It Commit At A Creep, If Any: How Many Milliseconds Late Its Swing Begins, How Much Smaller It Takes Its Damage To Be Than It Is, And How Much Higher The Worth Of The Creep, Both In Percent
 local function DescribeErrors(unit)
     local delay, damageError, judgementError = object.levels.GetErrors(unit)
 
@@ -178,48 +178,85 @@ local function DescribeErrors(unit)
     return ' errors:' .. Round(delay) .. ',' .. Round(damageError * 100) .. ',' .. Round(judgementError * 100)
 end
 
--- Returns The Creeps That The Hero Thinks Of, From The Ones That It Has Planned For In Their Order To The Most Valuable Others: The Type, The Health, What Each Is Worth, What The Hero Loses For It, And In How Many Milliseconds The Planned Hit Lands
+-- Returns A Creep As A Decision Names It: The Type, The Health, What It Is Worth, And What The Hero Loses For It At Most
+local function DescribeCreep(creep)
+    local unit = creep.unit
+
+    return unit:GetTypeName() .. ',' .. Round(unit:GetHealth()) .. ',' .. Round(unit:GetMaxHealth()) .. ',' .. Round(creep.judgedWorth) .. ',' .. Round(creep.loss)
+end
+
+local function IsBetterCreep(first, second)
+    return first.judgedWorth - first.loss > second.judgedWorth - second.loss
+end
+
+-- Returns The Creeps That The Hero Thinks Of: Those Of Its Plan In Their Order, Each With In How Many Milliseconds The First Hit Lands, Or The One That Takes It If It Comes Later, And Then The Most Valuable Ones That The Plan Leaves Out, And When An Enemy Hero Could Take The First Of Them
 local function DescribeCreeps(plan, creeps)
-    local parts, others, isPlanned, byUnit, first = {}, {}, {}, {}, nil
-
-    local function Add(creep, landingTime)
-        if #parts < creepLimit then
-            local unit = creep.unit
-
-            insert(parts, unit:GetTypeName() .. ',' .. Round(unit:GetHealth()) .. ',' .. Round(unit:GetMaxHealth()) .. ',' .. Round(creep.judgedWorth) .. ',' .. Round(creep.loss) .. (landingTime ~= nil and ',' .. landingTime - HoN.GetGameTime() or ''))
-        end
-    end
+    local now = HoN.GetGameTime()
+    local planned, others, landingTimes, byUnit, parts = {}, {}, {}, {}, {}
 
     for _, creep in ipairs(creeps) do
         byUnit[creep.unit] = creep
     end
 
     for _, swing in ipairs(plan) do
-        if not isPlanned[swing.target] then
-            isPlanned[swing.target] = true
-            Add(byUnit[swing.target], swing.landingTime)
+        if landingTimes[swing.target] == nil then
+            insert(planned, byUnit[swing.target])
+            landingTimes[swing.target] = swing.landingTime
+        elseif swing.takes and swing.target ~= plan[1].target then
+            landingTimes[swing.target] = swing.landingTime
         end
     end
 
     for _, creep in ipairs(creeps) do
-        if not isPlanned[creep.unit] then
+        if landingTimes[creep.unit] == nil then
             insert(others, creep)
         end
     end
 
-    table.sort(others, function(first, second) return first.judgedWorth - first.loss > second.judgedWorth - second.loss end)
+    table.sort(others, IsBetterCreep)
 
-    for _, creep in ipairs(others) do
-        Add(creep)
+    for index = 1, min(creepLimit, #creeps) do
+        local creep = planned[index] or others[index - #planned]
+        local landingTime = landingTimes[creep.unit]
+
+        insert(parts, DescribeCreep(creep) .. (landingTime ~= nil and ',' .. landingTime - now or ''))
     end
 
-    first = byUnit[plan[1].target]
+    local rivalTime = object.farming.GetRivalTime(planned[1])
 
-    return 'creeps:' .. concat(parts, ';') .. (first ~= nil and #first.threats > 0 and ' rivals:' .. #first.threats or '') .. (first ~= nil and DescribeErrors(first.unit) or '')
+    return 'creeps:' .. concat(parts, ';') .. (rivalTime ~= nil and ' rival:' .. rivalTime or '') .. DescribeErrors(planned[1].unit)
 end
 
--- Takes In What The Hero Means To Do With The Creeps, Of Which "creeps" Has All That Are Worth A Thought, And Remembers Which Of Them It Means To Take
-function journal.NotePlan(plan, creeps)
+-- Returns The Best Creep That Costs More Than It Brings, And The Best One That Does Not, But That No Hit Of The Hero Takes, Each With What Speaks Against It, Or Nothing If No Creep Gets Weak Enough
+local function DescribeRefused(creeps, refused)
+    local dangerous, others, parts = {}, {}, {}
+
+    for _, creep in ipairs(refused) do
+        if creep.judgedWorth > 0 then
+            insert(dangerous, creep)
+        end
+    end
+
+    for _, creep in ipairs(creeps) do
+        insert(others, creep)
+    end
+
+    table.sort(dangerous, IsBetterCreep)
+    table.sort(others, IsBetterCreep)
+
+    if dangerous[1] ~= nil then
+        insert(parts, DescribeCreep(dangerous[1]) .. ',danger')
+    end
+
+    if others[1] ~= nil then
+        insert(parts, DescribeCreep(others[1]) .. ',' .. object.farming.GetObstacle(others[1]))
+    end
+
+    return parts[1] ~= nil and 'refused:' .. concat(parts, ';') or ''
+end
+
+-- Takes In What The Hero Means To Do With The Creeps, Of Which "creeps" Has All That Are Worth What They Cost, And "refused" The Others, And Remembers Which Of Them It Means To Take
+function journal.NotePlan(plan, creeps, refused)
     if not isOpen then
         return
     end
@@ -242,8 +279,11 @@ function journal.NotePlan(plan, creeps)
         end
     end
 
-    if first == nil then
-        journal.Note('creep', 'none')
+    if object.health.IsGoingHome() then
+        -- The Hero Goes On Planning, But Does Not Go By It
+        journal.Note('creep', 'home')
+    elseif first == nil then
+        journal.Note('creep', 'none', DescribeRefused, creeps, refused)
     else
         journal.Note('creep', (first.takes and 'take#' or 'prepare#') .. first.target:GetUniqueID(), DescribeCreeps, plan, creeps)
     end

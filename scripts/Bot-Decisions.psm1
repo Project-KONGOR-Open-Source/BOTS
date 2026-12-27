@@ -344,7 +344,7 @@ function Get-ErrorPhrase {
         [int] $worth -ne 0 ? "with a worth in mind that is $([Math]::Abs([int] $worth))% too $([int] $worth -gt 0 ? 'high' : 'low')" : $null
     ) | Where-Object { $_ }
 
-    return $parts ? " Its level makes it swing $(Join-Words -Words $parts)." : ''
+    return $parts ? "Its level makes it swing $(Join-Words -Words $parts)." : ''
 }
 
 # Returns Whether A Unit Belongs To The Team Of A Player, By Its Name In The Game's Files
@@ -361,9 +361,43 @@ function Get-CreepChoice {
     return ($Choice -split '#')[0]
 }
 
+# Returns A Creep As A Decision Names It, With What It Brings And What It Can Cost
+function Get-CreepPhrase {
+    param([object] $Match, [object[]] $Creep)
+
+    $loss = ConvertTo-Number $Creep[4]
+    $cost = [double]::IsInfinity($loss) ? 'its life' : "health that is worth $(Format-Worth $loss)"
+
+    return "the $(Get-UnitName -Match $Match -Type $Creep[0]) with $($Creep[1]) health (worth $(Format-Worth (ConvertTo-Number $Creep[3]))$($loss -gt 0 ? ", at the cost of up to $cost" : ''))"
+}
+
+# Returns Why A Bot Takes No Creep
+function Get-RefusalSentence {
+    param([object] $Match, [object] $Decision)
+
+    $reasons = @(foreach ($creep in Get-Rows -Text $Decision.Text -Name 'refused') {
+        $phrase = Get-CreepPhrase -Match $Match -Creep $creep
+
+        switch ($creep[5]) {
+            'danger' { "$phrase costs more than it brings" }
+            'late'   { "$phrase is dead before a hit of its own can land" }
+            'strong' { "$phrase does not get weak enough to be taken soon" }
+            'unsure' { "a hit would take $phrase too seldom for what it costs" }
+        }
+    })
+
+    return $reasons ? "takes no creep, because $(Join-Words -Words $reasons)." : 'takes no creep, because it sees none that gets weak enough soon.'
+}
+
 # Returns What A Decision About The Creeps Says
+# The Bot Weighs Whole Orders Of Hits, So The Creeps That Come Later Are Part Of What It Has Chosen, And Not What It Has Passed Over
 function Get-CreepSentence {
     param([object] $Match, [object] $Player, [object] $Decision)
+
+    switch ($Decision.Choice) {
+        'none' { return Get-RefusalSentence -Match $Match -Decision $Decision }
+        'home' { return 'leaves the creeps alone on its way home.' }
+    }
 
     $creeps = @(Get-Rows -Text $Decision.Text -Name 'creeps')
 
@@ -371,17 +405,32 @@ function Get-CreepSentence {
         return 'has another creep in mind.'
     }
 
-    $phrases = @($creeps | ForEach-Object { "the $(Get-UnitName -Match $Match -Type $_[0]) with $($_[1]) health (worth $(Format-Worth (ConvertTo-Number $_[3]))$((ConvertTo-Number $_[4]) -gt 0 ? ", for damage that costs $(Format-Worth (ConvertTo-Number $_[4]))" : ''))" })
-    $isPreparing = (Get-CreepChoice $Decision.Choice) -eq 'prepare'
-    $verb = $isPreparing ? 'hits' : (Test-OwnUnit -Player $Player -Type $creeps[0][0]) ? 'wants to deny' : 'wants the last hit on'
-    $landing = $creeps[0][5]
-    $sentence = "$verb $($phrases[0])$($landing ? " in $(Format-Seconds ([Math]::Max(0, [int] $landing)))" : '')$($isPreparing ? ', to take it with a later hit' : '')$((Get-Field -Text $Decision.Text -Name 'rivals') ? ', before an enemy hero can' : '')."
+    $landing = [Math]::Max(0, [int] $creeps[0][5])
+    $creep = "$(Get-CreepPhrase -Match $Match -Creep $creeps[0]) in $(Format-Seconds $landing)"
+    $rival = Get-Field -Text $Decision.Text -Name 'rival'
+    # The Bot Looks Ahead In Steps, So It Cannot Tell Such Times Apart
+    $order = [Math]::Abs([int] $rival - $landing) -le 100 ? 'at about the same time' : [int] $rival -lt $landing ? 'first' : 'too, but not before that'
 
-    if ($phrases.Count -gt 1) {
-        $sentence += " Other choices are $(Join-Words -Words $phrases[1..($phrases.Count - 1)])."
+    if ((Get-CreepChoice $Decision.Choice) -eq 'prepare') {
+        "wants to hit $creep, to take it with a later hit.$($rival ? " An enemy hero could take it in $(Format-Seconds $rival)." : '')"
     }
 
-    return $sentence + (Get-ErrorPhrase $Decision.Text)
+    else {
+        "$((Test-OwnUnit -Player $Player -Type $creeps[0][0]) ? 'wants to deny' : 'wants the last hit on') $creep.$($rival ? " An enemy hero could take it $order, in $(Format-Seconds $rival)." : '')"
+    }
+
+    $later = @($creeps | Select-Object -Skip 1 | Where-Object { $_.Count -gt 5 } | ForEach-Object { "$(Get-CreepPhrase -Match $Match -Creep $_) in $(Format-Seconds $_[5])" })
+    $leftOut = @($creeps | Where-Object { $_.Count -eq 5 } | ForEach-Object { Get-CreepPhrase -Match $Match -Creep $_ })
+
+    if ($later) {
+        "After that, it wants $(Join-Words -Words $later): it expects the most in all from this order."
+    }
+
+    if ($leftOut) {
+        "It leaves out $(Join-Words -Words $leftOut)."
+    }
+
+    Get-ErrorPhrase $Decision.Text
 }
 
 # Returns What A Place Brings And Costs, And Because Of Whom
@@ -661,7 +710,7 @@ function Get-DecisionSentence {
     $sentence = switch ($Decision.Subject) {
         'heroes'   { return }
         'pictures' { return }
-        'creep'    { if ((Get-CreepChoice $Decision.Choice) -eq 'none') { return }; Get-CreepSentence -Match $Match -Player $Player -Decision $Decision }
+        'creep'    { (Get-CreepSentence -Match $Match -Player $Player -Decision $Decision | Where-Object { $_ }) -join ' ' }
         'place'    { Get-PlaceSentence -Match $Match -Decision $Decision }
         'health'   { Get-HealthSentence -Decision $Decision }
         'way'      { "takes the way home $($Decision.Choice -eq 'around' ? 'around the danger' : 'straight ahead'), and expects it to cost $(Format-Worth (ConvertTo-Number (Get-Field -Text $Decision.Text -Name 'cost')))." }
@@ -1000,7 +1049,7 @@ function Get-Scene {
         if ($decisions[$subject] -and ($subject -ne 'way' -or $decisions.health.Choice -in 'home', 'flee')) {
             $sentence = Get-DecisionSentence -Match $Match -Player $Player -Decision $decisions[$subject]
 
-            "--     At $(ConvertTo-MatchClock $decisions[$subject].Time): It $($sentence ?? 'takes no creep.')"
+            "--     At $(ConvertTo-MatchClock $decisions[$subject].Time): It $sentence"
         }
     }
 
@@ -1092,7 +1141,7 @@ function Get-SceneComparison {
 
     foreach ($decision in $Match.Decisions.GetRange($Match.Decisions.IndexOf($begin), $Match.Decisions.IndexOf($end) - $Match.Decisions.IndexOf($begin))) {
         if ($decision.Player -eq $player.Number -and $decision.Subject -in 'creep', 'place', 'health', 'way') {
-            "    It $((Get-DecisionSentence -Match $Match -Player $player -Decision $decision) ?? 'takes no creep.')"
+            "    It $(Get-DecisionSentence -Match $Match -Player $player -Decision $decision)"
         }
     }
 

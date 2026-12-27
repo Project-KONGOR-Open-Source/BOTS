@@ -43,6 +43,15 @@ local function FollowLog(bot)
     end
 end
 
+-- Returns The First Line In Which A Bot Means To Take A Creep
+local function FindTaking(Read)
+    for _, text in ipairs(Read('creep')) do
+        if text:find('^creep take#') then
+            return text
+        end
+    end
+end
+
 -- Returns The Pictures That A Bot Has Written, One By One, With The Name Of Each Group Of Units Where The Log Has Its Number
 local function ReadPictures(Read)
     local pictures = {}
@@ -372,6 +381,153 @@ function checks.Decisions_Tell_What_The_Bot_Went_By()
 
     if GetNumbers(text, 'worth') <= 0 then
         error('the way home is worth ' .. GetValue(text, 'worth') .. ', and the hero takes it')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Creeps_That_Come_Later_Are_Told_Apart_From_Those_Left_Out()
+    local hero = SendToArena(object)
+    local Read, NotePlan = FollowLog(object), object.journal.NotePlan
+    local plan, planTime
+
+    Replace(object.brain, 'Act', DoNothing)
+    -- The Plan Behind The First Line
+    Replace(object.journal, 'NotePlan', function(...)
+        NotePlan(...)
+
+        if plan == nil and FindTaking(Read) ~= nil then
+            plan, planTime = ..., HoN.GetGameTime()
+        end
+    end)
+
+    local places = { east * 350, east * 350 + north * 100, east * 350 - north * 100 }
+    local descriptions = {}
+
+    for _, place in ipairs(places) do
+        table.insert(descriptions, { team = GetEnemyTeam(), kind = 'Ranged', position = arena + place })
+    end
+
+    -- The Hero Has No More Swings Within Its Forecast Than To Take Two Of Them
+    local LookAround = object.farming.Plan
+
+    Replace(object.farming, 'Plan', function() return {} end)
+
+    local creeps, creepIDs = SpawnCreeps(descriptions)
+
+    for index, share in ipairs { 0.7, 0.7, 3.5 } do
+        LowerHealth(creeps[index], creepIDs[index], object.attack.GetDamage(hero, creeps[index]) * share)
+    end
+
+    object.farming.Plan = LookAround
+    WaitFor('the plan', 5, function() return plan ~= nil end)
+
+    local rows = {}
+
+    for typeName, health, landing in GetValue(FindTaking(Read), 'creeps'):gmatch('([%w_]+),(%d+),%d+,%d+,%d+,?(%d*)') do
+        table.insert(rows, { typeName = typeName, health = tonumber(health), landing = tonumber(landing) })
+    end
+
+    Expect('the creeps in the line', #rows, 3)
+    Expect('the swings of the plan', #plan, 2)
+
+    for index = 1, 2 do
+        Expect('when hit ' .. index .. ' lands', rows[index].landing, plan[index].landingTime - planTime)
+    end
+
+    Expect('when the creep is hit that is left out', rows[3].landing, nil)
+    Expect('the health of the creep that is left out', rows[3].health, math.floor(creeps[3]:GetHealth() + 0.5))
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Enemy_Hero_That_Could_Take_The_Creep_Is_Told_With_When()
+    local rival = GetBots(GetEnemyTeam())[1]
+    local rivalID = Testing.GetPlayerHeroIndex(rival:GetPlayerID())
+
+    -- Has An Enemy Hero Stand This Far From A Creep That Both Can Take, And Returns When The Bot Says That It Could Do So, And When The Own Hit Lands
+    local function TemptBoth(distance)
+        SendToArena(object)
+        Replace(object.brain, 'Act', DoNothing)
+
+        local place = arena + east * (350 + distance)
+
+        Testing.SetPosition(rivalID, place.x, place.y)
+        Testing.OrderHold(rivalID)
+
+        for _ = 1, 10 do
+            coroutine.yield()
+        end
+
+        local Read = FollowLog(object)
+        local _, creepID = TemptHero(object)
+        -- A Choice That Has Changed A Lot Before Is Told Only Once It Has Settled
+        local text = WaitFor('the line about the creep', 5, function() return FindTaking(Read) end)
+
+        Testing.Delete(creepID)
+
+        return tonumber(GetValue(text, 'rival')), tonumber(GetValue(text, 'creeps'):match('^[%w_]+,%d+,%d+,%d+,%d+,(%d+)'))
+    end
+
+    local rivalTime, ownTime = TemptBoth(100)
+
+    -- Nobody Knows Whether A Hero That Stands Ready Has Begun Its Swing Already
+    Expect('when a hero beside the creep could take it', rivalTime, 0)
+
+    rivalTime, ownTime = TemptBoth(900)
+
+    if rivalTime == nil or rivalTime <= ownTime then
+        error('a hero that has to walk could take the creep after ' .. tostring(rivalTime) .. ' milliseconds, and the own hit lands after ' .. ownTime)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Creep_That_Is_Not_Taken_Is_Told_With_The_Reason()
+    local hero = SendToArena(object)
+
+    Replace(object.brain, 'Act', DoNothing)
+    Replace(object.health, 'Decide', DoNothing)
+
+    -- Puts A Creep Beside The Hero That Has This Share Of The Damage Of A Hit As Its Health, And Returns The Last Line About Creeps
+    local function LookAtCreep(share)
+        local Read, Plan = FollowLog(object), object.farming.Plan
+
+        object.farming.Plan = function() return {} end
+
+        local creeps, creepIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 350 } }
+
+        LowerHealth(creeps[1], creepIDs[1], object.attack.GetDamage(hero, creeps[1]) * share)
+        object.farming.Plan = Plan
+        -- What The Bot Has Decided Before Must Not Be The Same
+        object.journal.Note('creep', 'before')
+
+        for _ = 1, 40 do
+            coroutine.yield()
+        end
+
+        local texts, kind = Read('creep'), creeps[1]:GetTypeName()
+
+        Testing.Delete(creepIDs[1])
+
+        return texts[#texts], kind
+    end
+
+    local text, kind = LookAtCreep(6)
+
+    Expect('what the bot does with a creep that is far too strong', text:match('^creep (%S+)'), 'none')
+    Expect('the creep that is refused', GetValue(text, 'refused'), nil)
+
+    -- Its Place Costs More Than The Creep Brings
+    Replace(object.positioning, 'GetLoss', function() return 5000 end)
+
+    text, kind = LookAtCreep(0.7)
+
+    local typeName, worth, loss, reason = text:match('^creep none.* refused:([%w_]+),%d+,%d+,(%d+),(%d+),(%a+)')
+
+    Expect('the creep that is too dangerous', typeName, kind)
+    Expect('what it would cost', loss, '5000')
+    Expect('why it is not taken', reason, 'danger')
+
+    if tonumber(worth) <= 0 then
+        error('the creep that is refused is worth ' .. worth)
     end
 end
 
