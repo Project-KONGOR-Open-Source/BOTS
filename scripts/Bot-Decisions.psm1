@@ -20,6 +20,7 @@ $lossReasons = @{
     level   = @{ Sentence = 'Its own hit {0}, and its level delays this one by {3}.'; Cause = 'because the level of the bot makes it swing late' }
     flying  = @{ Sentence = 'Its own shot was in the air already, and {0}.'; Cause = 'while the bot''s own shot was in the air' }
     begun   = @{ Sentence = 'Its own swing had begun, and its hit {0}.'; Cause = 'during the bot''s own swing' }
+    prepare = @{ Sentence = 'It meant to wound the creep first, and the hit that was to take it {0}.'; Cause = 'while the bot still had to wound it' }
     walking = @{ Sentence = 'It still had to come {2} units closer, {1}.'; Cause = 'while the bot still had to walk to it' }
     waiting = @{ Sentence = 'It had not begun its swing yet, {1}.'; Cause = 'before the bot began its swing' }
 }
@@ -644,8 +645,9 @@ function Get-Loss {
 
     $text = $Decision.Text
     $kill = Find-Kill -Match $Match -Decision $Decision
-    $plan = Get-Field -Text $text -Name 'plan'
     $hit = Get-Field -Text $text -Name 'hit'
+    # Once Its Shot Is In The Air, A Bot Plans For The Next Creep
+    $plan = $hit -eq 'flying' ? 'take' : (Get-Field -Text $text -Name 'plan')
     # The Bot Counts From The Moment At Which It Writes, And The Reader From The Death Of The Creep
     $late = [int] (Get-Field -Text $text -Name 'late') + ($kill ? $Decision.Time - $kill.Time : 0)
     $delay = [int] ((Get-Field -Text $text -Name 'errors') -split ',')[0]
@@ -661,6 +663,7 @@ function Get-Loss {
     $reason = $hit -eq 'none' -and $plan -in 'home', 'other', 'none' ? $plan
         : $delay -gt 0 -and $late -gt 0 -and $late -le $delay ? 'level'
         : $hit -in 'flying', 'begun' ? $hit
+        : $plan -eq 'prepare' ? $plan
         : $missing ? 'walking'
         : 'waiting'
 

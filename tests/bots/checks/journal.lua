@@ -947,6 +947,43 @@ function checks.Lost_Creep_Is_Told_With_The_Plan_For_Others()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Lost_Creep_Is_Not_Told_With_A_Hit_That_Only_Wounds_It()
+    local hero = SendToArena(object)
+    local Plan = object.farming.Plan
+
+    -- Loses A Creep That The Hero Has To Hit Twice At A Moment Of Its First Swing, And Returns What The Bot Writes About It
+    local function LoseCreep(HasCome)
+        Replace(object.farming, 'Plan', function() return {} end)
+
+        local creeps, creepIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 350 } }
+
+        LowerHealth(creeps[1], creepIDs[1], object.attack.GetDamage(hero, creeps[1]) * 1.6)
+        object.farming.Plan = Plan
+        WaitFor('the plan to wound the creep', 5, function() return object.brain.plan[1] ~= nil and not object.brain.plan[1].takes end)
+        WaitFor('the moment', 5, function() return HasCome(creeps[1]) end)
+
+        for _ = 1, object.sight.lookingInterval do
+            coroutine.yield()
+        end
+
+        local Read = FollowLog(object)
+
+        KillCreep(creeps[1], creepIDs[1])
+        WaitFor('the hero to be ready', 5, function() return hero:IsAttackReady() end)
+
+        return Read('mistake')[1]
+    end
+
+    local text = LoseCreep(function(creep) return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creep end)
+
+    Expect('how far the hit was that was to take the creep, in the swing of the one before', GetValue(text, 'hit'), 'none')
+    Expect('what the hero meant to do in its first swing', GetValue(text, 'plan'), 'prepare')
+
+    text = LoseCreep(function() return hero:GetAttackTiming().impactTime == nil and hero:GetAttackTiming().readyTime ~= nil end)
+    Expect('how far the hit was that was to take the creep, after the shot of the one before', GetValue(text, 'hit'), 'none')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Way_Home_That_Costs_More_Is_Told()
     local hero, heroID = SendToArena(object)
 

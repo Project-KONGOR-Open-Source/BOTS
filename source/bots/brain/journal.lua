@@ -605,7 +605,7 @@ end
 -- What Went Otherwise Than Planned
 -----------------------------------------------------------------------------
 
--- Returns What The Hero Was Doing When It Lost A Creep: What It Meant To Do, How Far Its Hit Had Come, In How Many Milliseconds From Now That Would Have Landed, How Far The Hero Still Had To Walk, And How Often It Had Hit The Creep Before
+-- Returns What The Hero Was Doing When It Lost A Creep: What It Meant To Do, How Far The Hit Had Come That Was To Take It, In How Many Milliseconds From Now That Would Have Landed, How Far The Hero Still Had To Walk, And How Often It Had Hit The Creep Before
 local function DescribeLoss(want)
     local hero = object:GetHeroUnit()
     local missing = Vector3.Distance2D(hero:GetPosition(), Vector3.Create(want.x, want.y)) - want.reach
@@ -627,6 +627,13 @@ local function FollowShot(want, heroActor)
     if heroActor.time - launchedTime <= 2 * object.sight.lookingInterval * stepLength and (want.hitTime == nil or want.hitTime < launchedTime - stepLength) then
         want.launchedTime = launchedTime
     end
+end
+
+-- Returns Whether The Hero Swings At A Creep Now To Take It, And Not Only To Wound It
+local function IsTaking(unit, heroActor)
+    local swing = object.brain.plan ~= nil and object.brain.plan[1] or nil
+
+    return heroActor ~= nil and heroActor.hitStep ~= nil and heroActor.targetUnit == unit and (swing == nil or swing.target ~= unit or swing.takes)
 end
 
 -- Returns Whether The Hero Has Taken A Creep That Has Died, Which It Has If The Game Counts Another Creep For It Just After Its Hit
@@ -702,7 +709,7 @@ local function FollowCreeps(hero, heroActor, now)
             wanted[unit] = not HasTaken(want, now) and want or nil
         else
             FollowShot(want, heroActor)
-            want.isSwungAt = heroActor ~= nil and heroActor.hitStep ~= nil and heroActor.targetUnit == unit
+            want.isSwungAt = IsTaking(unit, heroActor)
         end
     end
 end
