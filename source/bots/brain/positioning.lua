@@ -82,8 +82,8 @@ local focus, focusLane, jumpedTo, jumpedTime
 -- Where The Hero Goes Back To From Every Place Sooner Or Later
 local retreat
 
--- Where The Hero Is After Each Piece Of The Way That Is Judged, And When
-local piecesX, piecesY, pieceTimes = {}, {}, {}
+-- Where The Hero Is After Each Piece Of The Way That Is Judged, When, And How Long It Walks On That Piece
+local piecesX, piecesY, pieceTimes, pieceDurations = {}, {}, {}, {}
 
 -----------------------------------------------------------------------------
 -- What The Hero Loses At A Place
@@ -381,22 +381,39 @@ function positioning.IsChased()
     return now - chasedTime < chasingTime
 end
 
--- Returns How Much Damage The Hero Takes At Most On A Straight Way That It Begins At This Time, And How Much It Takes On Average, Which Tells Two Ways Apart That Are Both Deadly
-function positioning.GetDamageOnWay(from, to, startTime)
-    local distance = Vector3.Distance2D(from, to)
-    local pieceCount = max(1, ceil(distance / pieceLength))
-    local pieceTime = distance / pieceCount / heroSpeed
-    local fromX, fromY = from.x, from.y
-    local stepX, stepY = (to.x - fromX) / pieceCount, (to.y - fromY) / pieceCount
-    local highest, average = 0, 0
+-- Returns How Long The Hero Is In The Reach Of Towers That Nobody Of The Team Sees While It Walks Straight From One Place To Another
+local function GetTimeUnderUnseenTowers(fromX, fromY, toX, toY)
+    local time = 0
 
-    if PassesUnseenTower(fromX, fromY, to.x, to.y) then
-        return huge, huge
+    for _, tower in ipairs(unseenTowers) do
+        local beginning, ending = FindReachOnWay(fromX, fromY, toX, toY, tower.x, tower.y, tower.reach)
+
+        time = time + (beginning ~= nil and (ending - beginning) / heroSpeed or 0)
     end
 
+    return time
+end
+
+-- Returns How Much Damage The Hero Takes At Most On A Way That It Begins At This Time, From Corner To Corner, And How Much It Takes On Average, Which Tells Two Ways Apart That Are Both Deadly
+-- Nobody Knows How Much A Tower Does That Nobody Sees, So The Way Is Deadly Then, And Every Millisecond In The Reach Of The Tower Counts For A Point Of Damage On Average
+function positioning.GetDamageOnWay(way, startTime)
+    local highest, average = 0, 0
+    local unseenTime, count, time = 0, 0, startTime
+
     -- The Same For Every Danger, And Plain Numbers, Since Vectors Would Be Dear Here
-    for index = 1, pieceCount do
-        piecesX[index], piecesY[index], pieceTimes[index] = fromX + stepX * index, fromY + stepY * index, startTime + index * pieceTime
+    for corner = 2, #way do
+        local fromX, fromY, toX, toY = way[corner - 1].x, way[corner - 1].y, way[corner].x, way[corner].y
+        local distance = sqrt((toX - fromX) ^ 2 + (toY - fromY) ^ 2)
+        local pieceCount = max(1, ceil(distance / pieceLength))
+        local pieceTime = distance / pieceCount / heroSpeed
+        local stepX, stepY = (toX - fromX) / pieceCount, (toY - fromY) / pieceCount
+
+        for index = 1, pieceCount do
+            count, time = count + 1, time + pieceTime
+            piecesX[count], piecesY[count], pieceTimes[count], pieceDurations[count] = fromX + stepX * index, fromY + stepY * index, time, pieceTime
+        end
+
+        unseenTime = unseenTime + GetTimeUnderUnseenTowers(fromX, fromY, toX, toY)
     end
 
     for _, danger in ipairs(dangers) do
@@ -405,14 +422,14 @@ function positioning.GetDamageOnWay(from, to, startTime)
         -- Whoever Attacks The Hero Already Goes Along With It, Wherever It Turns
         local nearestGap = danger.isAttacking and not danger.actor.isBuilding and max(0, sqrt((heroX - danger.x) ^ 2 + (heroY - danger.y) ^ 2) - danger.corner) or huge
 
-        for index = 1, pieceCount do
-            local time = pieceTimes[index]
-            local gap = max(0, sqrt((piecesX[index] - danger.x - danger.speedX * (time - now)) ^ 2 + (piecesY[index] - danger.y - danger.speedY * (time - now)) ^ 2) - danger.corner)
+        for index = 1, count do
+            local pieceTime = pieceTimes[index]
+            local gap = max(0, sqrt((piecesX[index] - danger.x - danger.speedX * (pieceTime - now)) ^ 2 + (piecesY[index] - danger.y - danger.speedY * (pieceTime - now)) ^ 2) - danger.corner)
 
             gap = min(gap, nearestGap)
 
-            if gap <= danger.limit and FindTurningTime(danger, gap) <= time then
-                noticedTime = noticedTime + pieceTime
+            if gap <= danger.limit and FindTurningTime(danger, gap) <= pieceTime then
+                noticedTime = noticedTime + pieceDurations[index]
             end
         end
 
@@ -420,7 +437,7 @@ function positioning.GetDamageOnWay(from, to, startTime)
         average = average + danger.damage * noticedTime / danger.cooldown
     end
 
-    return highest, average
+    return unseenTime > 0 and huge or highest, average + unseenTime
 end
 
 -- Takes In Who Could Attack The Hero, Which Is To Be Called In Every Frame Before The Questions About Places
