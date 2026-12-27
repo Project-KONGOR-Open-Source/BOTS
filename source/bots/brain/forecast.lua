@@ -146,11 +146,14 @@ local function Decide(actor, step)
             end
 
             -- A Tower That Had Nothing To Do May Notice A Creep Only When It Looks Around The Next Time
-            if actor.isIdle and not actor.isStrongest then
+            if actor.isIdle then
                 actor.isIdle, playedCourse.isCertain = false, false
-                Schedule(actor, step + lookingSteps)
 
-                return
+                if not actor.isStrongest then
+                    Schedule(actor, step + lookingSteps)
+
+                    return
+                end
             end
 
             actor.foe = foe
@@ -184,12 +187,12 @@ local function Decide(actor, step)
     end
 
     -- Whoever Has To Walk Can Be Held Up By Others Who Stand In The Way
-    local isLate = actor.walkStep ~= nil and actor.stride > 0 and not actor.isStrongest
+    local canBeLate = actor.walkStep ~= nil and actor.stride > 0
 
     Stand(actor, x, y)
+    playedCourse.isCertain = playedCourse.isCertain and not canBeLate
 
-    if isLate then
-        playedCourse.isCertain = false
+    if canBeLate and not actor.isStrongest then
         Schedule(actor, step + lookingSteps)
     elseif actor.readyStep > step then
         Schedule(actor, actor.readyStep)
@@ -346,7 +349,7 @@ local function PlayOut(future, isOwnSideStrongest, isOtherSideStrongest)
         if actor.isPlayers and actor.turnStep ~= nil then
             local isAttacking = IsAttackingCreep(actor, scene)
 
-            playedCourse.isCertain = playedCourse.isCertain and not isAttacking
+            playedCourse.isCertain = playedCourse.isCertain and (arePlayersLeftOut or not isAttacking)
 
             if not isAttacking or not actor.isStrongest or actor.unit == future.attackingHero or arePlayersLeftOut then
                 actor.turnStep = nil
