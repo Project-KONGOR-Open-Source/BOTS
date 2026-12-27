@@ -12,6 +12,28 @@ $lastSeconds = 10
 
 $teamNames = @{ 1 = 'Legion'; 2 = 'Hellbourne' }
 
+# Why A Bot Has Lost A Creep, In A Sentence About One Creep And As A Part Of One About Many; The Sentence Takes When The Hit Of The Bot Would Have Landed, The Same Behind "and" Or "although", How Far It Still Had To Walk, And How Long Its Level Delays It
+$lossReasons = @{
+    home    = @{ Sentence = 'It was going home, and left the creeps alone.'; Cause = 'after the bot had decided to go home' }
+    other   = @{ Sentence = 'It had given this one up, to hit another creep instead.'; Cause = 'after the bot had given it up for another creep' }
+    none    = @{ Sentence = 'It had given this one up, and meant to take no creep at all.'; Cause = 'after the bot had decided to take no creep' }
+    level   = @{ Sentence = 'Its own hit {0}, and its level delays this one by {3}.'; Cause = 'because the level of the bot makes it swing late' }
+    flying  = @{ Sentence = 'Its own shot was in the air already, and {0}.'; Cause = 'while the bot''s own shot was in the air' }
+    begun   = @{ Sentence = 'Its own swing had begun, and its hit {0}.'; Cause = 'during the bot''s own swing' }
+    walking = @{ Sentence = 'It still had to come {2} units closer, {1}.'; Cause = 'while the bot still had to walk to it' }
+    waiting = @{ Sentence = 'It had not begun its swing yet, {1}.'; Cause = 'before the bot began its swing' }
+}
+
+# What A Bot Meant To Do When It Lost A Creep
+$intentions = @{
+    take    = 'taking this creep next'
+    prepare = 'wounding this creep first'
+    later   = 'hitting another creep before this one'
+    other   = 'hitting another creep instead'
+    none    = 'taking no creep'
+    home    = 'going home'
+}
+
 # ---------------------------------------------------------------------------
 # Times And Names
 # ---------------------------------------------------------------------------
@@ -354,8 +376,8 @@ function Test-OwnUnit {
     return $Type -match "_$($teamNames[$Player.Team])"
 }
 
-# Returns A Choice About A Creep In A Few Words
-function Get-CreepChoice {
+# Returns The Kind Of A Choice, Without The Creep Or The Item That It Is About
+function Get-ChoiceKind {
     param([string] $Choice)
 
     return ($Choice -split '#')[0]
@@ -411,7 +433,7 @@ function Get-CreepSentence {
     # The Bot Looks Ahead In Steps, So It Cannot Tell Such Times Apart
     $order = [Math]::Abs([int] $rival - $landing) -le 100 ? 'at about the same time' : [int] $rival -lt $landing ? 'first' : 'too, but not before that'
 
-    if ((Get-CreepChoice $Decision.Choice) -eq 'prepare') {
+    if ((Get-ChoiceKind $Decision.Choice) -eq 'prepare') {
         "wants to hit $creep, to take it with a later hit.$($rival ? " An enemy hero could take it in $(Format-Seconds $rival)." : '')"
     }
 
@@ -510,9 +532,7 @@ function Get-LevelSentence {
 function Get-ChoicePhrase {
     param([string] $Subject, [string] $Choice)
 
-    $kind = ($Choice -split '#')[0]
-
-    switch ("$Subject $kind") {
+    switch ("$Subject $(Get-ChoiceKind $Choice)") {
         'creep take'     { return 'taking a creep' }
         'creep prepare'  { return 'wounding a creep first' }
         'creep none'     { return 'taking none' }
@@ -574,13 +594,16 @@ function Get-MistakeTime {
     return $kill ? $kill.Time : $Decision.Time
 }
 
-# Returns What Happened To A Creep That A Bot Has Lost: Who Took It, And How Far The Bot Was With Its Own Hit, Or Nothing If The Match Server Says That The Bot Took It Itself
+# Returns What Happened To A Creep That A Bot Has Lost: Who Took It, What The Bot Meant To Do, And How Far It Was With Its Own Hit, Or Nothing If The Match Server Says That The Bot Took It Itself
 function Get-Loss {
     param([object] $Match, [object] $Player, [object] $Decision)
 
     $text = $Decision.Text
     $kill = Find-Kill -Match $Match -Decision $Decision
-    $late = [int] (Get-Field -Text $text -Name 'late')
+    $plan = Get-Field -Text $text -Name 'plan'
+    $hit = Get-Field -Text $text -Name 'hit'
+    # The Bot Counts From The Moment At Which It Writes, And The Reader From The Death Of The Creep
+    $late = [int] (Get-Field -Text $text -Name 'late') + ($kill ? $Decision.Time - $kill.Time : 0)
     $delay = [int] ((Get-Field -Text $text -Name 'errors') -split ',')[0]
     $missing = Get-Field -Text $text -Name 'missing'
 
@@ -590,15 +613,14 @@ function Get-Loss {
 
     $taker = -not $kill ? 'unknown' : $null -ne $kill.Player ? ($Match.Players[$kill.Player].Team -eq $Player.Team ? 'teammate' : $kill.IsDeny ? 'denier' : 'enemy') : $kill.Attacker -match '^Building_' ? 'tower' : 'creeps'
 
-    # The First Of These That Holds Is What Somebody Would Have To Change
-    $reason = (Get-Field -Text $text -Name 'home') ? 'home'
+    # The First Of These That Holds Is What Somebody Would Have To Change; A Bot That Has Given A Creep Up Can Still Have A Hit On The Way
+    $reason = $hit -eq 'none' -and $plan -in 'home', 'other', 'none' ? $plan
         : $delay -gt 0 -and $late -gt 0 -and $late -le $delay ? 'level'
-        : (Get-Field -Text $text -Name 'hit') -eq 'flying' ? 'flying'
-        : (Get-Field -Text $text -Name 'hit') -eq 'begun' ? 'begun'
+        : $hit -in 'flying', 'begun' ? $hit
         : $missing ? 'walking'
         : 'waiting'
 
-    return [pscustomobject] @{ Kill = $kill; Taker = $taker; Reason = $reason; Late = $late; Missing = $missing; Hits = [int] (Get-Field -Text $text -Name 'hits') }
+    return [pscustomobject] @{ Kill = $kill; Taker = $taker; Plan = $plan; Reason = $reason; Late = $late; Delay = $delay; Missing = $missing; Hits = [int] (Get-Field -Text $text -Name 'hits') }
 }
 
 # Returns What Is Wrong When A Bot Has Lost A Creep, In A Sentence
@@ -614,29 +636,20 @@ function Get-LossSentence {
     $type = Get-Field -Text $Decision.Text -Name 'of'
     $creep = "the $(Get-UnitName -Match $Match -Type $type)"
     $taker = $null -ne $loss.Kill.Player ? $Match.Players[$loss.Kill.Player].Label : $loss.Kill ? (Get-UnitPhrase -Match $Match -Type $loss.Kill.Attacker) : $null
-    $later = $loss.Late -gt 0 ? "would have landed $(Format-Seconds $loss.Late -Exact) later" : 'was due at that moment'
-    # A Hit That Was Due Without A Swing Was Planned Too Late, Or Given Up
-    $planned = $loss.Late -gt 0 ? "and its own hit $later" : 'although its own hit had been planned for that moment'
-
-    $reason = switch ($loss.Reason) {
-        'home'    { 'It was on its way home.' }
-        'level'   { "Its own hit $later, and its level delays this one by $(Format-Seconds (((Get-Field -Text $Decision.Text -Name 'errors') -split ',')[0]) -Exact)." }
-        'flying'  { "Its own shot was in the air already, and $later." }
-        'begun'   { "Its own swing had begun, and its hit $later." }
-        'walking' { "It still had to come $($loss.Missing) units closer, $planned." }
-        'waiting' { "It had not begun its swing yet, $planned." }
-    }
-
+    $landing = $loss.Late -gt 0 ? "would have landed $(Format-Seconds $loss.Late -Exact) later" : $loss.Late -lt 0 ? "had been due $(Format-Seconds (-$loss.Late) -Exact) earlier" : 'was due at that moment'
+    $hit = "$($loss.Late -gt 0 ? 'and' : 'although') its own hit $landing"
+    $reason = $lossReasons[$loss.Reason].Sentence -f $landing, $hit, $loss.Missing, (Format-Seconds $loss.Delay -Exact)
+    $order = $loss.Plan -eq 'later' ? " It meant to hit another creep before this one." : ''
     $hits = $loss.Hits -gt 0 ? " It had hit the creep $(Format-Count $loss.Hits) before." : ''
 
-    return "loses $creep, which was worth $(Format-Worth (ConvertTo-Number (Get-Field -Text $Decision.Text -Name 'worth'))) to it$($taker ? ", to $taker$($loss.Taker -eq 'denier' ? ', who denies it' : '')" : ''). $reason$hits"
+    return "loses $creep, which was worth $(Format-Worth (ConvertTo-Number (Get-Field -Text $Decision.Text -Name 'worth'))) to it$($taker ? ", to $taker$($loss.Taker -eq 'denier' ? ', who denies it' : '')" : ''). $reason$order$hits"
 }
 
 # Returns What A Bot Wrote When Something Went Otherwise Than Planned, As A Sentence, Or Nothing If It Went Well After All
 function Get-MistakeSentence {
     param([object] $Match, [object] $Player, [object] $Decision)
 
-    switch (($Decision.Choice -split '#')[0]) {
+    switch (Get-ChoiceKind $Decision.Choice) {
         'creep' {
             return Get-LossSentence -Match $Match -Player $Player -Decision $Decision
         }
@@ -853,11 +866,13 @@ function Get-Mistakes {
             continue
         }
 
-        if ($decision.Time -lt $From -or $decision.Time -gt $To) {
+        $time = Get-MistakeTime -Match $Match -Decision $decision
+
+        if ($time -lt $From -or $time -gt $To) {
             continue
         }
 
-        $kind, $number = $decision.Choice -split '#'
+        $kind = Get-ChoiceKind $decision.Choice
         $loss = $kind -eq 'creep' ? (Get-Loss -Match $Match -Player $player -Decision $decision) : $null
 
         # The Bot Took The Creep Itself After All
@@ -865,26 +880,16 @@ function Get-Mistakes {
             continue
         }
 
-        $row = [pscustomobject] @{ Kind = $kind; Cause = $null; Before = $null; Late = $null; Time = $decision.Time; Player = $player; Match = $Match; Decision = $decision }
+        $row = [pscustomobject] @{ Kind = $kind; Cause = $null; Before = $null; Late = $null; Time = $time; Player = $player; Match = $Match; Decision = $decision }
 
         switch ($kind) {
             'creep' {
-
                 $taker = @{ enemy = 'an enemy hero took it'; denier = 'an enemy hero denied it'; teammate = 'a teammate took it'; tower = 'a tower took it'; creeps = 'other creeps took it'; unknown = 'it died' }[$loss.Taker]
-                $reason = @{
-                    home    = 'while the bot was on its way home'
-                    level   = 'because the level of the bot makes it swing late'
-                    flying  = 'while the bot''s own shot was in the air'
-                    begun   = 'during the bot''s own swing'
-                    walking = 'while the bot still had to walk to it'
-                    waiting = 'before the bot began its swing'
-                }[$loss.Reason]
-
                 $row.Kind = $loss.Taker -eq 'teammate' ? 'teammate' : 'creep'
-                $row.Cause = "$taker $reason"
-                $row.Late = [Math]::Max(0, $loss.Late)
-                $choice = (& $GetDecisionBefore 'creep' ($loss.Kill ? $loss.Kill.Time : $decision.Time - 100)).Choice
-                $row.Before = $choice -eq "take#$number" ? 'taking this creep next' : $choice -eq "prepare#$number" ? 'wounding this creep first' : $choice -match '#' ? 'hitting another creep before this one' : 'giving this creep up'
+                $row.Cause = "$taker $($lossReasons[$loss.Reason].Cause)"
+                # A Hit That Was Given Up Would Not Have Come At All
+                $row.Late = $loss.Reason -in 'home', 'other', 'none' ? $null : [Math]::Max(0, $loss.Late)
+                $row.Before = $intentions["$($loss.Plan)"] ?? 'something that the log does not tell'
             }
 
             'death' {

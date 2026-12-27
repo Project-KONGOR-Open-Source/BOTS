@@ -773,10 +773,20 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Lost_Creep_Is_Told_With_Its_Reason()
     local hero = SendToArena(object)
-    local Act = object.brain.Act
+    local Act, NotePlan = object.brain.Act, object.journal.NotePlan
+    local landingTimes = {}
+
+    -- When The Bot Has Expected The Hit That Takes A Creep To Land, As Of Its Last Plan With It
+    Replace(object.journal, 'NotePlan', function(plan, ...)
+        for _, swing in ipairs(plan) do
+            landingTimes[swing.target] = swing.takes and swing.landingTime or landingTimes[swing.target]
+        end
+
+        NotePlan(plan, ...)
+    end)
 
     -- Loses A Creep At A Moment, And Returns What The Bot Writes About It
-    local function LoseCreep(HasCome)
+    local function LoseCreep(HasCome, plan)
         local Read = FollowLog(object)
         local creep, creepID = TemptHero(object)
 
@@ -789,11 +799,13 @@ function checks.Lost_Creep_Is_Told_With_Its_Reason()
 
         KillCreep(creep, creepID)
 
-        local mistakes = Read('mistake')
+        local mistakes, times = Read('mistake')
 
         Expect('the count of the mistakes', #mistakes, 1)
         Expect('what went wrong', mistakes[1]:match('^mistake (%a+)'), 'creep')
         Expect('which creep was lost', GetValue(mistakes[1], 'of'), creep:GetTypeName())
+        Expect('when the own hit would have landed', times[1] + GetValue(mistakes[1], 'late'), landingTimes[creep] - HoN.GetGameTime() + HoN.GetMatchTime())
+        Expect('what the hero meant to do', GetValue(mistakes[1], 'plan'), plan)
 
         -- The Next Creep Finds The Hero Ready
         WaitFor('the hero to be ready', 5, function() return hero:IsAttackReady() end)
@@ -803,20 +815,28 @@ function checks.Lost_Creep_Is_Told_With_Its_Reason()
 
     Replace(object.brain, 'Act', DoNothing)
 
-    local text = LoseCreep(function() return true end)
+    -- The Bot Makes A New Plan As Soon As A Creep Is Dead, Which Can Be Before The Journal Sees It
+    for frameCount = 1, 2 * object.sight.lookingInterval do
+        for _ = 1, frameCount % object.sight.lookingInterval do
+            coroutine.yield()
+        end
 
-    Expect('what the hero was doing before its swing', GetValue(text, 'hit'), 'none')
-
-    if GetNumbers(text, 'late') < 100 then
-        error('a hit that has not begun would have come only ' .. GetValue(text, 'late') .. ' milliseconds late')
+        Expect('what the hero was doing before its swing', GetValue(LoseCreep(function() return true end, 'take'), 'hit'), 'none')
     end
 
-    object.brain.Act = Act
-    text = LoseCreep(function(creep) return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creep end)
-    Expect('what the hero was doing in its swing', GetValue(text, 'hit'), 'begun')
+    local IsGoingHome = object.health.IsGoingHome
 
-    text = LoseCreep(function() return hero:GetAttackTiming().impactTime == nil and hero:GetAttackTiming().readyTime ~= nil end)
-    Expect('what the hero was doing after its shot', GetValue(text, 'hit'), 'flying')
+    Expect('what a hero on its way home was doing', GetValue(LoseCreep(function()
+        object.health.IsGoingHome = function() return true end
+
+        return true
+    end, 'home'), 'hit'), 'none')
+
+    object.health.IsGoingHome = IsGoingHome
+
+    object.brain.Act = Act
+    Expect('what the hero was doing in its swing', GetValue(LoseCreep(function(creep) return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creep end, 'take'), 'hit'), 'begun')
+    Expect('what the hero was doing after its shot', GetValue(LoseCreep(function() return hero:GetAttackTiming().impactTime == nil and hero:GetAttackTiming().readyTime ~= nil end, 'none'), 'hit'), 'flying')
 
     -- A Creep That The Hero Takes Is No Mistake, And Neither Is One That It Has Given Up Long Ago
     local Read = FollowLog(object)
@@ -844,6 +864,86 @@ function checks.Lost_Creep_Is_Told_With_Its_Reason()
 
     KillCreep(otherCreep, otherID)
     Expect('the mistakes after a creep was given up', #Read('mistake'), 0)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Lost_Creep_Is_Told_With_The_Plan_For_Others()
+    local hero = SendToArena(object)
+    local Plan = object.farming.Plan
+
+    Replace(object.brain, 'Act', DoNothing)
+    Replace(object.farming, 'Plan', Plan)
+
+    -- Loses One Of Two Creeps That The Hero Means To Take, And Returns What It Had Meant To Do Then
+    local function LoseOneOfTwo(ChooseCreep)
+        local descriptions = {}
+
+        for _, place in ipairs { east * 350, east * 350 + north * 150 } do
+            table.insert(descriptions, { team = GetEnemyTeam(), kind = 'Ranged', position = arena + place })
+        end
+
+        object.farming.Plan = function() return {} end
+
+        local creeps, creepIDs = SpawnCreeps(descriptions)
+
+        for index, creep in ipairs(creeps) do
+            LowerHealth(creep, creepIDs[index], object.attack.GetDamage(hero, creep) * 0.7)
+        end
+
+        object.farming.Plan = Plan
+        WaitFor('the plan for both', 5, function() return #object.brain.plan == 2 end)
+
+        for _ = 1, 2 * object.sight.lookingInterval do
+            coroutine.yield()
+        end
+
+        local lost = ChooseCreep()
+        local Read = FollowLog(object)
+
+        for index, creep in ipairs(creeps) do
+            if creep == lost then
+                KillCreep(creep, creepIDs[index])
+            end
+        end
+
+        local text = Read('mistake')[1]
+
+        -- Nobody May Aim At The Other Creep Any More When It Is Gone
+        object.farming.Plan = function() return {} end
+        coroutine.yield()
+
+        for index, creep in ipairs(creeps) do
+            if creep ~= lost then
+                Testing.Delete(creepIDs[index])
+            end
+        end
+
+        for _ = 1, 10 do
+            coroutine.yield()
+        end
+
+        return GetValue(text, 'plan')
+    end
+
+    Expect('the plan when the second creep was lost', LoseOneOfTwo(function() return object.brain.plan[2].target end), 'later')
+
+    Expect('the plan when a creep was lost that was given up', LoseOneOfTwo(function()
+        local first, second = object.brain.plan[1], object.brain.plan[2]
+
+        object.farming.Plan = function() return { first } end
+        coroutine.yield()
+
+        return second.target
+    end), 'other')
+
+    Expect('the plan when no creep was to be taken any more', LoseOneOfTwo(function()
+        local first = object.brain.plan[1]
+
+        object.farming.Plan = function() return {} end
+        coroutine.yield()
+
+        return first.target
+    end), 'none')
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5

@@ -255,6 +255,23 @@ local function DescribeRefused(creeps, refused)
     return parts[1] ~= nil and 'refused:' .. concat(parts, ';') or ''
 end
 
+-- Returns What The Hero Means To Do With A Creep Now: To Go Home Instead ("home"), To Take It Or To Prepare It With Its Next Swing ("take" Or "prepare"), To Do So After Other Creeps ("later"), To Hit Only Others ("other"), Or To Hit None ("none")
+local function GetIntention(unit)
+    local plan = object.brain.plan or {}
+
+    if object.health.IsGoingHome() then
+        return 'home'
+    end
+
+    for index, swing in ipairs(plan) do
+        if swing.target == unit then
+            return index > 1 and 'later' or swing.takes and 'take' or 'prepare'
+        end
+    end
+
+    return plan[1] ~= nil and 'other' or 'none'
+end
+
 -- Takes In What The Hero Means To Do With The Creeps, Of Which "creeps" Has All That Are Worth What They Cost, And "refused" The Others, And Remembers Which Of Them It Means To Take
 function journal.NotePlan(plan, creeps, refused)
     if not isOpen then
@@ -262,6 +279,13 @@ function journal.NotePlan(plan, creeps, refused)
     end
 
     local now, first = HoN.GetGameTime(), plan[1]
+
+    -- The Bot Can Make A New Plan Before It Looks At Who Has Died, And Then The Old One Is Lost
+    for unit, want in pairs(wanted) do
+        if want.intention == nil and unit:IsValid() and unit:IsAlive() == false then
+            want.intention = GetIntention(unit)
+        end
+    end
 
     for _, swing in ipairs(plan) do
         if swing.takes then
@@ -581,14 +605,14 @@ end
 -- What Went Otherwise Than Planned
 -----------------------------------------------------------------------------
 
--- Returns What The Hero Was Doing When It Lost A Creep: How Far Its Hit Had Come, How Much Later That Would Have Landed, How Far The Hero Still Had To Walk, And How Often It Had Hit The Creep Before
+-- Returns What The Hero Was Doing When It Lost A Creep: What It Meant To Do, How Far Its Hit Had Come, In How Many Milliseconds From Now That Would Have Landed, How Far The Hero Still Had To Walk, And How Often It Had Hit The Creep Before
 local function DescribeLoss(want)
     local hero = object:GetHeroUnit()
     local missing = Vector3.Distance2D(hero:GetPosition(), Vector3.Create(want.x, want.y)) - want.reach
     local isFlying = want.launchedTime ~= nil and want.deathTime - want.launchedTime <= flyingTime
 
-    return 'of:' .. want.typeName .. ' at:' .. Round(want.x) .. ',' .. Round(want.y) .. ' worth:' .. Round(want.worth) .. ' hit:' .. (isFlying and 'flying' or want.isSwungAt and 'begun' or 'none')
-        .. ' late:' .. want.landingTime - want.deathTime .. (missing > 0 and ' missing:' .. Round(missing) or '') .. (want.hitCount > 0 and ' hits:' .. want.hitCount or '') .. (object.health.IsGoingHome() and ' home:yes' or '') .. want.errors
+    return 'of:' .. want.typeName .. ' at:' .. Round(want.x) .. ',' .. Round(want.y) .. ' worth:' .. Round(want.worth) .. ' plan:' .. want.intention .. ' hit:' .. (isFlying and 'flying' or want.isSwungAt and 'begun' or 'none')
+        .. ' late:' .. want.landingTime - HoN.GetGameTime() .. (missing > 0 and ' missing:' .. Round(missing) or '') .. (want.hitCount > 0 and ' hits:' .. want.hitCount or '') .. want.errors
 end
 
 -- Notes When The Hero Has Launched A Shot At A Creep At Which It Was Swinging When The Bot Looked Around The Last Time
@@ -673,7 +697,7 @@ local function FollowCreeps(hero, heroActor, now)
             local position = unit:GetPosition()
 
             FollowShot(want, heroActor)
-            want.deathTime, want.isLeftToTeam = now, IsLeftToTeam(hero, unit)
+            want.deathTime, want.isLeftToTeam, want.intention = now, IsLeftToTeam(hero, unit), want.intention or GetIntention(unit)
             want.x, want.y = position ~= nil and position.x or want.x, position ~= nil and position.y or want.y
             wanted[unit] = not HasTaken(want, now) and want or nil
         else
