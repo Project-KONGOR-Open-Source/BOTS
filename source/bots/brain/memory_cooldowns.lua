@@ -4,7 +4,7 @@
 --     enemy           What "memory.lua" Remembers Of It, Of Which Only The "level" Counts Here
 --     things          Its Abilities And Items By Their Names, Each With "typeName", "isItem", And "isThere"
 --                     Further "useTime" And "seenTime", Between Which It Was Used Last, As Far As The Team Knows
---     scene           The States That Were Last Seen On It, As "entries" By Their Names, Each With Its "beginning" And Its "ending"
+--     scene           The States That It Has, As Far As The Team Knows, As "entries" By Their Names, Each With Its "beginning" And Its "ending"
 --     states          The Last State That Has Brought Each Modifier, Also After Its End
 --     setBack         The Names Of All Whose Cooldowns Can End At Any Moment Without Anybody Seeing It, With "any" For Everything; This File Fills It
 --

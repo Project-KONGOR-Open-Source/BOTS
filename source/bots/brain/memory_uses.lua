@@ -3,7 +3,7 @@
 -- Gives Each Enemy That "memory.lua" Knows The Function "IsReady(typeName)", Which Returns Whether The Hero Can Use This Ability Or This Item, As Far As The Team Knows
 -- It Is FALSE If The Hero Is Too Low For The Ability, Or If A Use Was Seen And Even The Shortest Cooldown That It Can Have Had Is Not Over; Whoever Saw Nothing Knows Nothing, So It Is TRUE Then
 --
--- From "memory.lua", This File Takes "enemies" With The Fields "unit", "level", "abilities", And "items" Of Each Enemy
+-- From "memory.lua", This File Takes "enemies" With The Fields "unit", "guessTime", "isDead", "level", "abilities", And "items" Of Each Enemy
 -- From "memory_traces.lua", It Takes "GetTraces", Which Tells What A Use Leaves Behind, And From "memory_cooldowns.lua" How Soon Something Can Be Used Again
 -- "UpdateUses" Looks At Everything Again, And The Team's Brain Calls It In Every Frame After "Update"
 --
@@ -11,6 +11,7 @@
 -- So Does Whatever Something Else Of The Hero, Or A State That An Ally Has Brought, Can Set Back At Any Moment, And Whatever Comes From Something That Was There Before, Such As A Trap
 -- So Does What Can Be Used A Second Time, As Long As The State Lasts That Allows It, Or, If Nobody Can See What Does, As Long As It Can Last At Most
 -- So Does, For A Moment, What Has Something New That Can Change It, Until "knowledge.lua" Has Read Bit By Bit What Comes Of It
+-- A State Is Over Early Only If The Team Has Seen It Go Away On The Unit That It Follows; When It Takes Another Unit For The Hero, Which Can Be A Copy Without That State, It Counts Until Its Time Is Over, Or Until The Hero Dies
 -- An Item That Was Bought Or Handed Over Out Of Sight Is Unknown Until The Hero Is Seen Again
 
 local object = getfenv(0).object
@@ -34,8 +35,13 @@ local users = {}
 -- Who Can Have Left A Trace, By The Name Of The Projectile, The Area, Or The State; Is Worked Out Again Whenever Somebody Has Something New
 local suspects = {}
 
+-- Returns An Empty Table For What Was There At The Last Look, And When That Was; "followTime" Is When The Unit That Is Looked At Was Looked At First, Since The Team Can Follow Another One Later
+local function MakeScene()
+    return { entries = {}, time = 0, followTime = 0 }
+end
+
 -- What Is There At The Moment, And Since When: The Areas Of The Enemy, And The States Of Each Of The Team's Heroes
-local areaScene = { entries = {}, time = 0 }
+local areaScene = MakeScene()
 local ownScenes = {}
 
 -----------------------------------------------------------------------------
@@ -140,7 +146,7 @@ local function AddThing(user, typeName, isItem)
 end
 
 local function AddUser(typeName, enemy)
-    local user = { enemy = enemy, items = {}, level = 0, things = {}, scene = { entries = {}, time = 0 } }
+    local user = { enemy = enemy, items = {}, level = 0, things = {}, scene = MakeScene() }
 
     -- The Last State That Has Brought Each Modifier, Also After Its End
     user.states = {}
@@ -186,14 +192,19 @@ local function Watch(scene, list, time, isWatched)
         local ending = present.remainingTime ~= nil and time + present.remainingTime or huge
 
         if entries[name] == nil or ending > entries[name].ending then
-            entries[name] = { ending = ending, beginning = isWatched and scene.time or -huge }
+            entries[name] = { ending = ending, beginning = isWatched and scene.time or -huge, seenTime = time }
         end
     end
 
     for name, former in pairs(scene.entries) do
-        if entries[name] == nil then
+        local present = entries[name]
+
+        if present ~= nil and present.ending <= former.ending + stepLength then
+            entries[name], former.seenTime = former, time
+        elseif present == nil and former.seenTime >= scene.followTime then
             former.ending = min(former.ending, time)
-        elseif entries[name].ending <= former.ending + stepLength then
+        elseif present == nil and former.ending > time then
+            -- Nobody Has Seen It On This Unit, So Nobody Has Seen It End
             entries[name] = former
         end
     end
@@ -256,8 +267,12 @@ local function LookAtStatesOfEnemy(user, time)
     local scene, unit = user.scene, user.enemy.unit
     local former = scene.entries
 
-    LookAtStates(unit, scene, user, time, scene.unit == unit and scene.time == lastStateTime)
-    scene.unit = unit
+    -- Whoever Had To Guess Cannot Know Whether It Is Still The Same One
+    if scene.unit ~= unit or user.enemy.guessTime > scene.time then
+        scene.unit, scene.followTime = unit, time
+    end
+
+    LookAtStates(unit, scene, user, time, scene.followTime < time and scene.time == lastStateTime)
 
     local hasChanged = false
 
@@ -274,11 +289,39 @@ local function LookAtStatesOfEnemy(user, time)
     end
 end
 
+-- Ends What Was On A Hero When It Dies, Apart From What The Game Lets It Keep
+local function EndStates(user, time)
+    local kept, hasEnded = {}, false
+
+    for name, state in pairs(user.scene.entries) do
+        local definition = HoN.GetDefinition(name)
+
+        if definition and (definition.attributes.deathpersist or ''):lower() == 'true' then
+            kept[name] = state
+        else
+            state.ending, hasEnded = min(state.ending, time), true
+        end
+    end
+
+    if hasEnded then
+        user.scene.entries = kept
+        cooldowns.ApplyGifts(user)
+    end
+end
+
 function memory.UpdateUses()
     local time = HoN.GetGameTime()
 
     for typeName, enemy in pairs(memory.enemies) do
         FollowEnemy(typeName, enemy)
+
+        local user = users[typeName]
+
+        if enemy.isDead and not user.isDead then
+            EndStates(user, time)
+        end
+
+        user.isDead = enemy.isDead
     end
 
     LookAtProjectiles(time)
@@ -292,7 +335,7 @@ function memory.UpdateUses()
         end
 
         for _, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
-            ownScenes[hero] = ownScenes[hero] or { entries = {}, time = 0 }
+            ownScenes[hero] = ownScenes[hero] or MakeScene()
             LookAtStates(hero, ownScenes[hero], false, time, true)
         end
 

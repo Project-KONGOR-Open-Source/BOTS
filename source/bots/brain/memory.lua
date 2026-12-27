@@ -10,6 +10,7 @@
 --     items           The Names Of The Items That It Was Last Seen With, In A New Table Whenever They Are Others
 --     isDead          Whether It Is Dead, Which The Scoreboard Shows As Well
 --     unit            The Unit That The Team Takes For The Hero, Or Nothing While None Is In Sight
+--     guessTime       When The Team Last Had To Guess Which Of Several Units Is The Hero
 --     GetReach(time)  How Far From "position" It Can Be At That Time, In Game Units, With "placeOfDeath" Within It; "math.huge" On A Map Without Wells, Where Nobody Knows Where A Hero Begins Or Comes Back, Until It Is Seen
 --     IsReady(typeName)
 --                     Whether It Can Use This Ability Or This Item, As "memory_uses.lua" Tells
@@ -77,6 +78,7 @@ local function AddEnemy(typeName, time)
 
     -- The Units That Look Like The Hero And Were In Sight In The Last Frame, Each With Whether It Has Turned Out To Be A Copy
     enemy.isCopy = {}
+    enemy.guessTime = 0
 
     -- What It Can Do, Which Everybody Can Look Up
     enemy.abilities = {}
@@ -178,7 +180,7 @@ end
 -- Returns The Unit That The Team Takes For The Hero: The One That It Followed Until Now, Or Else Any That Has Not Turned Out To Be A Copy
 -- When Another One Appears Close To It, Nobody Can Tell Any More Which Of Them Was Followed, Because Whatever Makes Copies Can Put Them And The Hero In Random Places
 -- One That Comes Into Sight Elsewhere Changes Nothing, Because Nobody Loses Sight Of The One That Was Followed
-local function ChooseUnit(enemy, units)
+local function ChooseUnit(enemy, units, time)
     local isCopy, possible = {}, {}
 
     for _, unit in ipairs(units) do
@@ -212,6 +214,8 @@ local function ChooseUnit(enemy, units)
 
     if chosen ~= nil and isCopy[chosen] == false then
         return chosen
+    elseif #possible > 1 then
+        enemy.guessTime = time
     end
 
     return #possible > 0 and possible[math.random(#possible)] or nil
@@ -275,7 +279,7 @@ function memory.Update()
             end
         elseif enemy.returnTime ~= time then
             -- In The Moment Of Its Return, The Game Shows A Hero To Everybody, Although No Player Could Look
-            enemy.unit = ChooseUnit(enemy, units)
+            enemy.unit = ChooseUnit(enemy, units, time)
         end
 
         if enemy.unit ~= nil then

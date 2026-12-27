@@ -341,12 +341,33 @@ local function MakeCopies(side, place)
         local copies = {}
 
         for _, unit in pairs(HoN.GetUnitsInRadius(beside, 1000, heroes + alive)) do
-            if unit:GetTeam() == side.team and unit ~= side.hero then
+            if unit:GetTeam() == side.team and unit:GetTypeName() == side.hero:GetTypeName() and unit ~= side.hero then
                 table.insert(copies, unit)
             end
         end
 
         return #copies == 2 and IsInSight(side) and copies
+    end)
+end
+
+-- Has The True One Come First Whenever The Game Is Asked For All Heroes
+local function PutHeroFirst(side)
+    local GetUnitsInRadius = HoN.GetUnitsInRadius
+
+    Replace(HoN, 'GetUnitsInRadius', function(position, radius, mask)
+        local units = GetUnitsInRadius(position, radius, mask)
+
+        if mask ~= heroes + alive then
+            return units
+        end
+
+        local list = {}
+
+        for _, unit in pairs(units) do
+            table.insert(list, unit == side.hero and 1 or #list + 1, unit)
+        end
+
+        return list
     end)
 end
 
@@ -1124,24 +1145,9 @@ function checks.Shuffle_In_Sight_Leaves_The_Team_Guessing()
     local own, enemy = BeginDuel(6)
     local place = Give(enemy, 'Item_ManaBurn2')
     local rounds, rightCount = 20, 0
-    local GetUnitsInRadius = HoN.GetUnitsInRadius
 
-    -- The True One Comes First Whenever The Game Is Asked For All Heroes, So Whoever Goes By That Order Is Right Each Time
-    Replace(HoN, 'GetUnitsInRadius', function(position, radius, mask)
-        local units = GetUnitsInRadius(position, radius, mask)
-
-        if mask ~= heroes + alive then
-            return units
-        end
-
-        local list = {}
-
-        for _, unit in pairs(units) do
-            table.insert(list, unit == enemy.hero and 1 or #list + 1, unit)
-        end
-
-        return list
-    end)
+    -- Whoever Goes By The Order Of The Units Is Right Each Time
+    PutHeroFirst(enemy)
 
     for round = 1, rounds do
         Testing.Refresh(enemy.entityID)
@@ -1232,6 +1238,194 @@ function checks.Ally_Can_Shorten_The_Cooldowns_Of_An_Enemy()
     Testing.Refresh(enemy.entityID)
     Use(enemy, 0, name, own)
     WaitFor(name .. ' to be used up again', 5, function() return not Remember(enemy).IsReady(name) end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainPredatorBot@5
+function checks.State_That_A_Copy_Lacks_Still_Counts_For_The_Hero()
+    local own, enemy = BeginDuel(1)
+    local name = enemy.abilities[0]
+    local place = Give(enemy, 'Item_ManaBurn2')
+    local outOfSight = Vector3.Create(farther.x + 2000, farther.y)
+
+    ReplaceHero(GetBots(enemy.team)[2], 'Hero_Warchief')
+
+    local ally = TakeOver(enemy.team, 2)
+
+    RaiseTo(ally, 6)
+    ally.Run(function() ally.hero:GetAbility(3):LevelUp() end)
+    Put(ally, outOfSight)
+    Testing.Refresh(ally.entityID)
+
+    -- Makes Copies And Puts Them Where The Ally Does Not Reach Them, While The Team Follows The Hero
+    local function LeaveCopiesBehind()
+        ComeBack(own, enemy)
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+        MakeCopies(enemy, place)
+
+        local copyIDs = FindCopies(enemy)
+
+        WaitFor('the team to follow the hero', 10, function()
+            PutCopies(enemy, copyIDs, outOfSight, 1)
+            PutCopies(enemy, copyIDs, Vector3.Create(arena.x - 900, arena.y), 3)
+
+            return Remember(enemy).unit == enemy.hero
+        end)
+    end
+
+    -- The Hero Is Hidden, But Not What It Throws, While The Team Takes A Copy For It That Has Nothing From The Ally
+    local function Hide()
+        WaitUntil(HoN.GetGameTime() + 300)
+        Testing.ApplyState(enemy.entityID, 'State_Pet_Stealth', 60000)
+        WaitFor('the team to follow a copy', 5, function() return Remember(enemy).unit ~= nil and Remember(enemy).unit ~= enemy.hero end)
+        WaitUntil(HoN.GetGameTime() + 300)
+    end
+
+    LeaveCopiesBehind()
+    Put(ally, Vector3.Create(beside.x + 200, beside.y + 250))
+    Use(ally, 3, 'Ability_Warchief4')
+    Hide()
+
+    local start = Use(enemy, 0, name, own)
+    local cooldown = enemy.GetRemaining(name)
+
+    ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 1000)
+    Expect('whether the ally has shortened the cooldown', enemy.GetRemaining(name), 0)
+
+    -- Nobody Has Seen The End Of It, So It Counts When The Hero Is There Again
+    Put(ally, outOfSight)
+    WaitUntil(start + 15000)
+    DeleteCopies(enemy)
+    Testing.ClearStates(enemy.entityID)
+    ComeBack(own, enemy)
+    start = Use(enemy, 0, name, own)
+
+    while HoN.GetGameTime() < start + 2000 do
+        coroutine.yield()
+        Expect('whether ' .. name .. ' can be ready while nobody knows that the ally does not help any more', Remember(enemy).IsReady(name), true)
+    end
+
+    -- Once It Was Seen To End, It Is Over
+    Testing.ApplyState(enemy.entityID, 'State_Warchief_Ability4_Aura', 500)
+    WaitUntil(HoN.GetGameTime() + 1000)
+    Testing.Refresh(enemy.entityID)
+    Use(enemy, 0, name, own)
+    WaitFor(name .. ' to be used up after the end was seen', 5, function() return not Remember(enemy).IsReady(name) end)
+
+    -- It Is Over As Well When Its Own Time Is, Although The Team Follows A Copy
+    LeaveCopiesBehind()
+    Testing.ApplyState(enemy.entityID, 'State_Warchief_Ability4_Aura', 2000)
+    Hide()
+    WaitUntil(HoN.GetGameTime() + 3000)
+    Testing.Refresh(enemy.entityID)
+    Use(enemy, 0, name, own)
+    WaitFor(name .. ' to be used up after the time of the state', 5, function() return not Remember(enemy).IsReady(name) end)
+    DeleteCopies(enemy)
+    Testing.ClearStates(enemy.entityID)
+
+    -- It Is Over As Well When The Hero Has Died
+    LeaveCopiesBehind()
+    Testing.ApplyState(enemy.entityID, 'State_Warchief_Ability4_Aura', 600000)
+    Hide()
+    Testing.Kill(enemy.entityID)
+    coroutine.yield()
+    coroutine.yield()
+    DeleteCopies(enemy)
+    ComeBack(own, enemy)
+    Testing.Refresh(enemy.entityID)
+    Use(enemy, 0, name, own)
+    WaitFor(name .. ' to be used up after the death', 5, function() return not Remember(enemy).IsReady(name) end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Second_Use_Stays_Possible_When_A_Copy_Is_Taken_For_The_Hero()
+    local own, enemy = BeginDuelWith('Hero_Lodestone', 1)
+    local name = enemy.abilities[0]
+    local cooldown = object.knowledge.Read(name).cooldown[1]
+    local place = Give(enemy, 'Item_ManaBurn2')
+    local start = Use(enemy, 0, name, own)
+
+    WaitUntil(start + 1000)
+    Expect('whether it can be used a second time', Remember(enemy).IsReady(name), true)
+
+    -- The Team Can Only Take One Of The Copies For The Hero, And They Lack The State That Allows The Second Use
+    MakeCopies(enemy, place)
+    Testing.ApplyState(enemy.entityID, 'State_Pet_Stealth', 60000)
+    ExpectNoFalseAlarm(enemy, name, start, start + 3000)
+    Expect('whether the team follows a copy', Remember(enemy).unit ~= nil and Remember(enemy).unit ~= enemy.hero, true)
+    Expect('whether the hero can still use it a second time', enemy.GetRemaining(name) > 0 and enemy.CanUse(name), true)
+    ExpectNoFalseAlarm(enemy, name, start, start + 6000)
+
+    -- The State Ends By Itself, And The First Cooldown Still Runs
+    WaitUntil(start + 8000)
+    Expect('whether it is used up when the state must be over', Remember(enemy).IsReady(name), false)
+    ExpectWithin('how long it was used up', WaitUntilReady(enemy, name, 60) - start, cooldown - longestDoubt, cooldown + 2 * stepLength)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.State_That_Outlives_Its_Hero_Still_Counts()
+    local own, enemy = BeginDuelWith('Hero_Tundra', 1)
+    local name = enemy.abilities[0]
+    local cooldown = object.knowledge.Read(name).cooldown[1]
+
+    -- What This State Shortens Stays Shorter After A Death, And Nobody Of The Team Sees The Hero After Its Return, But Only What It Throws
+    Testing.ApplyState(enemy.entityID, 'State_MastersLegacy', 600000)
+    WaitUntil(HoN.GetGameTime() + 3000)
+    Testing.Kill(enemy.entityID)
+    LeaveAlone(own, enemy)
+    Testing.RespawnHero(enemy.entityID)
+    coroutine.yield()
+    Testing.ApplyState(enemy.entityID, 'State_Pet_Stealth', 60000)
+    Testing.Refresh(enemy.entityID)
+    Put(enemy, beside)
+    Put(own, arena)
+    WaitUntil(HoN.GetGameTime() + 500)
+    Expect('whether anybody of the team has seen it', IsInSight(enemy), false)
+
+    local start = Use(enemy, 0, name, own)
+
+    Expect('whether its cooldown is shorter than usual', enemy.GetRemaining(name) < cooldown - 1000, true)
+    WaitFor(name .. ' to be used up', 5, function() return not Remember(enemy).IsReady(name) end)
+    ExpectNoFalseAlarm(enemy, name, start, start + cooldown)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.What_Is_Ready_Does_Not_Tell_A_Hero_From_Its_Copies()
+    local own, enemy = BeginDuelWith('Hero_Lodestone', 1)
+    local name = enemy.abilities[0]
+    local place = Give(enemy, 'Item_ManaBurn2')
+    local random = math.random
+    local isRight
+
+    PutHeroFirst(enemy)
+
+    -- The Team Guesses Right, And Then Wrong
+    Replace(math, 'random', function(...)
+        return select('#', ...) == 1 and (...) == 3 and (isRight and 1 or 3) or random(...)
+    end)
+
+    local start = Use(enemy, 0, name, own)
+
+    for _, isLucky in ipairs({ true, false }) do
+        isRight = isLucky
+        Testing.Refresh(enemy.entityID)
+        Testing.ApplyState(enemy.entityID, 'State_Teleport_Lodestone_Ability1', 60000)
+        WaitUntil(HoN.GetGameTime() + 300)
+        Expect('whether the team follows the hero before it hides', Remember(enemy).unit == enemy.hero, true)
+
+        -- Nobody Sees How It Makes Its Copies, And That The State Ends Which Allows A Second Use
+        LeaveAlone(own, enemy)
+        Use(enemy, place, 'Item_ManaBurn2')
+        WaitFor('the copies', 5, function() return #FindCopies(enemy) == 2 end)
+        Testing.ClearStates(enemy.entityID)
+        ComeBack(own, enemy)
+        WaitUntil(HoN.GetGameTime() + 300)
+        Expect('whether the team follows the hero among its copies', Remember(enemy).unit == enemy.hero, isLucky)
+        Expect('whether it can be used a second time, for all that the team knows', Remember(enemy).IsReady(name), true)
+        DeleteCopies(enemy)
+    end
+
+    ExpectWithin('how long all of this took', HoN.GetGameTime() - start, 0, object.knowledge.Read(name).cooldown[4])
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
