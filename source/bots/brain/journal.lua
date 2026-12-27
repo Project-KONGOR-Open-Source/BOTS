@@ -289,21 +289,29 @@ function journal.NotePlan(plan, creeps, refused)
     end
 end
 
--- Returns What The Hero Gets And What It Loses At A Place, In The Worth Of Creeps, And Who Would Hurt It There How Much
+-- Returns What The Hero Gets At A Place And What It Can Lose There, In The Worth Of Creeps, Whether It Is There Already Or On Its Way There, What It Costs To Stand In The Way Of The Own Creeps, And Who Would Hurt It There How Much
+-- The Bot Counts The Place That The Hero Has Already A Little Higher Than Others, Which Is Left Out Here, Since It Brings Nothing
 local function DescribePlace(name, place, dangers, GetDamageOf, tolerance)
-    local damages = {}
+    local gain = place.gain - (place.isKept and object.positioning.movingWorth or 0) + place.blockingCost
+    local damages, sum = {}, 0
 
     for _, danger in ipairs(dangers) do
         local damage = GetDamageOf(danger, place.x, place.y, place.arrivalTime, place.leavingTime, tolerance)
 
         if damage > 0 then
             damages[danger.actor.typeName] = (damages[danger.actor.typeName] or 0) + damage
+            sum = sum + damage
         end
     end
 
-    local damage = ListDamage(damages)
+    -- The Bot Stops Counting Once A Place Is Worse Than Another One, So Its Own Figure Can Be Too Small
+    -- Nobody Knows What A Tower Does That The Team Does Not See, So The Bot Takes It For Deadly
+    local loss, damage = sum > 0 and object.health.GetCost(sum) or 0, ListDamage(damages)
+    local isAtUnseenTower = loss < huge and place.worth == -huge
 
-    return name .. ':' .. Round(place.gain) .. ',' .. Round(place.gain - place.worth) .. (damage ~= nil and ' ' .. name .. '-damage:' .. damage or '')
+    return name .. ':' .. Round(gain) .. ',' .. (isAtUnseenTower and 'tower' or Round(loss))
+        .. ((place.isKept or place.blockingCost > 0) and ',' .. (place.isKept and 'kept' or '') .. (place.blockingCost > 0 and ',' .. Round(place.blockingCost) or '') or '')
+        .. (damage ~= nil and ' ' .. name .. '-damage:' .. damage or '')
 end
 
 -- Returns Why The Hero Stands Where It Does: What The Place Brings And Costs, And The Same For The One From Which Danger Keeps The Hero Away
@@ -321,7 +329,7 @@ local function DescribePlaces(best, tempting, ...)
     return concat(parts, ' ')
 end
 
--- Takes In Which Of The Places The Hero Has Chosen, If Any Is Good Enough, And Finds Out Whether It Would Stand Somewhere Else If Nobody Could Hurt It There
+-- Takes In Which Of The Places The Hero Has Chosen, If It Survives At Any, And Finds Out Whether It Would Stand Somewhere Else If Nobody Could Hurt It There
 function journal.NotePlace(best, places, ...)
     if not isOpen then
         return
@@ -330,7 +338,7 @@ function journal.NotePlace(best, places, ...)
     local tempting
 
     for _, place in ipairs(places) do
-        if place.worth < place.gain and (best == nil or place.gain >= best.gain + temptingWorth) and (tempting == nil or place.gain > tempting.gain) then
+        if place.worth < place.gain and not place.isBlocked and (best == nil or place.gain >= best.gain + temptingWorth) and (tempting == nil or place.gain > tempting.gain) then
             tempting = place
         end
     end

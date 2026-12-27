@@ -433,19 +433,24 @@ function Get-CreepSentence {
     Get-ErrorPhrase $Decision.Text
 }
 
-# Returns What A Place Brings And Costs, And Because Of Whom
+# Returns What A Place Brings, And What It Can Cost, And Because Of Whom
 function Get-PlacePhrase {
     param([object] $Match, [string] $Text, [string] $Name)
 
-    $gain, $loss = (Get-Field -Text $Text -Name $Name) -split ',' | ForEach-Object { ConvertTo-Number $_ }
+    $gain, $loss, $kept, $blockingCost = (Get-Field -Text $Text -Name $Name) -split ','
+    $gain = ConvertTo-Number $gain
     $damages = Get-Damage -Text $Text -Name "$Name-damage"
-    $costs = @(
-        # The Hero Has To Walk There, And Is In The Way Of Its Creeps At Some Places
-        $gain -lt 0 ? "time that is worth $(Format-Worth (-$gain))" : $null
-        $loss -gt 0 ? "$([double]::IsInfinity($loss) ? 'its life' : "health that is worth $(Format-Worth $loss)")$($damages.Count -gt 0 ? " (damage: $(Format-Damage -Match $Match -Damages $damages))" : '')" : $null
+    $damage = $damages.Count -gt 0 ? " (damage: up to $(Format-Damage -Match $Match -Damages $damages))" : ''
+
+    $phrases = @(
+        $gain -gt 0 ? "brings $(Format-Worth $gain)" : 'brings nothing'
+        # It Is Too Far From The Creeps
+        $gain -lt 0 ? "costs time that is worth $(Format-Worth (-$gain))" : $null
+        $blockingCost ? "costs $(Format-Worth (ConvertTo-Number $blockingCost)) because it is in the way of its own creeps" : $null
+        $loss -eq 'tower' ? 'is at a tower that it does not see, or behind one' : $loss -eq 'death' ? "can cost its life$damage" : $loss -ne '0' ? "can cost health that is worth $(Format-Worth (ConvertTo-Number $loss))$damage" : $null
     ) | Where-Object { $_ }
 
-    return "brings $($gain -gt 0 ? (Format-Worth $gain) : 'nothing')$($costs ? " and costs $(Join-Words -Words $costs)" : '')"
+    return Join-Words -Words $phrases
 }
 
 # Returns What A Decision About The Place Of The Hero Says
@@ -455,10 +460,12 @@ function Get-PlaceSentence {
     $here = (Get-Field -Text $Decision.Text -Name 'here') ? (Get-PlacePhrase -Match $Match -Text $Decision.Text -Name 'here') : $null
     $there = (Get-Field -Text $Decision.Text -Name 'there') ? (Get-PlacePhrase -Match $Match -Text $Decision.Text -Name 'there') : $null
 
+    $isKept = ((Get-Field -Text $Decision.Text -Name 'here') -split ',')[2] -eq 'kept'
+
     switch ($Decision.Choice) {
-        'back'    { return "stays away from a place that $there. The place it takes instead $here." }
-        'best'    { return "takes the place that is best for it, which $here." }
-        'nowhere' { return "finds no place to stand that is worth its danger$($there ? ": the best one $there" : '')." }
+        'back'    { return "stays away from a place that $there. The place $($isKept ? 'where it is, or is going already,' : 'it takes instead') $here." }
+        'best'    { return "$($isKept ? 'keeps the place where it is or is going already' : 'takes another place'), which $here." }
+        'nowhere' { return "finds no place that it can walk to and survive at$($there ? ": the one that is worth most $there" : '')." }
         default   { return "chooses the place ""$($Decision.Choice)""." }
     }
 }
@@ -472,6 +479,10 @@ function Get-HealthSentence {
     $expected = Get-Field -Text $Decision.Text -Name 'expected'
     $itemWorth, $healed = (Get-Field -Text $Decision.Text -Name 'item') -split ','
 
+    # What Its Items Still Give It Is Part Of The Health That The Bot Goes By
+    $pending = Get-Field -Text $Decision.Text -Name 'pending'
+    $health = "$expected health$($pending ? " ($pending of it still to come from what it has used)" : '')"
+
     switch -Regex ($Decision.Choice) {
         '^healthy$' { return 'has nearly all of its health, and thinks neither of an item nor of the way home.' }
         '^stay$'    { return "does not go home$($null -ne $worth ? ", because that would cost it $(Format-Worth ([Math]::Max(0, -$worth))) more than the health is worth: it expects to have $health" : '')." }
@@ -480,10 +491,6 @@ function Get-HealthSentence {
         '^use#(.*)' { return "wants to use its $(Split-Name $Matches[1]), which gives back $healed health and is worth $(Format-Worth (ConvertTo-Number $itemWorth)): it expects to have $health." }
         default     { return "decides ""$($Decision.Choice)"" about its health." }
     }
-    # What Its Items Still Give It Is Part Of The Health That The Bot Goes By
-    $pending = Get-Field -Text $Decision.Text -Name 'pending'
-    $health = "$expected health$($pending ? " ($pending of it still to come from what it has used)" : '')"
-
 }
 
 # Returns What A Bot Says About Its Level

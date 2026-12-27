@@ -9,6 +9,9 @@ local positioning = object.positioning
 -- A Hero That Is No Farther From Where It Should Be Than This Stays Where It Is, In Game Units
 positioning.tolerance = 50
 
+-- How Much Better Another Place Has To Be Than The One Where The Hero Is Or Is Going, In Gold
+positioning.movingWorth = 4
+
 local forecast, health, levels, map, sight = object.forecast, object.health, object.levels, object.map, object.sight
 
 -- Weighing Places In Every Frame Would Only Take Time, In Milliseconds
@@ -18,8 +21,6 @@ local nextLookingTime, nextWeighingTime = 0, 0
 -- How Much Later Than Planned A Swing At A Creep Can Begin At Most, And How Early The Hero Likes To Be There, In Milliseconds
 local latestDelay, spareTime = 500, 200
 
--- How Much Better Another Place Has To Be Than The One Where The Hero Is Or Is Going
-local movingWorth = 4
 
 -- What It Costs To Stand In The Way Of A Creep Of The Own Team, And For How Long The Creep Is Taken To Walk On, In Milliseconds
 local blockingWorth, blockingTime = 8, 1000
@@ -628,7 +629,7 @@ end
 -- Returns What The Hero Can Take From A Place, Less What It Costs To Be Away From The Creeps
 local function GetGain(targets, x, y, reach, candidate, arrivalTime)
     local missing = max(0, sqrt((candidate.x - x) ^ 2 + (candidate.y - y) ^ 2) - reach)
-    local gain = (candidate.isKept and movingWorth or 0) - health.secondWorth * missing / heroSpeed / 1000
+    local gain = (candidate.isKept and positioning.movingWorth or 0) - health.secondWorth * missing / heroSpeed / 1000
 
     for _, target in ipairs(targets) do
         local walking = max(0, sqrt((candidate.x - target.x) ^ 2 + (candidate.y - target.y) ^ 2) - target.reach) / heroSpeed
@@ -667,17 +668,22 @@ local function Weigh(targets, x, y, reach, backX, backY)
     for _, candidate in ipairs(places) do
         local arrivalTime = now + sqrt((candidate.x - heroX) ^ 2 + (candidate.y - heroY) ^ 2) / heroSpeed
         local leavingTime = max(arrivalTime + shortestStay, stayingTime)
-        local gain = GetGain(targets, x, y, reach, candidate, arrivalTime) - GetBlockingCost(candidate)
+        local blockingCost = GetBlockingCost(candidate)
+        local gain = GetGain(targets, x, y, reach, candidate, arrivalTime) - blockingCost
         local worth = gain
 
         if worth > bestWorth then
             worth = worth - AddLosses(candidate.x, candidate.y, arrivalTime, leavingTime, positioning.tolerance, worth - bestWorth)
         end
 
-        candidate.gain, candidate.worth, candidate.arrivalTime, candidate.leavingTime = gain, worth, arrivalTime, leavingTime
+        candidate.gain, candidate.worth, candidate.blockingCost, candidate.arrivalTime, candidate.leavingTime = gain, worth, blockingCost, arrivalTime, leavingTime
 
-        if worth > bestWorth and HoN.IsWalkable(Vector3.Create(candidate.x, candidate.y)) then
-            best, bestWorth = candidate, worth
+        if worth > bestWorth then
+            candidate.isBlocked = not HoN.IsWalkable(Vector3.Create(candidate.x, candidate.y))
+
+            if not candidate.isBlocked then
+                best, bestWorth = candidate, worth
+            end
         end
     end
 

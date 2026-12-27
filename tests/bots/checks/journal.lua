@@ -565,6 +565,94 @@ function checks.Item_That_Is_Used_Up_Is_No_Choice_Any_More()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Place_Is_Told_With_All_That_It_Costs()
+    local hero = SendToArena(object)
+    local position, NotePlace = hero:GetPosition(), object.journal.NotePlace
+    local damage = hero:GetMaxHealth() * 0.6
+
+    Replace(object.brain, 'Act', DoNothing)
+    Replace(object.journal, 'NotePlace', DoNothing)
+
+    -- Two Enemies That Do The Same Damage At Every Place But The Own One, Which Kill The Hero Together
+    local dangers = { { actor = { typeName = 'First' } }, { actor = { typeName = 'Second' } } }
+
+    local function GetDamageOf(_, x)
+        return x ~= position.x and damage or 0
+    end
+
+
+    local here = { x = position.x, y = position.y, gain = 4 + 30 - 8, worth = 4 + 30 - 8, blockingCost = 8, isKept = true }
+    -- The Weighing Has Stopped After The First Of The Two, Since The Place Was Worse Than The Other In Any Case
+    local there = { x = position.x + 100, y = position.y, gain = 90, worth = 90 - object.health.GetCost(damage), blockingCost = 0 }
+    local tower = { x = position.x, y = position.y, gain = 95, worth = -math.huge, blockingCost = 0 }
+    local wall = { x = position.x + 100, y = position.y, gain = 99, worth = 98, blockingCost = 0, isBlocked = true }
+
+    -- Returns What The Journal Writes About These Places
+    local function Tell(best, ...)
+        local Read = FollowLog(object)
+
+        object.journal.Note('place', 'before')
+        NotePlace(best, { ... }, dangers, GetDamageOf, 0)
+
+        return WaitFor('the line about the place', 5, function()
+            local texts = Read('place')
+
+            return texts[#texts] ~= 'place before' and texts[#texts]
+        end)
+    end
+
+    local text = Tell(here, here, there, wall)
+
+    Expect('what the hero does', text:match('^place (%S+)'), 'back')
+    Expect('what its own place brings and costs', GetValue(text, 'here'), '30,0,kept,8')
+    Expect('what the refused place brings and costs', GetValue(text, 'there'), '90,death')
+    Expect('the damage there', GetValue(text, 'there%-damage'), string.format('First,%d;Second,%d', math.floor(damage + 0.5), math.floor(damage + 0.5)))
+    Expect('what a place at an unseen tower costs', GetValue(Tell(here, here, tower), 'there'), '95,tower')
+    Expect('whether a place that nobody can walk to is told', GetValue(Tell(here, here, wall), 'there'), nil)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Place_That_Nobody_Can_Walk_To_Is_Not_Told_As_Dangerous()
+    local hero = SendToArena(object)
+    local rival = GetBots(GetEnemyTeam())[1]
+    local rivalID = Testing.GetPlayerHeroIndex(rival:GetPlayerID())
+    local place = arena + east * 500
+
+    Replace(object.brain, 'Act', DoNothing)
+    Testing.SetPosition(rivalID, place.x, place.y)
+    Testing.OrderHold(rivalID)
+    TemptHero(object)
+
+    local isDangerous = false
+
+    -- The Places That The Bot Weighs, With What It Would Lose There
+    local NotePlace = object.journal.NotePlace
+
+    Replace(object.journal, 'NotePlace', function(best, places, ...)
+        for _, candidate in ipairs(places) do
+            isDangerous = isDangerous or candidate.worth < candidate.gain and candidate.worth > -math.huge
+        end
+
+        NotePlace(best, places, ...)
+    end)
+
+    Replace(HoN, 'IsWalkable', function() return false end)
+
+    local Read = FollowLog(object)
+
+    object.journal.Note('place', 'before')
+
+    local text = WaitFor('the line about the place', 5, function()
+        local texts = Read('place')
+
+        return isDangerous and #texts > 0 and texts[#texts]
+    end)
+
+    Expect('what the hero finds', text:match('^place (%S+)'), 'nowhere')
+    Expect('the place that is told as dangerous', GetValue(text, 'there'), nil)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Health_Is_Told_As_The_Bot_Weighs_It()
     local hero, heroID = SendToArena(object)
     local Read = FollowLog(object)
