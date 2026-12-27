@@ -26,6 +26,10 @@ $firstTime = $From ? (ConvertFrom-MatchClock $From) : 0
 # The Clock Shows A Second Until The Next One Begins
 $lastTime = $To ? (ConvertFrom-MatchClock $To) + 999 : [long]::MaxValue
 
+if ($firstTime -gt $lastTime) {
+    throw """-From $From"" Is Later Than ""-To $To"""
+}
+
 if ($Scene) {
     $match = Read-BotMatch -LogPath $LogPath
     $players = @(Find-Player -Match $match -Name $Hero)
@@ -49,11 +53,8 @@ if ($Scene) {
 
 if (-not $Summary) {
     $match = Read-BotMatch -LogPath $LogPath
-    Get-MatchStory -Match $match -Players (Find-Player -Match $match -Name $Hero) -From $firstTime -To $lastTime
-
-    if ($match.LeftOutCount -gt 0) {
-        Write-Warning "The Bots Wrote $($match.LeftOutCount) More Lines Than Fit Into The Log, Which Are Missing Here"
-    }
+    Get-MatchStory -Match $match -Players (Find-Player -Match $match -Name $Hero) -From $firstTime -To $lastTime -WithTeams:(-not $Hero)
+    Get-LogGap -Match $match | Write-Warning
 
     return
 }
@@ -69,12 +70,20 @@ if ($logPaths.Count -eq 0) {
     throw "There Is No Log Of Bots In ""$LogPath"""
 }
 
+$heroCount = 0
+
 $mistakes = foreach ($path in $logPaths) {
     # Every Match Server Writes Into Folders With The Same Names, Which Tell No Match From Another
-    $match = Read-BotMatch -LogPath $path -Name ([System.IO.Path]::GetRelativePath($folder, $path) -replace '([\\/]server[\\/]logs[\\/]game_\d+)?\.bots\.log$', '')
+    $match = Read-BotMatch -LogPath $path -Name ($path -eq $folder ? '' : [System.IO.Path]::GetRelativePath($folder, $path) -replace '([\\/]server[\\/]logs[\\/]game_\d+)?\.bots\.log$', '')
     $writers = @(Find-Player -Match $match -Name $Hero -Optional:($logPaths.Count -gt 1))
+    $heroCount += $writers.Count
 
+    Get-LogGap -Match $match | Write-Warning
     Get-Mistakes -Match $match -Players $writers -From $firstTime -To $lastTime
+}
+
+if ($Hero -and $heroCount -eq 0) {
+    throw "No Bot Named ""$Hero"" Wrote Decisions In Any Of The $($logPaths.Count) Matches In ""$LogPath"""
 }
 
 Get-MistakeSummary -Mistakes $mistakes

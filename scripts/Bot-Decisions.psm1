@@ -167,39 +167,52 @@ function Find-MatchLog {
 
     $path = (Resolve-Path -LiteralPath $LogPath).ProviderPath
     $botsLogPath = $path -match '\.bots\.log$' ? $path : $path -replace '\.log$', '.bots.log'
+    $matchLogPath = $botsLogPath -replace '\.bots\.log$', '.log'
 
     if (-not (Test-Path -LiteralPath $botsLogPath -PathType Leaf)) {
-        throw "The Bots Of This Match Wrote No Decisions, Because There Is No ""$(Split-Path $botsLogPath -Leaf)"" Beside ""$(Split-Path $path -Leaf)"". They Write Them When ""sv_botDecisionLog"" And ""sv_autosaveGameLog"" Are On"
+        throw "There Is No ""$botsLogPath"" Beside The Log Of The Match, So No Bot Wrote Decisions In This Match. Only Bots With The New Brain Write Them, And Only While ""sv_botDecisionLog"" And ""sv_autosaveGameLog"" Are On"
     }
 
-    return [pscustomobject] @{ Bots = $botsLogPath; Match = $botsLogPath -replace '\.bots\.log$', '.log' }
+    if (-not (Test-Path -LiteralPath $matchLogPath -PathType Leaf)) {
+        throw "There Is No ""$matchLogPath"" Beside The Log Of The Bots. Both Logs Of A Match Are Needed: One Has What The Bots Decided, And The Other One Who Played, Who Died, And Who Killed Them"
+    }
+
+    return [pscustomobject] @{ Bots = $botsLogPath; Match = $matchLogPath }
 }
 
-# Returns The Decisions Of A Match, In The Order In Which The Bots Made Them, And How Many Of Them Did Not Fit Into The Log
+# Returns The Decisions Of A Match, In The Order In Which The Bots Made Them, Of Which A Team Brain Has Those Without A Player
 function Read-Decisions {
     param([string] $Text)
 
     $decisions = [System.Collections.Generic.List[object]]::new()
-    $leftOutCount = 0
 
     foreach ($line in $Text -split '\r?\n') {
-        if ($line -match '^DECISION(?:_CUT)? time:(\d+) player:(\d+)(?: hero:"[^"]*")? ((\S+)(?: (\S+))?.*)$') {
-            $decision = [pscustomobject] @{ Time = [long] $Matches[1]; Player = [int] $Matches[2]; Subject = $Matches[4]; Choice = $Matches[5]; Text = $Matches[3] }
-
-            # A Bot That Changes Its Mind All The Time Writes Only Once It Has Settled, And Then For How Long Its Choice Has Held; All Of The Time Before The Match Begins Is 0
-            $decision.Time = [Math]::Max(0, $decision.Time - [long] (Get-Field -Text $decision.Text -Name 'held'))
-            $decisions.Add($decision)
+        if ($line -notmatch '^(DECISION|DECISION_CUT|DECISIONS_LEFT_OUT) time:(\d+) (player|team):(\d+)(?: hero:"[^"]*")? ?(.*)$') {
+            continue
         }
 
-        elseif ($line -match '^DECISIONS_LEFT_OUT .*count:(\d+)') {
-            $leftOutCount += [int] $Matches[1]
+        $kind, $time, $writer, $number, $words = $Matches[1..5]
+        $subject, $choice, $null = $words -split ' ', 3
+
+        $decision = [pscustomobject] @{
+            Time    = [long] $time
+            Player  = $writer -eq 'player' ? [int] $number : $null
+            Team    = $writer -eq 'team' ? [int] $number : $null
+            # What Is Left Of A Line That The Match Server Has Cut Can Mean Something Else Than The Whole
+            Subject = $kind -eq 'DECISION' ? $subject : $kind
+            Choice  = $choice
+            Text    = $words
         }
+
+        # A Bot That Changes Its Mind All The Time Writes Only Once It Has Settled, And Then For How Long Its Choice Has Held; All Of The Time Before The Match Begins Is 0
+        if ($kind -eq 'DECISION') {
+            $decision.Time = [Math]::Max(0, $decision.Time - [long] (Get-Field -Text $words -Name 'held'))
+        }
+
+        $decisions.Add($decision)
     }
 
-    $sorted = [System.Collections.Generic.List[object]]::new()
-    $decisions | Sort-Object Time -Stable | ForEach-Object { $sorted.Add($_) }
-
-    return [pscustomobject] @{ Decisions = $sorted; LeftOutCount = $leftOutCount }
+    $decisions | Sort-Object Time -Stable
 }
 
 # Returns The Players Of A Match, And What Died In It, As The Match Server Wrote It
@@ -263,11 +276,11 @@ function Read-BotMatch {
     param([string] $LogPath, [string] $Name)
 
     $paths = Find-MatchLog -LogPath $LogPath
-    $written = Read-Decisions -Text (Read-LogFile -Path $paths.Bots)
-    $events = Read-MatchEvents -Text ((Test-Path -LiteralPath $paths.Match) ? (Read-LogFile -Path $paths.Match) : '')
+    $decisions = @(Read-Decisions -Text (Read-LogFile -Path $paths.Bots))
+    $events = Read-MatchEvents -Text (Read-LogFile -Path $paths.Match)
     $heroNames = @{}
 
-    foreach ($decision in $written.Decisions) {
+    foreach ($decision in $decisions) {
         if ($decision.Subject -eq 'heroes') {
             foreach ($hero in [regex]::Matches($decision.Text, '(\w+):"([^"]+)"')) {
                 $heroNames[$hero.Groups[1].Value] = $hero.Groups[2].Value
@@ -275,7 +288,7 @@ function Read-BotMatch {
         }
     }
 
-    $match = [pscustomobject] @{ Name = $Name; Map = $events.Map; HeroNames = $heroNames; Players = $events.Players; Kills = $events.Kills; Decisions = $written.Decisions; LeftOutCount = $written.LeftOutCount; KillsByTime = @{}; PicturesByPlayer = @{} }
+    $match = [pscustomobject] @{ Name = $Name; Map = $events.Map; HeroNames = $heroNames; Players = $events.Players; Kills = $events.Kills; Decisions = $decisions; KillsByTime = @{}; PicturesByPlayer = @{} }
 
     foreach ($kill in $match.Kills) {
         ($match.KillsByTime[[long] [Math]::Floor($kill.Time / 100)] ??= [System.Collections.Generic.List[object]]::new()).Add($kill)
@@ -290,12 +303,27 @@ function Read-BotMatch {
     return $match
 }
 
+# Returns What Is Missing In What The Bots Wrote About A Match, In A Sentence, Or Nothing If All Of It Is There
+function Get-LogGap {
+    param([object] $Match)
+
+    $leftOutCount = ($Match.Decisions | Where-Object Subject -EQ 'DECISIONS_LEFT_OUT' | ForEach-Object { [int] (Get-Field -Text $_.Text -Name 'count') } | Measure-Object -Sum).Sum
+    $cutCount = @($Match.Decisions | Where-Object Subject -EQ 'DECISION_CUT').Count
+    $gaps = @($leftOutCount ? "$leftOutCount Lines That Had No Room" : $null; $cutCount ? "The Ends Of $cutCount Lines That Were Too Long" : $null) | Where-Object { $_ }
+
+    $name = $Match.Name ? " Of ""$($Match.Name)""" : ''
+
+    if ($gaps) {
+        return "The Log Of The Bots$name Lacks $(Join-Words -Words $gaps), So Something Can Be Missing Here"
+    }
+}
+
 # Returns The Players Whom A Name Means, Which Can Be The Hero's Name As Players Know It Or As In The Game's Files, The Name With The Team Behind It, As The Tool Writes It, Or The Number Of The Player; Without A Name, All Players Who Wrote Anything
 # With "Optional", A Match Without Such A Player Is No Mistake, Since Not Every One Of Several Matches Has Every Hero
 function Find-Player {
     param([object] $Match, [string] $Name, [switch] $Optional)
 
-    $numbers = @($Match.Decisions.Player | Sort-Object -Unique)
+    $numbers = @($Match.Decisions.Player | Where-Object { $null -ne $_ } | Sort-Object -Unique)
     $writers = @($Match.Players.Values | Sort-Object Number | Where-Object Number -In $numbers)
 
     if (-not $Name) {
@@ -749,6 +777,16 @@ function Get-LastDamage {
 function Get-DecisionSentence {
     param([object] $Match, [object] $Player, [object] $Decision)
 
+    switch ($Decision.Subject) {
+        'DECISION_CUT'       { return "writes a line that was too long for the log, and was cut: $($Decision.Text)" }
+        'DECISIONS_LEFT_OUT' { return "has written $(Get-Field -Text $Decision.Text -Name 'count') lines before this moment that had no room in the log, and are missing here." }
+    }
+
+    # A Team Brain Can Use The Same Words For Something Else
+    if (-not $Player) {
+        return "writes: $($Decision.Text)"
+    }
+
     $sentence = switch ($Decision.Subject) {
         'heroes'   { return }
         'pictures' { return }
@@ -789,9 +827,9 @@ function Get-KillSentence {
     }
 }
 
-# Returns The Lines That Tell What Bots Decided, And What Died, In The Order In Which It Happened
+# Returns The Lines That Tell What Bots Decided, And What Died, In The Order In Which It Happened; With "WithTeams" Also What The Team Brains Wrote
 function Get-MatchStory {
-    param([object] $Match, [object[]] $Players, [long] $From, [long] $To)
+    param([object] $Match, [object[]] $Players, [long] $From, [long] $To, [switch] $WithTeams)
 
     $byNumber = @{}
     $Players | ForEach-Object { $byNumber[$_.Number] = $_ }
@@ -802,12 +840,13 @@ function Get-MatchStory {
     $lines = @(
         foreach ($decision in $Match.Decisions) {
             $time = $decision.Subject -eq 'mistake' ? (Get-MistakeTime -Match $Match -Decision $decision) : $decision.Time
+            $player = $null -ne $decision.Player ? $byNumber[$decision.Player] : $null
+            $writer = $player ? $player.Label : $null -ne $decision.Team -and $WithTeams ? "The team brain of the $($teamNames[$decision.Team])" : $null
 
-            if ($time -ge $From -and $time -le $To -and $byNumber.ContainsKey($decision.Player)) {
-                $player = $byNumber[$decision.Player]
+            if ($writer -and $time -ge $From -and $time -le $To) {
                 $sentence = Get-DecisionSentence -Match $Match -Player $player -Decision $decision
 
-                [pscustomobject] @{ Time = $time; Order = $decision.Subject -eq 'mistake' ? $noticed : $decided; Text = $sentence ? "$($player.Label) $sentence" : $null }
+                [pscustomobject] @{ Time = $time; Order = $decision.Subject -eq 'mistake' ? $noticed : $decided; Text = $sentence ? "$writer $sentence" : $null }
             }
         }
 
@@ -870,12 +909,8 @@ function Get-Mistakes {
         }
     }
 
-    foreach ($decision in $Match.Decisions) {
+    foreach ($decision in $Match.Decisions | Where-Object { $null -ne $_.Player -and $byNumber.ContainsKey($_.Player) }) {
         $player = $byNumber[$decision.Player]
-
-        if (-not $player) {
-            continue
-        }
 
         if ($decision.Subject -ne 'mistake') {
             ($decided[$decision.Player][$decision.Subject] ??= [System.Collections.Generic.List[object]]::new()).Add($decision)
