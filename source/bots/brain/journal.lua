@@ -29,7 +29,6 @@ local wantedTime, flyingTime = 1000, 1500
 -- How Soon After A Hit Of The Hero A Creep Has To Be Dead, And Counted For The Hero, To Have Died Of That Hit, In Milliseconds
 local resultTime = 250
 
-
 -- How Much More Another Place Has To Bring Until Danger Is What Keeps The Hero Away From It, In The Worth Of Creeps
 local temptingWorth = 10
 
@@ -46,7 +45,6 @@ local wounds = {}
 -- The Creeps That The Hero Means To Take, By Their Units, How Many Creeps The Game Has Counted For It, And When That Has Gone Up
 local wanted = {}
 local formerKills, takenTime
-
 
 local wasAlive, hasNamedHeroes = false, false
 

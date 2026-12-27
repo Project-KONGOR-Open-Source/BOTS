@@ -627,7 +627,6 @@ function checks.Place_Is_Told_With_All_That_It_Costs()
         return x ~= position.x and damage or 0
     end
 
-
     local here = { x = position.x, y = position.y, gain = 4 + 30 - 8, worth = 4 + 30 - 8, blockingCost = 8, isKept = true }
     -- The Weighing Has Stopped After The First Of The Two, Since The Place Was Worse Than The Other In Any Case
     local there = { x = position.x + 100, y = position.y, gain = 90, worth = 90 - object.health.GetCost(damage), blockingCost = 0 }

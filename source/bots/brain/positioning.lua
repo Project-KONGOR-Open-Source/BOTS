@@ -21,7 +21,6 @@ local nextLookingTime, nextWeighingTime = 0, 0
 -- How Much Later Than Planned A Swing At A Creep Can Begin At Most, And How Early The Hero Likes To Be There, In Milliseconds
 local latestDelay, spareTime = 500, 200
 
-
 -- What It Costs To Stand In The Way Of A Creep Of The Own Team, And For How Long The Creep Is Taken To Walk On, In Milliseconds
 local blockingWorth, blockingTime = 8, 1000
 
