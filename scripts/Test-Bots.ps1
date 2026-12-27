@@ -9,6 +9,8 @@ param(
     [string] $Check,
     # Plays A Scene Of A Match Instead, Which "Explain-Bot-Match.ps1" Has Written, And Compares What The Bot Decides With What It Decided Then
     [string] $ScenePath,
+    # How Often The Scene Is Played, Since The Same Brain Can Decide It Differently Each Time
+    [ValidateRange('Positive')] [int] $PlayCount = 5,
     # A Match Server Keeps One Processor Core Busy
     [ValidateRange('Positive')] [int] $Parallel = [Math]::Clamp([Environment]::ProcessorCount -shr 1, 1, 4),
     # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice, So Two Runs At The Same Time Need Different Ones
@@ -176,10 +178,16 @@ if (-not $chosenChecks -and -not $chosenFileChecks) {
 
 # The Checks That Need The Same Match Run In It One After Another
 $groups = @($chosenChecks | Group-Object Settings)
+
+if ($ScenePath) {
+    $groups = @($groups) * $PlayCount
+}
+
 $copyScript = Join-Path $PSScriptRoot 'Copy-Bots-To-Match-Server.ps1'
 # Two Runs Can Start In The Same Second, But Not In The Same Process
 $serversFolder = Join-Path ([System.IO.Path]::GetTempPath()) "bot-checks-$(Get-Date -Format 'yyyyMMdd-HHmmss')-$PID"
 $servers = [System.Collections.Generic.List[object]]::new()
+$outcomes = [System.Collections.Generic.List[object]]::new()
 $nextMatch = 1
 $failures = 0
 
@@ -243,10 +251,11 @@ try {
             Stop-MatchServer -Server $server
             $servers.Remove($server) | Out-Null
 
-            $failures += $result.Problems.Count + @($result.Reports | Where-Object HasPassed -eq $false).Count
+            $newFailures = $result.Problems.Count + @($result.Reports | Where-Object HasPassed -eq $false).Count
+            $failures += $newFailures
 
-            if ($ScenePath -and $failures -eq 0) {
-                Get-SceneComparison -Text $scene -Match (Read-BotMatch -LogPath (Get-ChildItem -LiteralPath $server.LogsPath -Filter '*.bots.log').FullName)
+            if ($ScenePath -and $newFailures -eq 0) {
+                $outcomes.Add((Get-SceneOutcome -Text $scene -Match (Read-BotMatch -LogPath (Get-ChildItem -LiteralPath $server.LogsPath -Filter '*.bots.log').FullName)))
                 continue
             }
 
@@ -254,6 +263,10 @@ try {
             $result.Reports | ForEach-Object { $_.HasPassed ? "    PASS $($_.Name)" : "    FAIL $($_.Name): $($_.Reason)" }
             $result.Problems | ForEach-Object { "    ERROR $_" }
         }
+    }
+
+    if ($outcomes.Count -gt 0) {
+        Get-SceneComparison -Text $scene -Outcomes $outcomes
     }
 }
 

@@ -1141,6 +1141,29 @@ function Find-Picture {
     return $found
 }
 
+# Returns Whether A Bot Was Changing Its Mind About A Subject All The Time At A Moment, Of Which The Log Has Only How Often It Did So
+function Test-Swaying {
+    param([object] $Match, [object] $Player, [string] $Subject, [long] $Time)
+
+    $next = $Match.DecisionsBySubject["$($Player.Number) $Subject"] | Where-Object Time -GT $Time | Select-Object -First 1
+    $duration = $next ? (Get-Field -Text $next.Text -Name 'within') : $null
+
+    return $duration -and $next.Time - [long] $duration -le $Time
+}
+
+# Returns What A Bot Does With A Creep Of A Scene, Which Has A Number There
+function Get-SceneCreepPhrase {
+    param([object] $Match, [string] $Choice, [string] $Type, [string] $Number)
+
+    $creep = "the $(Get-UnitName -Match $Match -Type $Type) with the number $Number"
+
+    switch ($Choice) {
+        'take'    { return "taking $creep" }
+        'prepare' { return "wounding $creep, to take it with a later hit" }
+        default   { return 'taking no creep' }
+    }
+}
+
 # Returns A Picture As A Script That Holds Everything Which "tests/bots/scene.lua" Needs To Put It On The Map, With What The Bot Decided Then As Comments At Its Beginning
 function Get-Scene {
     param([object] $Match, [object] $Player, [long] $Time)
@@ -1150,30 +1173,42 @@ function Get-Scene {
     $x, $y, $health, $maximum, $level = $picture.Hero
     $decisions = @{}
 
-    foreach ($decision in $Match.Decisions) {
-        if ($decision.Player -eq $Player.Number -and $decision.Time -le $picture.Time -and $decision.Subject -notin 'mistake', 'pictures') {
-            $decisions[$decision.Subject] = $decision
-        }
+    foreach ($subject in 'creep', 'place', 'health', 'way', 'level', 'lane', 'items') {
+        $decisions[$subject] = Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $subject -Time $picture.Time
     }
+
+    $plan, $target = $picture.Plan ? $picture.Plan : 'none', $null
+    $targetName = $target ? $units[[int] $target - 1].Name : $null
+    $toldCreep = @(Get-Rows -Text "$($decisions.creep.Text)" -Name 'creeps')[0]
+    $isPlanTold = $decisions.creep -and ($decisions.creep.Choice -eq 'home' -or $plan -eq (Get-ChoiceKind $decisions.creep.Choice) -and ($plan -eq 'none' -or $toldCreep -and $toldCreep[0] -eq $targetName))
 
     "-- $($Player.Label) At $(ConvertTo-MatchClock $picture.Time)"
     '-- What Happened Then:'
 
-    foreach ($mistake in $Match.Decisions | Where-Object { $_.Player -eq $Player.Number -and $_.Subject -eq 'mistake' -and $_.Time -ge $picture.Time -and $_.Time - $picture.Time -le $lastSeconds * 1000 }) {
-        $sentence = Get-MistakeSentence -Match $Match -Player $Player -Decision $mistake
+    $mistakes = @(foreach ($mistake in $Match.DecisionsBySubject["$($Player.Number) mistake"]) {
+        $duration = (Get-MistakeTime -Match $Match -Decision $mistake) - $picture.Time
 
-        if ($sentence) {
-            "--     $(Format-Seconds ($mistake.Time - $picture.Time)) later, it $sentence"
+        if ($duration -ge 0 -and $duration -le $lastSeconds * 1000) {
+            $sentence = Get-MistakeSentence -Match $Match -Player $Player -Decision $mistake
+            $sentence ? "--     $(Format-Seconds $duration) later, it $sentence" : $null
         }
+    }) | Where-Object { $_ }
+
+    $mistakes ? $mistakes : "--     Nothing went wrong for it in the next $lastSeconds seconds."
+
+    '-- What It Had Decided:'
+
+    if (-not $isPlanTold) {
+        # The Picture Has The Plan, But Not What Spoke For It
+        "--     At $(ConvertTo-MatchClock $picture.Time): It was set on $(Get-SceneCreepPhrase -Match $Match -Choice $plan -Type "$targetName" -Number $target). The log does not say why, because it was changing its mind too often."
     }
 
-    '-- What It Had Decided Before:'
-
     foreach ($subject in 'creep', 'place', 'health', 'way') {
-        if ($decisions[$subject] -and ($subject -ne 'way' -or $decisions.health.Choice -in 'home', 'flee')) {
+        if ($decisions[$subject] -and ($subject -ne 'creep' -or $isPlanTold) -and ($subject -ne 'way' -or $decisions.health.Choice -in 'home', 'flee')) {
             $sentence = Get-DecisionSentence -Match $Match -Player $Player -Decision $decisions[$subject]
+            $isSwaying = $subject -ne 'creep' -and (Test-Swaying -Match $Match -Player $Player -Subject $subject -Time $picture.Time)
 
-            "--     At $(ConvertTo-MatchClock $decisions[$subject].Time): It $sentence"
+            "--     At $(ConvertTo-MatchClock $decisions[$subject].Time): It $sentence$($isSwaying ? ' It was changing its mind about this in the second of the scene, so it can have decided otherwise by then.' : '')"
         }
     }
 
@@ -1247,8 +1282,8 @@ function Get-SceneSettings {
     return "map:$($scene.map) mode:bm allowduplicate:true bots1:$($lineUps[[int] $scene.team - 1]) bots2:$($lineUps[2 - [int] $scene.team])"
 }
 
-# Returns The Lines That Compare What A Bot Decided In A Scene Then With What It Decides Now, Given The Text Of The Scene's File And The Match In Which It Was Played
-function Get-SceneComparison {
+# Returns What A Bot Decided When A Scene Was Played, And What It Had Decided In The Match Of The Scene, Given The Text Of The Scene's File And The Match In Which It Was Played
+function Get-SceneOutcome {
     param([string] $Text, [object] $Match)
 
     $names = @([regex]::Matches($Text, "\{ name = '(\w+)', side") | ForEach-Object { $_.Groups[1].Value })
@@ -1260,33 +1295,53 @@ function Get-SceneComparison {
     $end = $Match.Decisions | Where-Object { $_.Subject -eq 'scene' -and $_.Choice -eq 'ends' } | Select-Object -Last 1
     $player = $Match.Players[$end.Player]
 
-    [regex]::Matches($Text, '(?m)^-- (.*?)\r?$') | ForEach-Object { $_.Groups[1].Value }
-    'What It Decides Now, In The First Half Of A Second:'
+    $formerCreep, $creep = (Get-Field -Text $end.Text -Name 'creep') -split ';' | ForEach-Object {
+        $choice, $number = $_ -split ','
+        Get-SceneCreepPhrase -Match $Match -Choice $choice -Type ($number ? $names[[int] $number - 1] : '') -Number $number
+    }
 
-    foreach ($decision in $Match.Decisions.GetRange($Match.Decisions.IndexOf($begin), $Match.Decisions.IndexOf($end) - $Match.Decisions.IndexOf($begin))) {
+    $formerHealth, $health = (Get-Field -Text $end.Text -Name 'health') -split ';' | ForEach-Object { Get-ChoicePhrase -Subject 'health' -Choice $_ }
+
+    $sentences = foreach ($decision in $Match.Decisions.GetRange($Match.Decisions.IndexOf($begin), $Match.Decisions.IndexOf($end) - $Match.Decisions.IndexOf($begin))) {
         if ($decision.Player -eq $player.Number -and $decision.Subject -in 'creep', 'place', 'health', 'way') {
-            "    It $(Get-DecisionSentence -Match $Match -Player $player -Decision $decision)"
+            "It $(Get-DecisionSentence -Match $Match -Player $player -Decision $decision)"
         }
     }
 
-    'Compared With Then:'
+    return [pscustomobject] @{
+        FormerCreep  = $formerCreep
+        Creep        = $creep
+        FormerHealth = $formerHealth
+        Health       = $health
+        Distance     = Get-Field -Text $end.Text -Name 'distance'
+        Sentences    = $sentences
+        Missing      = @((Get-Field -Text $end.Text -Name 'missing') -split ';' | Where-Object { $_ } | ForEach-Object { Get-UnitName -Match $Match -Type $_ })
+    }
+}
 
-    foreach ($subject in 'creep', 'health') {
-        $phrases = (Get-Field -Text $end.Text -Name $subject) -split ';' | ForEach-Object {
-            $choice, $target = $_ -split ','
-            "$(Get-ChoicePhrase -Subject $subject -Choice $choice)$($target ? ", the $(Get-UnitName -Match $Match -Type $names[[int] $target - 1]) with the number $target" : '')"
-        }
+# Returns The Lines That Compare What A Bot Decided In A Scene Then With What It Decides Now, Given The Text Of The Scene's File And What Came Out Each Time It Was Played
+function Get-SceneComparison {
+    param([string] $Text, [object[]] $Outcomes)
 
-        "    $($subject -eq 'creep' ? 'The Creeps' : 'Its Health'): $($phrases[0] -eq $phrases[1] ? "The Same ($($phrases[0]))" : "Different (then $($phrases[0]), now $($phrases[1]))")"
+    [regex]::Matches($Text, '(?m)^-- (.*?)\r?$') | ForEach-Object { $_.Groups[1].Value }
+    "What It Decides Now, In The First Half Of A Second, Played $($Outcomes.Count) Times:"
+
+    foreach ($subject in 'Creep', 'Health') {
+        $former = $Outcomes[0]."Former$subject"
+        $groups = @($Outcomes | Group-Object $subject | Sort-Object @{ Expression = 'Count'; Descending = $true }, Name)
+        $common = $subject -eq 'Creep' ? $groups[0].Group[0] : $common
+
+        "    $($subject -eq 'Creep' ? 'The Creeps' : 'Its Health') (Then: $former):"
+        $groups | ForEach-Object { "        $($_.Count) of $($Outcomes.Count) times: $($_.Name)$($_.Name -eq $former ? ', as then' : '')" }
     }
 
-    $distance = Get-Field -Text $end.Text -Name 'distance'
-    "    Its Place: $($distance ? "$distance Units Away From Where It Wanted To Stand Then" : 'Not Known, Because It Has None Now Or Had None Then')"
+    $distances = @($Outcomes.Distance | Where-Object { $_ } | ForEach-Object { [int] $_ } | Sort-Object)
+    $range = "$($distances[0])$($distances[0] -ne $distances[-1] ? " to $($distances[-1])" : '')"
+    "    Its Place: $($distances ? "$range units away from where it wanted to stand then" : 'not known, because it has none now, or had none then')"
+    'What It Said In A Play Of The Commonest Kind:'
+    $common.Sentences | ForEach-Object { "    $_" }
     'What This Scene Could Not Restore:'
-
-    foreach ($name in (Get-Field -Text $end.Text -Name 'missing') -split ';' | Where-Object { $_ }) {
-        "    The $(Get-UnitName -Match $Match -Type $name), Which Could Not Be Put There"
-    }
-
+    $Outcomes.Missing | Select-Object -Unique | ForEach-Object { "    The $_, Which Could Not Be Put There" }
     Get-SceneLimits -Text $Text | ForEach-Object { "    $_" }
+    'One Difference Proves Nothing, Because The Same Brain Can Decide The Same Scene Differently. Play It With The Unchanged Brain As Well, And Compare How Often Each Decision Comes.'
 }
