@@ -526,6 +526,39 @@ function checks.Cooldowns_Are_Shortened_And_Set_Back()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Own_Abilities_Shorten_Each_Other()
+    -- The Last Ability Of This Hero Shortens The Cooldowns Of Its Others, And Nobody Sees How Far It Has Learned It
+    local function Measure(level)
+        local _, enemy = BeginDuelWith('Hero_DwarfMagi', level)
+        local name = enemy.abilities[2]
+
+        -- The Last One Is Passive, And The Third Is One That The Hero Can Use On Itself
+        enemy.Run(function() enemy.hero:GetAbility(3):LevelUp() end)
+        WaitUntil(HoN.GetGameTime() + 500)
+
+        local start = Use(enemy, 2, name)
+        local realCooldown = enemy.GetRemaining(name)
+
+        WaitFor(name .. ' to be used up', 5, function() return not Remember(enemy).IsReady(name) end)
+
+        local cooldown = WaitUntilReady(enemy, name, 60) - start
+
+        Echo(('Memory: at level %d, %s was taken for used up for %d ms, while its cooldown was %d ms'):format(level, name, cooldown, realCooldown))
+
+        return cooldown, realCooldown
+    end
+
+    local cooldown, realCooldown = Measure(5)
+
+    ExpectWithin('how long it was used up before the hero could learn the last one', cooldown, realCooldown - longestDoubt, realCooldown + 2 * stepLength)
+
+    local laterCooldown, laterRealCooldown = Measure(6)
+
+    Expect('whether the last one shortens it', laterRealCooldown < realCooldown, true)
+    Expect('whether the team counts with that', laterCooldown < realCooldown - longestDoubt, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
 function checks.Ready_Ability_Never_Counts_As_Used_Up()
     -- The Area Of The First Comes When Its Pet Has Arrived, The Second Is Ready Earlier Once It Was Caught, And The Third Brings A New Area Again And Again
     for heroName, slot in pairs({ Hero_Hellbringer = 2, Hero_Skrap = 1, Hero_Xalynx = 3 }) do
