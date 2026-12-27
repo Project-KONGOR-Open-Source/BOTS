@@ -238,6 +238,11 @@ local function BeginDuel(level, place)
 
     local own, enemy = TakeOver(object:GetTeam()), TakeOver(GetEnemyTeam())
 
+    -- Its Death Ends Whatever The Team Still Takes To Be On The Enemy
+    Testing.Kill(enemy.entityID)
+    coroutine.yield()
+    coroutine.yield()
+
     for _, side in ipairs({ own, enemy }) do
         DeleteCopies(side)
         Revive(side)
