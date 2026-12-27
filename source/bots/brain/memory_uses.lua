@@ -9,6 +9,7 @@
 --
 -- A Use Is Seen By Its Projectile, By Its Area, Or By Its State On A Hero; What Shows None Of Them, Or One That Could Come From Something Else As Well, Always Counts As Ready
 -- So Does Whatever Something Else Of The Hero Can Set Back, And Whatever A State Lets The Hero Use A Second Time, As Long As It Lasts
+-- What One Ability Of A Hero Changes For Its Others Is Not Counted, So Those Can Be Ready Before This File Says So
 -- An Item That Was Bought Or Handed Over Out Of Sight Is Unknown Until The Hero Is Seen Again, And So Is A Rune That Sets Back All Cooldowns
 
 local object = getfenv(0).object
@@ -193,8 +194,7 @@ end
 
 -- Works Out What Everything That The Hero Has, As Far As The Team Knows, Changes For Its Abilities And Items
 local function ApplyGifts(user)
-    -- Modifiers That Hold, And Modifiers That Can Hold Without Anybody Seeing It
-    user.keys, user.possibleKeys = {}, {}
+    user.keys = {}
     user.reductions = { [true] = 0, [false] = 0 }
     user.setBack = {}
     user.isCurrent = false
@@ -208,15 +208,13 @@ local function ApplyGifts(user)
     for typeName, thing in pairs(user.things) do
         thing.isCurrent = false
 
-        if thing.isThere and thing.versions ~= nil and GetShortestCooldown(user, thing.versions[1].reading) < huge then
+        if thing.isItem and thing.isThere then
             local gift = GetGift(typeName)
 
             Shorten(gift)
 
             for key, isCertain in pairs(gift.keys) do
-                local keys = thing.isItem and isCertain and user.keys or user.possibleKeys
-
-                keys[key] = true
+                user.keys[key] = user.keys[key] or isCertain or nil
             end
         end
     end
@@ -252,7 +250,7 @@ local function IsForEverybody(key)
     return next(ownHeroes) ~= nil
 end
 
--- Gets The Readings Of An Ability Or An Item: The First With All Modifiers That Hold, And One More For Each That Can Hold Or That A State Has Brought, If It Makes The Cooldown Shorter
+-- Gets The Readings Of An Ability Or An Item: The First With All Modifiers That Hold, And One More For Each That A State Has Brought, If It Makes The Cooldown Shorter
 local function Prepare(user, thing)
     local plain = knowledge.Read(thing.typeName)
 
@@ -262,7 +260,6 @@ local function Prepare(user, thing)
         return
     end
 
-    local isNew = thing.versions == nil
     local held = {}
 
     for key in pairs(plain.modifiers) do
@@ -271,14 +268,14 @@ local function Prepare(user, thing)
 
     local reading = knowledge.Read(thing.typeName, held)
 
-    if isNew or thing.versions[1].reading ~= reading then
+    if thing.versions == nil or thing.versions[1].reading ~= reading then
         suspects = {}
     end
 
     thing.versions = { { reading = reading } }
 
     for key in pairs(reading.modifiers) do
-        if not held[key] and (user.possibleKeys[key] or user.states[key] ~= nil) then
+        if not held[key] and user.states[key] ~= nil then
             held[key] = true
 
             local other = knowledge.Read(thing.typeName, held)
@@ -286,7 +283,7 @@ local function Prepare(user, thing)
             held[key] = nil
 
             if GetShortestCooldown(user, other) < GetShortestCooldown(user, reading) then
-                table.insert(thing.versions, { reading = other, state = not user.possibleKeys[key] and user.states[key] or nil })
+                table.insert(thing.versions, { reading = other, state = user.states[key] })
             end
         end
     end
@@ -302,10 +299,6 @@ local function Prepare(user, thing)
                 end
             end
         end
-    end
-
-    if isNew and not GetGift(thing.typeName).isEmpty then
-        ApplyGifts(user)
     end
 end
 

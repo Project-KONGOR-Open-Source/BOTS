@@ -446,46 +446,6 @@ function checks.Cooldowns_Are_Shortened_And_Set_Back()
     Expect('whether it can be ready without the item', Remember(enemy).IsReady(name), true)
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
-function checks.Own_Abilities_Shorten_Each_Other()
-    local playerID = GetBots(GetEnemyTeam())[1]:GetPlayerID()
-
-    ClearMap()
-
-    -- The Last Ability Of This Hero Shortens The Cooldowns Of Its Others, And Nobody Sees How Far It Has Learned It
-    Testing.SetPlayerHero(playerID, Testing.SpawnUnit('Hero_DwarfMagi', playerID, GetEnemyTeam(), beside.x, beside.y))
-    coroutine.yield()
-
-    local function Measure(level)
-        local _, enemy = BeginDuel(level)
-        local name = enemy.abilities[2]
-
-        -- The Last One Is Passive, And The Third Is One That The Hero Can Use On Itself
-        enemy.Run(function() enemy.hero:GetAbility(3):LevelUp() end)
-        WaitUntil(HoN.GetGameTime() + 500)
-
-        local start = Use(enemy, 2, name)
-        local realCooldown = enemy.GetRemaining(name)
-
-        WaitFor(name .. ' to be used up', 5, function() return not Remember(enemy).IsReady(name) end)
-
-        local cooldown = WaitUntilReady(enemy, name, 60) - start
-
-        Echo(('Memory: at level %d, %s was taken for used up for %d ms, while its cooldown was %d ms'):format(level, name, cooldown, realCooldown))
-
-        return cooldown, realCooldown
-    end
-
-    local cooldown, realCooldown = Measure(5)
-
-    ExpectWithin('how long it was used up before the hero could learn the last one', cooldown, realCooldown - longestDoubt, realCooldown + 2 * stepLength)
-
-    local laterCooldown, laterRealCooldown = Measure(6)
-
-    Expect('whether the last one shortens it', laterRealCooldown < realCooldown, true)
-    Expect('whether the team counts with that', laterCooldown < realCooldown - longestDoubt, true)
-end
-
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 -- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Map_Can_Change_The_Cooldowns_Of_Everybody()
