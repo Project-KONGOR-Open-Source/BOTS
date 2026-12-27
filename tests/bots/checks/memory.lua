@@ -23,6 +23,9 @@ local rounding = 2
 -- How Much Earlier Than It Was The Team Can Take A Use For, Because Nobody Can See How Long Something Was On Its Way
 local longestDoubt = 1500
 
+-- How Often The Team Looks At The States Of Heroes, In Milliseconds
+local lookInterval = 100
+
 local function GetEnemyTeam()
     return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
 end
@@ -328,6 +331,15 @@ local function WaitUntilReady(side, typeName, seconds)
 
         return isReady and HoN.GetGameTime()
     end)
+end
+
+-- Returns The First State That Something Brings, And How Long It Lasts
+local function FindState(reading)
+    for _, effect in ipairs(reading.effects) do
+        if effect.kind == 'state' and effect.state ~= nil then
+            return effect.state, effect.duration[1]
+        end
+    end
 end
 
 -- Watches Until This Time That The Team Never Takes An Ability For Used Up That Can Be Used
@@ -1457,9 +1469,83 @@ function checks.State_That_A_Copy_Lacks_Still_Counts_For_The_Hero()
     coroutine.yield()
     DeleteCopies(enemy)
     ComeBack(own, enemy)
+    Expect('whether the hero has given itself away since its death', Remember(enemy).isKnown, false)
+    Testing.ApplyState(enemy.entityID, 'State_Pet_Stealth', 60000)
+    WaitFor('the hero to hide', 5, function() return not IsInSight(enemy) end)
     Testing.Refresh(enemy.entityID)
     Use(enemy, 0, name, own)
     WaitFor(name .. ' to be used up after the death', 5, function() return not Remember(enemy).IsReady(name) end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
+function checks.State_Began_After_The_Last_Look_Only_For_Whoever_Followed_The_Hero()
+    local own, enemy = BeginDuel(6)
+    local name = 'Item_Immunity'
+
+    Give(enemy, name)
+
+    local place = Give(enemy, 'Item_ManaBurn2')
+    local reading = object.knowledge.Read(name)
+    local cooldown, state, duration = reading.cooldown[1], FindState(reading)
+    local missing = 2000
+
+    -- It Is Shorter Than It Should Be, So Its End Alone Tells A Wrong Beginning
+    local function Begin()
+        Testing.ApplyState(enemy.entityID, state, duration - missing)
+
+        return HoN.GetGameTime()
+    end
+
+    -- The Hero Has Not Really Used It, So Only The Team Can Be Asked
+    local function WaitForTeam()
+        return WaitFor(name .. ' to be ready', 200, function() return Remember(enemy).IsReady(name) and HoN.GetGameTime() end)
+    end
+
+    local start = Begin()
+
+    WaitFor(name .. ' to be used up', 1, function() return not Remember(enemy).IsReady(name) end)
+    ExpectWithin('how long it was used up for whoever saw the state begin', WaitForTeam() - start, cooldown - 2 * lookInterval, cooldown + 2 * stepLength)
+
+    -- The Team Guesses Right, But Cannot Know That, And So Not Either Whether The State Was There Before
+    local random = math.random
+    local guessTime
+
+    WaitUntil(HoN.GetGameTime() + 2 * missing)
+    Testing.Refresh(own.entityID)
+    Testing.Refresh(enemy.entityID)
+    ComeBack(own, enemy)
+    PutHeroFirst(enemy)
+    Replace(math, 'random', function(...)
+        if select('#', ...) ~= 1 or (...) ~= 3 or guessTime ~= nil then
+            return random(...)
+        end
+
+        guessTime = Begin()
+
+        return 1
+    end)
+    MakeCopies(enemy, place)
+    WaitFor(name .. ' to be used up among the copies', 1, function() return not Remember(enemy).IsReady(name) end)
+    Expect('whether the team follows the hero', Remember(enemy).unit == enemy.hero, true)
+    ExpectWithin('how long it was used up for whoever had to guess', WaitForTeam() - guessTime, cooldown - missing - 2 * lookInterval, cooldown - missing + 2 * stepLength)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
+function checks.State_That_An_Own_Hero_Has_Lost_Can_Come_Again()
+    local own, enemy = BeginDuel(6)
+    local name = 'Item_Silence'
+
+    Give(enemy, name)
+
+    local state, duration = FindState(object.knowledge.Read(name))
+
+    -- It Goes Away Long Before Its Time, As When Somebody Dispels It
+    Testing.ApplyState(own.entityID, state, 200000)
+    WaitFor(name .. ' to be used up', 1, function() return not Remember(enemy).IsReady(name) end)
+    Testing.ClearStates(own.entityID)
+    WaitFor(name .. ' to be ready', 60, function() return Remember(enemy).IsReady(name) end)
+    Testing.ApplyState(own.entityID, state, duration)
+    WaitFor(name .. ' to be used up again', 1, function() return not Remember(enemy).IsReady(name) end)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
