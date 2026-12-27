@@ -215,7 +215,7 @@ local function LookAtProjectiles(time)
             local use = FindUse(projectile.typeName, user)
 
             if use ~= nil then
-                local distance = user ~= nil and Distance2D(source:GetPosition(), projectile.position) or use.trace.reach
+                local distance = user ~= nil and not use.trace.isRidden and Distance2D(source:GetPosition(), projectile.position) or use.trace.reach
 
                 NoteUse(use, time - distance / projectile.speed * 1000 - use.trace.lateness)
             end

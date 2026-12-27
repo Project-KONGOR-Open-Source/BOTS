@@ -3,6 +3,7 @@
 -- "GetTraces" Takes A Reading Of "knowledge.lua", And Returns By The Names Of The Projectiles, The Areas, And The States What Each Of Them Tells About The Use; The Table Is Shared, So Nobody May Change It:
 --     isCertain       Nothing But The Use Brings It About
 --     lateness        How Long After The Use It Can Still Begin, Which Is "math.huge" If That Cannot Be Known; For A Projectile Without Its Flight, Which Is No Longer Than "reach"
+--     isRidden        TRUE For A Projectile That Can Carry The Hero, So That The Distance Between Them Does Not Tell How Long It Is On Its Way
 --     longest         How Long A State Lasts At Most
 --     side            Who Gets A State: The User Itself ("self"), Its Team ("allies"), Or Its Enemies ("enemies")
 --
@@ -67,7 +68,7 @@ function memory.GetTraces(reading)
     local found = {}
     local reach = reading.range ~= nil and GetHighest(reading.range) or huge
     local longestDelay, latest = GetHighest(reading.channelTime), 0
-    local isTriggered, isShot = false, false
+    local isTriggered, isShot, isRidden = false, false, false
 
     for _, effect in ipairs(reading.effects) do
         -- What Is Passive Is Used Whenever Something Sets It Off, And What Is Switched On Leaves Its Traces As Long As It Is On
@@ -76,6 +77,7 @@ function memory.GetTraces(reading)
 
         isTriggered = isTriggered or not isByUse and effect.trigger ~= 'always'
         isShot = isShot or isByUse and effect.speed ~= nil
+        isRidden = isRidden or isByUse and effect.speed ~= nil and effect.kind == 'move'
 
         if isByUse then
             longestDelay = max(longestDelay, GetHighest(effect.delay) + GetRepetition(effect))
@@ -101,7 +103,7 @@ function memory.GetTraces(reading)
 
     -- Nobody Knows Which Of The Effects A Projectile Or An Area Belongs To
     for _, name in ipairs(reading.projectiles) do
-        found[name] = { isCertain = isShot or not isTriggered, lateness = longestDelay, reach = reach }
+        found[name] = { isCertain = isShot or not isTriggered, lateness = longestDelay, reach = reach, isRidden = isRidden }
     end
 
     for _, name in ipairs(reading.areas) do
