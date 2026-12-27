@@ -16,6 +16,7 @@ runfile '/bots/brain/forecast.lua'
 runfile '/bots/brain/health.lua'
 runfile '/bots/brain/positioning.lua'
 runfile '/bots/brain/farming.lua'
+runfile '/bots/brain/journal.lua'
 
 -- The Slots Of The Abilities And The Attribute Bonus, In The Order In Which They Are Learned
 local abilitySlots = { 3, 0, 1, 2, 4 }
@@ -23,6 +24,9 @@ local abilitySlots = { 3, 0, 1, 2, 4 }
 -- Each Order Interrupts The One Before It, So A New One In Every Frame Would Hold The Hero Up
 local walkingInterval = 500
 local nextWalkingTime = 0
+
+-- Where The Hero Went To Get Home In The Last Frame
+local lastWayHome
 
 -- Looking Through What The Hero Carries In Every Frame At Its Base Would Only Take Time
 local buyingInterval = 500
@@ -101,6 +105,7 @@ function brain.Observe()
     object.knowledge.Update()
     object.health.Update()
     object.positioning.Update()
+    object.journal.Update()
 end
 
 -- Decides What The Hero Does Next
@@ -110,6 +115,7 @@ function brain.Plan()
 
     -- There Is No Lane Before The Team Brain Has Thought For The First Time, Nor On A Map Without Lanes; The Hero Then Stays Where It Is
     brain.lane = brain.heroUnit ~= nil and lanes[brain.heroUnit:GetUniqueID()] or nil
+    object.journal.Note('lane', brain.lane)
     brain.plan = object.farming.Plan()
     brain.destination = object.positioning.GetPlace()
     object.health.Decide()
@@ -127,6 +133,11 @@ function brain.Act()
     BuyStartingItems(hero)
 
     local wayHome = object.health.IsGoingHome() and object.health.GetWayHome() or nil
+
+    -- A Hero That Is Chased Must Not Go On In The Old Direction For A While
+    if wayHome ~= lastWayHome then
+        lastWayHome, nextWalkingTime = wayHome, 0
+    end
 
     if wayHome ~= nil then
         Walk(hero, wayHome)

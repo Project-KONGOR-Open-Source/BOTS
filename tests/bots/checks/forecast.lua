@@ -106,7 +106,18 @@ end
 local function StartAttack(attacker, attackerID, targetID)
     Testing.OrderAttack(attackerID, targetID)
     WaitFor('the swing', 5, function() return IsSwinging(attacker) end)
-    object.forecast.Update()
+    object.forecast.Look()
+end
+
+-- Lets A Creep Attack Another One, And Waits Until It Swings; Its Team May Not See The Other One Yet When Both Have Just Been Put There, And Then The Order Comes To Nothing
+local function StartAttackOnceSeen(attacker, attackerID, targetID)
+    WaitFor('the swing', 5, function()
+        if attacker:GetAttackTarget() == nil then
+            Testing.OrderAttack(attackerID, targetID)
+        end
+
+        return IsSwinging(attacker)
+    end)
 end
 
 -- Has A Creep Attack Its Way To A Place, As Those Of A Lane Do, Since Only Then It Chooses Another Target By Itself, And Waits Until It Swings At The First One
@@ -118,10 +129,10 @@ local function AttackOnTheWay(bot, creep, creepID, place, target)
     Testing.SetEntityOwner(creepID, -1)
 end
 
--- Returns The Outermost Tower Of The Enemy On The Middle Lane
-local function GetEnemyTower()
+-- Returns The Outermost Tower Of A Team On The Middle Lane
+local function GetTower(team)
     for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, buildings + alive)) do
-        if building:IsTower() and building:GetTeam() == GetEnemyTeam() and building:GetLevel() == 1 then
+        if building:IsTower() and building:GetTeam() == team and building:GetLevel() == 1 then
             local place = building:GetPosition()
 
             if Vector3.Distance2D(object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', place)), place) < 500 then
@@ -198,6 +209,19 @@ local function ExpectAtMost(what, value, limit)
     end
 end
 
+-- Returns How Far Apart The Lowest And The Highest Health Of A Creep Are At Most Within This Time If No Player Strikes, By The Last Look
+local function GetWidestGap(creep, duration)
+    local future, now, widest = object.forecast.LeaveOutPlayers(), HoN.GetGameTime(), 0
+
+    for delay = 0, duration, object.attack.stepLength do
+        local lowest, highest = object.forecast.GetHealth(creep, now + delay, future)
+
+        widest = math.max(widest, highest - lowest)
+    end
+
+    return widest
+end
+
 -- Compares The Forecasts Of Three Bots On Three Lanes With What Happens, For As Many Milliseconds As Are Given
 local function ExpectForecastToMatch(duration)
     local bots = GetBots(object:GetTeam())
@@ -224,7 +248,7 @@ local function ExpectForecastToMatch(duration)
 
             if now % 250 == 0 then
                 -- The Bot Of The Lane May Think Only After This One
-                bot.forecast.Update()
+                bot.forecast.Look()
 
                 for _, creep in pairs(HoN.GetUnitsInRadius(bot:GetHeroUnit():GetPosition(), 2000, units + alive)) do
                     local target = creep:GetAttackTarget()
@@ -324,7 +348,7 @@ function checks.Shots_Uphill_Can_Leave_A_Creep_Alive()
     -- One Shot In Several Misses
     WaitFor('a hit and a miss', 120, function()
         WaitFor('the launch', 5, function() return not IsSwinging(attacker) end)
-        object.forecast.Update()
+        object.forecast.Look()
 
         local health, time = creep:GetHealth(), HoN.GetGameTime() + 1000
         local lowest, highest = object.forecast.GetHealth(creep, time)
@@ -361,13 +385,13 @@ function checks.Own_Projectile_Is_Forecast_And_Own_Swing_Is_Not()
     StartAttack(hero, GetHeroID(object), creepID)
 
     while hero:GetAttackTiming().impactTime ~= nil do
-        object.forecast.Update()
+        object.forecast.Look()
 
         ExpectAtLeast('the lowest health while the hero swings', object.forecast.GetHealth(creep, HoN.GetGameTime() + 3000), creep:GetHealth() - rounding)
         coroutine.yield()
     end
 
-    object.forecast.Update()
+    object.forecast.Look()
 
     local health, time = creep:GetHealth(), HoN.GetGameTime() + 1000
     local lowest, highest = object.forecast.GetHealth(creep, time)
@@ -399,6 +423,45 @@ function checks.Enemy_Hero_May_Stop_Attacking()
 
     ExpectAtMost('the lowest health', lowest, creep:GetHealth() - lowestDamage)
     ExpectAtLeast('the highest health', highest, creep:GetHealth() - rounding)
+    Testing.Delete(creepID)
+end
+
+function checks.Players_Can_Be_Left_Out()
+    local enemy = GetBots(GetEnemyTeam())[1]
+
+    ClearMap()
+    KeepHeroesAtHome()
+    PutHero(object, arena - east * 1000)
+
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
+    local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Melee', arena - east * 90)
+
+    StartAttack(attacker, attackerID, creepID)
+    PutHero(enemy, arena + east * 400)
+
+    local enemyHero, enemyID = WaitForEnemyHero(), GetHeroID(enemy)
+
+    StartAttack(enemyHero, enemyID, creepID)
+
+    local forecast = object.forecast
+    local time = HoN.GetGameTime()
+    local later = time + 3000
+    local quietFuture = forecast.LeaveOutPlayers()
+    local lowest, highest = forecast.GetHealth(creep, later, quietFuture)
+
+    ExpectAtLeast('the lowest health without the enemy hero', lowest, forecast.GetHealth(creep, later) + object.attack.GetDamage(enemyHero, creep))
+    ExpectAtMost('the highest health with the enemy creep', highest, creep:GetHealth() - object.attack.GetDamage(attacker, creep))
+
+    local future = forecast.TryHits({ { target = creep, time = time + 1000, lowest = 10, highest = 10 } }, quietFuture)
+
+    ExpectAtMost('how far the lowest health is off after a hit on top of that', math.abs(forecast.GetHealth(creep, later, future) - (lowest - 10)), rounding)
+
+    -- The Enemy Hero Breaks Off Its Swing, And Does Nothing Any More
+    Testing.Stun(enemyID, 60000)
+    WaitUntil(later)
+    ExpectHealthBetween('the health of the creep when the enemy hero has stopped', creep, lowest, highest)
+
+    Testing.Delete(attackerID)
     Testing.Delete(creepID)
 end
 
@@ -434,7 +497,7 @@ function checks.Spell_Is_Not_Taken_For_An_Attack()
     WaitFor('the launch', 5, function() return not IsSwinging(attacker) end)
 
     for _ = 1, 3 do
-        object.forecast.Update()
+        object.forecast.Look()
 
         Expect('the lowest health while a spell flies whose damage nobody knows', object.forecast.GetHealth(creep, HoN.GetGameTime() + 3000), 0)
         coroutine.yield()
@@ -460,7 +523,7 @@ function checks.Hit_That_Has_Landed_Is_Not_Forecast_Again()
     local deadline = HoN.GetGameTime() + 1500
 
     while HoN.GetGameTime() < deadline do
-        object.forecast.Update()
+        object.forecast.Look()
 
         local health, lowestDamage, highestDamage = creep:GetHealth(), object.attack.GetDamage(hero, creep)
         local lowest, highest = object.forecast.GetHealth(creep, HoN.GetGameTime() + 1000)
@@ -505,7 +568,7 @@ function checks.Projectile_Lands_Though_Its_Hero_Is_Out_Of_Sight()
     local count = 0
 
     while creep:GetHealth() == formerHealth do
-        object.forecast.Update()
+        object.forecast.Look()
 
         local lowest, highest = object.forecast.GetHealth(creep, HoN.GetGameTime() + 1000)
 
@@ -540,7 +603,7 @@ function checks.Creep_That_Has_To_Turn_Strikes_Later()
     local health, damage = creep:GetHealth(), object.attack.GetDamage(attacker, creep)
 
     while not IsSwinging(attacker) do
-        object.forecast.Update()
+        object.forecast.Look()
 
         local time = HoN.GetGameTime()
 
@@ -580,7 +643,7 @@ function checks.Attacker_That_Strikes_From_The_Fog_Is_Not_Ready_Again()
     local count = 0
 
     while attacker:GetAttackTarget() == creep do
-        object.forecast.Update()
+        object.forecast.Look()
 
         local lowest, highest = object.forecast.GetHealth(creep, soon)
         local laterLowest, laterHighest = object.forecast.GetHealth(creep, later)
@@ -621,7 +684,7 @@ function checks.Shot_That_Is_Seen_Before_Its_Attacker_Counts_Once()
                 damage = object.attack.GetDamage(attacker, creep)
             end
 
-            object.forecast.Update()
+            object.forecast.Look()
 
             -- The Attacker Is Not Ready Again Before This Shot Has Landed, And What Its Hit Does Is Known Only Once It Was Seen
             if damage ~= nil then
@@ -655,7 +718,7 @@ function checks.Attacker_That_Is_Out_Of_Sight_For_A_Moment_Has_Not_Struck_Again(
     WaitFor('the attacker to be seen again', 1, function() return attacker:GetPosition() ~= nil end)
     Expect('whom the attacker still attacks', attacker:GetAttackTarget(), creep)
     Expect('whether the game tells that the attacker is not ready', attacker:GetAttackTiming().readyTime, nil)
-    object.forecast.Update()
+    object.forecast.Look()
 
     -- The Attacker Is Not Ready Again Until Long After That
     ExpectAtLeast('the lowest health soon after', object.forecast.GetHealth(creep, HoN.GetGameTime() + 1000), creep:GetHealth() - rounding)
@@ -686,7 +749,7 @@ function checks.Attacker_Out_Of_Sight_Goes_On()
     while HoN.GetGameTime() < deadline do
         local now = HoN.GetGameTime()
 
-        object.forecast.Update()
+        object.forecast.Look()
 
         local lowest, highest = object.forecast.GetHealth(creep, now + 2500)
 
@@ -719,7 +782,7 @@ function checks.Creep_That_Is_Taken_Over_Is_None_Of_The_Lane_Any_More()
     Testing.SetEntityOwner(creepID, GetBots(GetEnemyTeam())[1]:GetPlayerID())
     Testing.OrderHold(creepID)
     WaitFor('the creep to stop', 1, function() return creep:GetAttackTarget() == nil end)
-    object.forecast.Update()
+    object.forecast.Look()
 
     Expect('the health of the creep that a player has taken over', object.forecast.GetHealth(creep, HoN.GetGameTime() + 3000), nil)
     ExpectAtLeast('the lowest health of the enemy creep after', object.forecast.GetHealth(enemy, HoN.GetGameTime() + 3000), enemy:GetHealth() - rounding)
@@ -755,7 +818,7 @@ function checks.Heroes_Of_Either_Side_May_Stop_Attacking()
         Testing.OrderAttack(allyID, targetID)
         Testing.OrderAttack(enemyID, creepID)
         WaitFor('the swings of the heroes', 5, function() return IsSwinging(attacker) and IsSwinging(ally:GetHeroUnit()) end)
-        object.forecast.Update()
+        object.forecast.Look()
 
         local later = HoN.GetGameTime() + 4500
         local lowest, highest = object.forecast.GetHealth(target, later)
@@ -791,7 +854,7 @@ function checks.Heroes_Who_Attack_Each_Other_Leave_The_Forecast_Certain()
     Testing.OrderAttack(allyID, enemyID)
     Testing.OrderAttack(enemyID, allyID)
     WaitFor('the swings of the heroes', 5, function() return IsSwinging(attacker) and IsSwinging(ally:GetHeroUnit()) end)
-    object.forecast.Update()
+    object.forecast.Look()
     object.forecast.GetHealth(target, HoN.GetGameTime() + 3000)
 
     local courseCount = 0
@@ -857,7 +920,7 @@ function checks.Tower_Kills_A_Creep_When_Forecast()
     ClearMap()
     KeepHeroesAtHome()
 
-    local tower = GetEnemyTower()
+    local tower = GetTower(GetEnemyTeam())
     local direction = Vector3.Normalize(arena - tower:GetPosition())
 
     PutHero(object, tower:GetPosition() + direction * 1500)
@@ -880,7 +943,7 @@ function checks.Tower_Kills_A_Creep_When_Forecast()
             return HoN.GetGameTime()
         end
 
-        object.forecast.Update()
+        object.forecast.Look()
 
         local deathTime = object.forecast.GetDeathTime(creep)
 
@@ -910,7 +973,7 @@ function checks.Siege_Creep_Goes_On_With_Its_Target()
     local second, secondID = SpawnCreep(object:GetTeam(), 'Melee', arena + east * 300)
 
     WaitFor('the attacker to name no target', 5, function() return attacker:GetAttackTarget() == nil end)
-    object.forecast.Update()
+    object.forecast.Look()
 
     -- By Then, The Next Projectile Has Reached Either Of Them
     local later = attacker:GetAttackTiming().readyTime + 1500
@@ -960,7 +1023,7 @@ function checks.Next_Target_Is_The_Same_Whenever_A_Bot_Asks()
 
     -- The Bots Have Looked Already In The Step In Which It Appears
     coroutine.yield()
-    object.forecast.Update()
+    object.forecast.Look()
 
     -- By Then, The Next Projectile Has Reached Either Of Them
     local later = attacker:GetAttackTiming().readyTime + 1500
@@ -980,7 +1043,7 @@ function checks.Tower_Chooses_Its_Next_Target_When_It_Can_Swing_Again()
     ClearMap()
     KeepHeroesAtHome()
 
-    local tower = GetEnemyTower()
+    local tower = GetTower(GetEnemyTeam())
     local place = tower:GetPosition()
     local direction = Vector3.Normalize(arena - place)
     local side = Vector3.Create(-direction.y, direction.x)
@@ -998,7 +1061,7 @@ function checks.Tower_Chooses_Its_Next_Target_When_It_Can_Swing_Again()
     WaitFor('the launch', 5, function() return not IsSwinging(tower) end)
     Testing.Kill(targetID)
     WaitFor('the death of the target', 1, function() return GetTrueHealth(target) == 0 end)
-    object.forecast.Update()
+    object.forecast.Look()
 
     -- By Then, The Next Projectile Has Reached Either Of Them
     local later = tower:GetAttackTiming().readyTime + 900
@@ -1011,7 +1074,7 @@ function checks.Tower_Chooses_Its_Next_Target_When_It_Can_Swing_Again()
 
     -- The Bots Have Looked Already In The Step In Which It Appears
     coroutine.yield()
-    object.forecast.Update()
+    object.forecast.Look()
 
     local lowest, highest = object.forecast.GetHealth(second, later)
 
@@ -1028,7 +1091,7 @@ function checks.Tower_Waits_For_Its_Next_Look_When_Its_Target_Is_Gone()
     ClearMap()
     KeepHeroesAtHome()
 
-    local tower = GetEnemyTower()
+    local tower = GetTower(GetEnemyTeam())
     local place = tower:GetPosition()
     local direction = Vector3.Normalize(arena - place)
 
@@ -1043,7 +1106,7 @@ function checks.Tower_Waits_For_Its_Next_Look_When_Its_Target_Is_Gone()
 
     Testing.Stun(nextTargetID, 60000)
     WaitFor('the launch', 5, function() return not IsSwinging(tower) end)
-    object.forecast.Update()
+    object.forecast.Look()
 
     -- The Target Dies Between The Beginning Of The Next Swing And Its Launch, So The Tower Breaks Off, And Has Just Looked Around
     local readyTime = tower:GetAttackTiming().readyTime
@@ -1066,7 +1129,7 @@ end
 
 function checks.Tower_Turns_To_A_Hero_Who_Attacks_A_Hero()
     local hero, enemy = object:GetHeroUnit(), GetBots(GetEnemyTeam())[1]
-    local tower = GetEnemyTower()
+    local tower = GetTower(GetEnemyTeam())
     local place = tower:GetPosition()
     local distance = object.map.GetLaneDistance('middle', place)
     local direction = Vector3.Normalize(object.map.GetLanePosition('middle', distance - 400) - place)
@@ -1117,9 +1180,11 @@ function checks.Ranged_Creep_Turns_To_A_Hero_Who_Attacks_A_Hero_For_A_While()
     local soon, later = time + 3000, time + 6000
     local lowest, highest = object.forecast.GetHealth(creep, soon)
     local laterLowest, laterHighest = object.forecast.GetHealth(creep, later)
+    local _, quietHighest = object.forecast.GetHealth(creep, later, object.forecast.LeaveOutPlayers())
 
     ExpectAtLeast('the highest health of the creep while the hero draws the attacker', highest, health - 1.5 * damage)
     ExpectAtMost('the lowest health of the creep once the attacker is back', laterLowest, health - 1.5 * damage)
+    ExpectAtMost('the highest health of the creep if the hero does not strike again', quietHighest, health - 1.5 * damage)
 
     -- The Hero Attacks Only Once
     WaitFor('the launch', 5, function() return not IsSwinging(hero) end)
@@ -1132,7 +1197,7 @@ function checks.Ranged_Creep_Turns_To_A_Hero_Who_Attacks_A_Hero_For_A_While()
     -- By Now, What The Hero Did Is Too Long Ago To Draw Anybody
     Testing.Refresh(creepID)
     coroutine.yield()
-    object.forecast.Update()
+    object.forecast.Look()
     health, later = creep:GetHealth(), HoN.GetGameTime() + 3000
     lowest, highest = object.forecast.GetHealth(creep, later)
     ExpectAtMost('the highest health of the creep long after the attack of the hero', highest, health - 1.5 * damage)
@@ -1171,7 +1236,7 @@ function checks.Hero_Who_Attacks_A_Hero_May_Stop_Or_Go_On_Whatever_The_Other_One
         Testing.OrderAttack(heroID, enemyID)
         Testing.OrderAttack(enemyID, creepID)
         WaitFor('the swings of the heroes', 5, function() return IsSwinging(hero) and IsSwinging(enemyHero) end)
-        object.forecast.Update()
+        object.forecast.Look()
 
         local later = HoN.GetGameTime() + 5500
         local lowest, highest = object.forecast.GetHealth(creep, later)
@@ -1210,7 +1275,7 @@ function checks.Hits_Of_The_Bot_Count_Whether_Or_Not_An_Enemy_Goes_On_Attacking_
         -- The Enemy Hero Has The Ranged Creep Turn Away From The Creep That The Bot Thinks Of Hitting
         Testing.OrderAttack(enemyID, heroID)
         WaitFor('the swing of the enemy hero', 5, function() return IsSwinging(enemyHero) end)
-        object.forecast.Update()
+        object.forecast.Look()
 
         local time = HoN.GetGameTime()
         local later = time + 5500
@@ -1270,7 +1335,7 @@ function checks.Shot_That_Is_Shown_As_Two_Projectiles_Is_One_Hit()
             end
 
             shownCount = math.max(shownCount, count)
-            object.forecast.Update()
+            object.forecast.Look()
             table.insert(forecasts, { object.forecast.GetHealth(creep, HoN.GetGameTime() + 500) })
         end)
 
@@ -1298,7 +1363,239 @@ function checks.Shot_That_Is_Shown_As_Two_Projectiles_Is_One_Hit()
     Testing.Delete(creepID)
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@4|BrainGlaciusBot@3|BrainGlaciusBot@2|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Own_Swing_Does_Not_Change_What_Comes_Without_Players()
+    ClearMap()
+    KeepHeroesAtHome()
+    PutHero(object, arena - Vector3.Create(0, 300))
+
+    local hero, forecast = object:GetHeroUnit(), object.forecast
+    local _, walkerID = SpawnCreep(object:GetTeam(), 'Melee', arena - east * 600)
+    local target, targetID = SpawnCreep(GetEnemyTeam(), 'Melee', arena + east * 150)
+
+    Testing.Stun(targetID, 60000)
+    Testing.OrderAttack(walkerID, targetID)
+    WaitUntil(HoN.GetGameTime() + 300)
+    forecast.Look()
+
+    local later = HoN.GetGameTime() + 3500
+    local lowest, highest = forecast.GetHealth(target, later, forecast.LeaveOutPlayers())
+
+    StartAttack(hero, GetHeroID(object), targetID)
+
+    local swingingLowest, swingingHighest = forecast.GetHealth(target, later, forecast.LeaveOutPlayers())
+
+    DeleteAll { walkerID, targetID }
+    ExpectAtMost('the lowest health after the hits of the walker', lowest, target:GetMaxHealth() - 10)
+    ExpectAtMost('how far apart the lowest healths are', math.abs(lowest - swingingLowest), 3)
+    ExpectAtMost('how far apart the highest healths are', math.abs(highest - swingingHighest), 3)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Of_Either_Side_May_Arrive_Late()
+    ClearMap()
+    KeepHeroesAtHome()
+    PutHero(object, arena - Vector3.Create(0, 300))
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        local otherTeam = team == object:GetTeam() and GetEnemyTeam() or object:GetTeam()
+        local walker, walkerID = SpawnCreep(team, 'Melee', arena - east * 400)
+        local target, targetID = SpawnCreep(otherTeam, 'Melee', arena + east * 150)
+
+        Testing.Stun(targetID, 60000)
+        Testing.OrderAttack(walkerID, targetID)
+
+        local start = walker:GetPosition()
+
+        WaitFor('the creep of team ' .. team .. ' to walk', 3, function() return walker:GetPosition().x > start.x + 50 end)
+        object.forecast.Look()
+
+        ExpectAtLeast('how open the health of a creep is while one of team ' .. team .. ' walks to it', GetWidestGap(target, 5000), object.attack.GetDamage(walker, target) - 1)
+        DeleteAll { walkerID, targetID }
+        coroutine.yield()
+        coroutine.yield()
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Tower_Of_Either_Side_May_Notice_A_Creep_Late()
+    ClearMap()
+    KeepHeroesAtHome()
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        local otherTeam = team == object:GetTeam() and GetEnemyTeam() or object:GetTeam()
+        local tower = GetTower(team)
+        local place = tower:GetPosition()
+        local direction = Vector3.Normalize(arena - place)
+
+        PutHero(object, place + direction * 1500)
+
+        local creep, creepID = SpawnCreep(otherTeam, 'Siege', place + direction * 1100)
+
+        Testing.Stun(creepID, 60000)
+
+        -- The Tower Looks Around Now And Then, Which Can Happen Before The Bot Sees The Creep Beside It
+        WaitFor('the tower of team ' .. team .. ' not to have noticed the creep that stands by it', 10, function()
+            Testing.SetPosition(creepID, place.x + direction.x * 1100, place.y + direction.y * 1100)
+            WaitUntil(HoN.GetGameTime() + 2000)
+            Testing.SetPosition(creepID, place.x + direction.x * 400, place.y + direction.y * 400)
+
+            -- The Bot Takes The Leap For Walking Until It Has Looked Twice Since
+            for _ = 1, 4 do
+                coroutine.yield()
+            end
+
+            object.forecast.Look()
+
+            return tower:GetAttackTiming() ~= nil and tower:GetAttackTarget() == nil
+        end)
+
+        ExpectAtLeast('how open the health of a creep is when it comes to a tower of team ' .. team, GetWidestGap(creep, 3000), object.attack.GetDamage(tower, creep) - 1)
+        Testing.Delete(creepID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Shot_At_A_Creep_That_Walks_Away_Lands_When_Forecast()
+    ClearMap()
+    KeepHeroesAtHome()
+    PutHero(object, arena - Vector3.Create(0, 600))
+
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
+    local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena - east * 400)
+
+    StartAttackOnceSeen(attacker, attackerID, creepID)
+    Testing.OrderMove(creepID, arena.x + 2000, arena.y)
+    WaitFor('the launch', 5, function() return not IsSwinging(attacker) end)
+
+    local health, damage, landingTimes = creep:GetHealth(), object.attack.GetDamage(attacker, creep), {}
+
+    -- Goes Only By The Looks That The Bot Takes By Itself, Between Which Two Steps Lie
+    for _ = 1, 3 do
+        coroutine.yield()
+    end
+
+    while creep:GetHealth() > health - damage / 2 do
+        local time = HoN.GetGameTime()
+
+        repeat
+            time = time + object.attack.stepLength
+        until object.forecast.GetHealth(creep, time) < health - damage / 2
+
+        table.insert(landingTimes, time)
+        coroutine.yield()
+    end
+
+    ExpectAtLeast('for how many steps the shot flies', #landingTimes, 5)
+
+    for step, time in ipairs(landingTimes) do
+        ExpectAtMost('how far off the forecast in step ' .. step .. ' was', math.abs(time - HoN.GetGameTime()), object.attack.stepLength)
+    end
+
+    Testing.Delete(attackerID)
+    Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Shot_Under_Another_Name_Counts_Once_Between_Two_Looks()
+    local GetProjectiles = HoN.GetProjectiles
+
+    ClearMap()
+    KeepHeroesAtHome()
+    PutHero(object, arena - Vector3.Create(0, 600))
+
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
+
+    Testing.Stun(creepID, 60000)
+
+    -- An Item Or An Ability Can Give An Attack Another Projectile
+    Replace(HoN, 'GetProjectiles', function(...)
+        local projectiles = GetProjectiles(...)
+
+        for _, projectile in ipairs(projectiles) do
+            projectile.typeName = 'Projectile_Of_The_Check'
+        end
+
+        return projectiles
+    end)
+
+    -- The Launch Can Fall On A Step In Which The Bot Looks Around, Or On One Before It, And An Attacker Whose Projectile Is Known By Its New Name Proves Nothing
+    for index = 1, 6 do
+        local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena + east * 450)
+
+        for _ = 1, index do
+            coroutine.yield()
+        end
+
+        StartAttackOnceSeen(attacker, attackerID, creepID)
+        WaitFor('launch ' .. index, 5, function() return not IsSwinging(attacker) end)
+
+        local health, damage = creep:GetHealth(), object.attack.GetDamage(attacker, creep)
+
+        for _ = 1, 3 do
+            coroutine.yield()
+            ExpectAtLeast('the lowest health after launch ' .. index, object.forecast.GetHealth(creep, HoN.GetGameTime() + 700), health - 1.5 * damage)
+        end
+
+        Testing.Delete(attackerID)
+        WaitUntil(HoN.GetGameTime() + 1000)
+    end
+
+    Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Bots_Look_Together_In_Every_Second_Step_Unless_Their_Hero_Is_Attacked()
+    local bots = GetBots(object:GetTeam())
+    local enemy = GetBots(GetEnemyTeam())[1]
+    local frameCount = 20
+    local counts, turns
+
+    -- Counts For Some Frames How Often Each Bot Looks, And Notes Whether That Is In The Even Or In The Odd Ones
+    local function CountLooks()
+        counts, turns = { 0, 0 }, {}
+
+        for _ = 1, frameCount do
+            coroutine.yield()
+        end
+    end
+
+    ClearMap()
+    KeepHeroesAtHome()
+
+    -- The Hero That Is Attacked Is Out Of The Way Of The Other One
+    PutHero(bots[1], arena)
+    PutHero(bots[2], arena + Vector3.Create(0, 300))
+
+    for index, bot in ipairs(bots) do
+        local Look = bot.forecast.Look
+
+        Replace(bot.brain, 'Plan', function() end)
+
+        Replace(bot.forecast, 'Look', function()
+            counts[index] = counts[index] + 1
+            turns[HoN.GetGameTime() % (2 * bot.attack.stepLength)] = true
+            Look()
+        end)
+    end
+
+    CountLooks()
+    CountLooks()
+
+    Expect('how often the first bot looks while nothing happens', counts[1], frameCount / 2)
+    Expect('how often the second bot looks while nothing happens', counts[2], frameCount / 2)
+    Expect('whether they look in different frames', next(turns, next(turns)) ~= nil, false)
+
+    PutHero(enemy, arena + east * 400)
+    StartAttack(enemy:GetHeroUnit(), GetHeroID(enemy), GetHeroID(bots[1]))
+    CountLooks()
+    CountLooks()
+
+    Expect('how often the bot looks whose hero is attacked', counts[1], frameCount)
+    Expect('how often the other one looks', counts[2], frameCount / 2)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainPredatorBot@5|BrainGlaciusBot@4|BrainFlintBeastwoodBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Bots_Near_Each_Other_Share_A_Forecast()
     local bots = GetBots(object:GetTeam())
     local GetUnitsInRadius = HoN.GetUnitsInRadius
@@ -1312,10 +1609,9 @@ function checks.Bots_Near_Each_Other_Share_A_Forecast()
 
     local function CountLooks()
         lookCount = 0
-        HoN.GetTeamBotBrain().forecasts.time = nil
 
         for _, bot in ipairs(bots) do
-            bot.forecast.Update()
+            bot.forecast.Look()
         end
 
         return lookCount
@@ -1324,8 +1620,11 @@ function checks.Bots_Near_Each_Other_Share_A_Forecast()
     ClearMap()
     KeepHeroesAtHome()
 
+    -- The Bots Look Only When The Check Has Them Do So
     for index, bot in ipairs(bots) do
         PutHero(bot, arena + east * 50 * index)
+        Replace(bot.brain, 'Observe', function() end)
+        Replace(bot.brain, 'Plan', function() end)
     end
 
     coroutine.yield()
@@ -1333,6 +1632,7 @@ function checks.Bots_Near_Each_Other_Share_A_Forecast()
 
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Melee', arena + east * 800)
 
+    coroutine.yield()
     CountLooks()
 
     for _, bot in ipairs(bots) do
@@ -1363,7 +1663,7 @@ function checks.Nothing_Is_Forecast_That_A_Bot_Cannot_Know()
     end
 
     local function GetHealthIn(unit, duration)
-        forecast.Update()
+        forecast.Look()
 
         return forecast.GetHealth(unit, HoN.GetGameTime() + duration)
     end
@@ -1384,6 +1684,8 @@ function checks.Nothing_Is_Forecast_That_A_Bot_Cannot_Know()
 
     -- Even If The Bot Has Not Looked Again Since
     Replace(object.brain, 'Observe', function() end)
+    Replace(object.brain, 'Plan', function() end)
+    coroutine.yield()
     coroutine.yield()
     Expect('the health after no hit at all without another look', forecast.GetHealth(creep, HoN.GetGameTime() + 1000, forecast.TryHits {}), nil)
     Expect('the health after a hit that was tried in an earlier step', forecast.GetHealth(creep, HoN.GetGameTime() + 1000, future), nil)

@@ -22,6 +22,9 @@ local delaySeconds = 2
 -- How Long The Team Remembers A Creep That It Does Not See
 local rememberingDuration = 60000
 
+-- How Many Looks Ahead On Its Way A Creep Is Taken To Be At Most Once It Is Not Seen Any More, Since The Edge Of What The Team Sees Is Ragged
+local vanishingSteps = 4
+
 -- The Creeps Of The Lanes That The Team Has Seen, By Their Unique IDs
 local creeps = {}
 
@@ -240,6 +243,23 @@ local function IsAttackingBase(creep, target)
     return creep.isAttackingBase
 end
 
+-- Moves The Place Of An Invasion To Where Its Creep Has Walked Out Of Sight Since The Last Look; The Place Where It Was Seen Last Can Still Be In Sight, And Then The Creep Would Seem To Be Gone
+local function FollowOutOfSight(invasion)
+    local creep = invasion.creep
+
+    if creep.formerTime ~= nil then
+        local step = (creep.position - creep.formerPosition) / (creep.time - creep.formerTime) * lookingInterval
+
+        for count = 1, vanishingSteps do
+            invasion.position = creep.position + step * count
+
+            if not HoN.CanSeePosition(invasion.position) then
+                break
+            end
+        end
+    end
+end
+
 -- Looks At All The Creeps That The Team Sees, And Notes For Each Lane How Far Those Of Either Team Have Come, And Whether Any Of Them Is In The Other Team's Base
 local function LookAtCreeps()
     local ownTeam, neutralTeam = object:GetTeam(), HoN.GetNeutralTeam()
@@ -267,7 +287,9 @@ local function LookAtCreeps()
 
             local lane = creep.lane
 
-            creep.time = time
+            creep.unit = unit
+            creep.formerPosition, creep.formerTime = creep.position, creep.time
+            creep.position, creep.time = position, time
 
             if creep.isOwn then
                 creep.distance = FindOnLine(lane.ownLine, position)
@@ -289,7 +311,7 @@ local function LookAtCreeps()
                 end
 
                 if lane.enemyFront == nil or walkedDistance > lane.enemyWalkedDistance then
-                    lane.enemyFront, lane.enemyWalkedDistance, lane.enemyFrontPosition = creep.distance, walkedDistance, position
+                    lane.enemyFront, lane.enemyWalkedDistance, lane.enemyFrontCreep = creep.distance, walkedDistance, creep
                     lane.lastEnemyWalkedDistance, lane.lastEnemyTime = walkedDistance, time
                 end
             end
@@ -304,9 +326,24 @@ local function LookAtCreeps()
 
     for _, lane in pairs(lanes) do
         if lane.isInOwnBase then
-            lane.invasion = { position = lane.enemyFrontPosition, time = time }
-        elseif lane.invasion ~= nil and (time - lane.invasion.time > rememberingDuration or HoN.CanSeePosition(lane.invasion.position)) then
-            lane.invasion = nil
+            lane.invasion = { creep = lane.enemyFrontCreep, position = lane.enemyFrontCreep.position, time = time }
+        elseif lane.invasion ~= nil then
+            local invasion = lane.invasion
+            local unit = invasion.creep.unit
+
+            -- The Game Tells That A Creep Is Dead Only To Those Who See It, And Nothing About One That Nobody Sees
+            local isOver = invasion.creep.time == time or unit:IsValid() and unit:IsAlive() == false
+
+            -- Nobody Knows Where The Creep Goes After Its First Steps Out Of Sight
+            if not isOver and not invasion.isFollowed then
+                FollowOutOfSight(invasion)
+                invasion.isFollowed = true
+            end
+
+            -- A Creep That Is Seen Again Outside Of The Base, Or Seen To Be Dead, Is Not In The Base Any More, And Neither Is One That Is Not Where It Has To Be
+            if isOver or time - invasion.time > rememberingDuration or HoN.CanSeePosition(invasion.position) then
+                lane.invasion = nil
+            end
         end
     end
 

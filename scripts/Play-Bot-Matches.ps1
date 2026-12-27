@@ -22,9 +22,12 @@ param(
 $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'Match-Server.psm1') -Scope Local -Force
+Import-Module (Join-Path $PSScriptRoot 'Bot-Decisions.psm1') -Scope Local -Force
 
 $firstTenMinutes = 10
 $silenceLimitSeconds = 60
+# How Many Causes Of Deaths, And Of Lost Creeps, The Report Names For Each Line-Up
+$causeLimit = 3
 
 # Returns How Many Minutes Of The Match A Game Log Covers
 function Get-MatchMinutes {
@@ -251,6 +254,23 @@ function Get-MatchResult {
     }
 }
 
+# Adds What The Bots Of A Match Wrote About Their Mistakes To The Report, If They Wrote Anything
+function Add-MistakesToReport {
+    param([object] $Server)
+
+    $botsLog = Get-ChildItem -LiteralPath $Server.LogsPath -File -Filter 'game_*.bots.log' -ErrorAction Ignore | Sort-Object Name | Select-Object -First 1
+
+    if (-not $botsLog) {
+        return
+    }
+
+    $match = Read-BotMatch -LogPath $botsLog.FullName -Name "Match $($Server.Match)"
+
+    foreach ($mistake in Get-Mistakes -Match $match -Players (Find-Player -Match $match)) {
+        $mistakeRows.Add([pscustomobject] @{ Match = $Server.Match; LineUp = $Server.LineUps[$mistake.Player.Team - 1].Name; Mistake = $mistake })
+    }
+}
+
 # Adds The Rows Of A Match That Is Over To The Report
 function Add-MatchToReport {
     param([object] $Server, [string] $Result)
@@ -278,6 +298,7 @@ function Add-MatchToReport {
         return
     }
 
+    Add-MistakesToReport -Server $Server
     $earlyMinutes = [Math]::Min([double] $firstTenMinutes, $log.Minutes)
 
     foreach ($team in 1, 2) {
@@ -395,6 +416,14 @@ function Get-Summary {
                 Get-LaneLine -Rows @($laneRows | Where-Object { $_.LineUp -eq $lineUp.Name -and $_.Match -in $playedMatches.Match }) -Suffix $period.Suffix -Title $period.Title
             }
         }
+
+        # Only Bots With The New Brain Write Down What Went Otherwise Than They Had Planned
+        $mistakes = @($mistakeRows | Where-Object { $_.LineUp -eq $lineUp.Name -and $_.Match -in $playedMatches.Match } | ForEach-Object Mistake)
+
+        if ($mistakes) {
+            Get-MistakeSummary -Mistakes $mistakes -CauseLimit $causeLimit -Short | ForEach-Object { "    $_" }
+            '    "Explain-Bot-Match.ps1" Tells More About Each Of Them'
+        }
     }
 
     $sums = $playedMatches | Measure-Object LaneCreeps, LaneCreepsTaken, LaneCreepsInFirstTen, LaneCreepsTakenInFirstTen -Sum
@@ -453,6 +482,7 @@ $lineUps = @(
 $matchRows = [System.Collections.Generic.List[object]]::new()
 $botRows = [System.Collections.Generic.List[object]]::new()
 $laneRows = [System.Collections.Generic.List[object]]::new()
+$mistakeRows = [System.Collections.Generic.List[object]]::new()
 $servers = [System.Collections.Generic.List[object]]::new()
 $nextMatch = 1
 $problems = @()
