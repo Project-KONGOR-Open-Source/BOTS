@@ -10,6 +10,9 @@ Import-Module (Join-Path $PSScriptRoot 'Match-Server.psm1') -Scope Local -Force
 # Only These Seconds Before A Death Or A Lost Creep Count As What Led To It
 $lastSeconds = 10
 
+# A Hero That Decides To Go Home No Longer Than This Before The Deadly Blow Had No Chance To Get Away, In Milliseconds
+$latestRetreat = 1000
+
 $teamNames = @{ 1 = 'Legion'; 2 = 'Hellbourne' }
 
 # Why A Bot Has Lost A Creep, In A Sentence About One Creep And As A Part Of One About Many; The Sentence Takes When The Hit Of The Bot Would Have Landed, The Same Behind "and" Or "although", How Far It Still Had To Walk, And How Long Its Level Delays It
@@ -289,7 +292,13 @@ function Read-BotMatch {
         }
     }
 
-    $match = [pscustomobject] @{ Name = $Name; Map = $events.Map; HeroNames = $heroNames; Players = $events.Players; Kills = $events.Kills; Decisions = $decisions; KillsByTime = @{}; PicturesByPlayer = @{} }
+    $match = [pscustomobject] @{ Name = $Name; Map = $events.Map; HeroNames = $heroNames; Players = $events.Players; Kills = $events.Kills; Decisions = $decisions; KillsByTime = @{}; PicturesByPlayer = @{}; DecisionsBySubject = @{} }
+
+    foreach ($decision in $decisions) {
+        if ($null -ne $decision.Player) {
+            ($match.DecisionsBySubject["$($decision.Player) $($decision.Subject)"] ??= [System.Collections.Generic.List[object]]::new()).Add($decision)
+        }
+    }
 
     foreach ($kill in $match.Kills) {
         ($match.KillsByTime[[long] [Math]::Floor($kill.Time / 100)] ??= [System.Collections.Generic.List[object]]::new()).Add($kill)
@@ -560,15 +569,6 @@ function Get-HealthSentence {
     }
 }
 
-# Returns What A Bot Says About Its Level
-function Get-LevelSentence {
-    param([object] $Decision)
-
-    $late, $damage, $distance, $judgement = 'late', 'damage', 'distance', 'judgement' | ForEach-Object { [double] (Get-Field -Text $Decision.Text -Name $_) }
-
-    if ($late + $damage + $distance + $judgement -eq 0) {
-        return "plays at level $($Decision.Choice), without errors made on purpose."
-    }
 # Returns What A Decision About The Way Home Says, Of Which The Bot Weighs Only The First Part, Where Whoever Is Near Can Still Reach The Hero
 function Get-WaySentence {
     param([object] $Decision)
@@ -583,6 +583,15 @@ function Get-WaySentence {
     }
 }
 
+# Returns What A Bot Says About Its Level
+function Get-LevelSentence {
+    param([object] $Decision)
+
+    $late, $damage, $distance, $judgement = 'late', 'damage', 'distance', 'judgement' | ForEach-Object { [double] (Get-Field -Text $Decision.Text -Name $_) }
+
+    if ($late + $damage + $distance + $judgement -eq 0) {
+        return "plays at level $($Decision.Choice), without errors made on purpose."
+    }
 
     return "plays at level $($Decision.Choice), which makes it up to $(Format-Seconds $late) late, and wrong by up to $damage% about damage, $distance units about distances, and $judgement% about what something is worth."
 }
@@ -637,6 +646,48 @@ function Find-Death {
     param([object] $Match, [object] $Decision)
 
     return $Match.Kills | Where-Object { $_.Owner -eq $Decision.Player -and $_.Target -match '^Hero_' -and $_.Time -le $Decision.Time -and $_.Time -gt $Decision.Time - 500 } | Select-Object -Last 1
+}
+
+# Returns The Last Decision Of A Bot About A Subject Until A Time
+function Find-Decision {
+    param([object] $Match, [int] $PlayerNumber, [string] $Subject, [long] $Time)
+
+    if (-not $Match.DecisionsBySubject.ContainsKey("$PlayerNumber $Subject")) {
+        return
+    }
+
+    $decisions = $Match.DecisionsBySubject["$PlayerNumber $Subject"]
+
+    for ($index = $decisions.Count - 1; $index -ge 0; $index--) {
+        if ($decisions[$index].Time -le $Time) {
+            return $decisions[$index]
+        }
+    }
+}
+
+# Returns Since When A Hero That Died Had Been On Its Way Home, As The Decision To Go, And Whether That Was Too Late To Get Away, Or Nothing If It Had Not Set Out
+function Get-Retreat {
+    param([object] $Match, [int] $PlayerNumber, [long] $DeathTime)
+
+    $start = $null
+    $decision = Find-Decision -Match $Match -PlayerNumber $PlayerNumber -Subject 'health' -Time $DeathTime
+
+    # A Hero That Runs Home Because Every Place Is Deadly Goes On Home Afterwards, Which Is The Same Way
+    while ($decision -and $decision.Choice -in 'home', 'flee') {
+        $start = $decision
+        # Of What Was Only Counted, Nobody Knows How Long Each Choice Held
+        $decision = (Get-Field -Text $start.Text -Name 'changes') ? $null : (Find-Decision -Match $Match -PlayerNumber $PlayerNumber -Subject 'health' -Time ($start.Time - 1))
+    }
+
+    if (-not $start) {
+        return
+    }
+
+    $way = $Match.Decisions | Where-Object { $_.Player -eq $PlayerNumber -and $_.Subject -eq 'way' -and $_.Time -ge $start.Time -and $_.Time -le $DeathTime } | Select-Object -First 1
+    $duration = $DeathTime - $start.Time
+    $isDeadly = $way -and (Get-Field -Text $way.Text -Name 'cost') -eq 'death'
+
+    return [pscustomobject] @{ Start = $start; Duration = $duration; IsDeadly = $isDeadly; IsTooLate = $isDeadly -or $duration -le $latestRetreat }
 }
 
 # Returns When Something Went Wrong, Which A Bot Sees Only A Moment Later
@@ -715,8 +766,16 @@ function Get-MistakeSentence {
 
         'death' {
             $damages = Get-LastDamage -Match $Match -Decision $Decision
+            $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime (Get-MistakeTime -Match $Match -Decision $Decision)
+            $damage = $damages.Count -gt 0 ? "has died of this damage in the last $lastSeconds seconds: $(Format-Damage -Match $Match -Player $Player -Damages $damages)." : 'has died, and did not notice who hurt it.'
 
-            return $damages.Count -gt 0 ? "has died of this damage in the last $lastSeconds seconds: $(Format-Damage -Match $Match -Player $Player -Damages $damages)." : 'has died, and did not notice who hurt it.'
+            if (-not $retreat) {
+                return $damage
+            }
+
+            $since = $retreat.Duration -gt 0 ? "$(Format-Seconds $retreat.Duration -Exact) before its death" : 'at the moment of its death'
+
+            return "$damage It set out for home $since$($retreat.IsDeadly ? ', when it already expected to die on the way' : '')$($retreat.IsTooLate ? ', which was too late' : '')."
         }
 
         default {
@@ -812,7 +871,8 @@ function Get-DecisionSentence {
     }
 
     if ($sentence) {
-        return $sentence + (Get-ChangePhrase -Decision $Decision) + (Get-Knowledge -Match $Match -Player $Player -Text $Decision.Text)
+        # A Dead Hero Has No Health, And Sees Nobody
+        return $sentence + (Get-ChangePhrase -Decision $Decision) + ($Decision.Subject -eq 'mistake' -and $Decision.Choice -eq 'death' ? '' : (Get-Knowledge -Match $Match -Player $Player -Text $Decision.Text))
     }
 }
 
@@ -902,30 +962,11 @@ function Get-KillerPhrase {
 function Get-Mistakes {
     param([object] $Match, [object[]] $Players, [long] $From = 0, [long] $To = [long]::MaxValue)
 
-    $byNumber, $decided = @{}, @{}
-    $Players | ForEach-Object { $byNumber[$_.Number] = $_; $decided[$_.Number] = @{} }
+    $byNumber = @{}
+    $Players | ForEach-Object { $byNumber[$_.Number] = $_ }
 
-    # Returns What The Bot Had Decided Last Before A Time, Since It Decides Anew As Soon As It Sees What Has Happened
-    $GetDecisionBefore = {
-        param([string] $Subject, [long] $Time)
-
-        $candidates = $decided[$decision.Player][$Subject]
-
-        for ($index = $candidates ? $candidates.Count - 1 : -1; $index -ge 0; $index--) {
-            if ($candidates[$index].Time -lt $Time) {
-                return $candidates[$index]
-            }
-        }
-    }
-
-    foreach ($decision in $Match.Decisions | Where-Object { $null -ne $_.Player -and $byNumber.ContainsKey($_.Player) }) {
+    foreach ($decision in $Match.Decisions | Where-Object { $_.Subject -eq 'mistake' -and $byNumber.ContainsKey($_.Player) }) {
         $player = $byNumber[$decision.Player]
-
-        if ($decision.Subject -ne 'mistake') {
-            ($decided[$decision.Player][$decision.Subject] ??= [System.Collections.Generic.List[object]]::new()).Add($decision)
-            continue
-        }
-
         $time = Get-MistakeTime -Match $Match -Decision $decision
 
         if ($time -lt $From -or $time -gt $To) {
@@ -953,17 +994,25 @@ function Get-Mistakes {
             }
 
             'death' {
-                $before = & $GetDecisionBefore 'health' $decision.Time
-                $doing = switch ($before.Choice) {
-                    'home'  { 'on its way home' }
-                    'flee'  { 'while it ran home' }
-                    default { (& $GetDecisionBefore 'creep' $decision.Time).Choice -match '#' ? 'while it went for a creep' : 'while it waited for creeps' }
-                }
+                $retreat = Get-Retreat -Match $Match -PlayerNumber $player.Number -DeathTime $time
+                $creepChoice, $placeChoice = 'creep', 'place' | ForEach-Object { "$((Find-Decision -Match $Match -PlayerNumber $player.Number -Subject $_ -Time $time).Choice)" }
+
+                $doing = $retreat ? ($retreat.IsTooLate ? 'after it had set out for home too late' : 'on its way home')
+                    : $creepChoice -match '#' ? 'while it went for a creep'
+                    : $placeChoice -in 'back', 'nowhere' ? 'while it kept away from danger'
+                    : 'while it waited for creeps'
 
                 $row.Cause = "killed by $(Get-KillerPhrase -Damages (Get-LastDamage -Match $Match -Decision $decision)) $doing"
-                $health, $maximum = (Get-Field -Text "$($before.Text)" -Name 'health') -split '/'
-                $share = $maximum ? [int] $health / [int] $maximum : 1
-                $row.Before = "$(Get-ChoicePhrase -Subject 'health' -Choice ($before.Choice ?? 'stay')) with $($share -lt 0.25 ? 'less than a quarter' : $share -lt 0.5 ? 'a quarter to a half' : 'more than half') of its health left"
+
+                if ($retreat) {
+                    $health, $maximum = (Get-Field -Text $retreat.Start.Text -Name 'health') -split '/'
+                    $share = $maximum ? [int] $health / [int] $maximum : 1
+                    $row.Before = "$(Get-ChoicePhrase -Subject 'health' -Choice $retreat.Start.Choice) with $($share -lt 0.25 ? 'less than a quarter' : $share -lt 0.5 ? 'a quarter to a half' : 'more than half') of its health left"
+                }
+
+                else {
+                    $row.Before = 'not to go home'
+                }
             }
 
             default {
