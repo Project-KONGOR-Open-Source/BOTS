@@ -549,14 +549,14 @@ function forecast.GetScene()
     return IsPresentKnown() and present.scene or nil
 end
 
--- Returns Whom Everybody Attacks Whom No Player Controls
+-- Returns Whom Everybody Attacks Whom No Player Controls, Or FALSE For Those Who Attack Nobody
 local function GetTargets(scene)
     if scene.targets == nil then
         scene.targets = {}
 
         for _, actor in ipairs(scene.actors) do
             if not actor.isPlayers then
-                scene.targets[actor] = actor.targetUnit
+                scene.targets[actor] = actor.targetUnit or false
             end
         end
     end
@@ -649,7 +649,7 @@ function forecast.IsFulfilled(future)
 
     -- Whoever Has Turned To Another Target Changes What Comes Long Before The Health Of A Creep Shows It
     for actor, targetUnit in pairs(future.targets) do
-        if actor.time == scene.time and actor.targetUnit ~= targetUnit then
+        if actor.time == scene.time and (actor.targetUnit or false) ~= targetUnit then
             return false
         end
     end

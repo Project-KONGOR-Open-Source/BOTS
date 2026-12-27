@@ -242,6 +242,44 @@ local function IsDead(creep)
     return not creep:IsValid() or creep:IsAlive() == false
 end
 
+-- Returns A Function That Lets The Match Go On For Some Frames, And Returns How Often The Bot Has Planned Since The Last Call, And When It Did So Last
+local function WatchPlans()
+    local LeaveOutPlayers = object.forecast.LeaveOutPlayers
+    local planCount, planTime = 0, nil
+
+    -- Only The Planner Asks For It Anew
+    Replace(object.forecast, 'LeaveOutPlayers', function(isEarlierEnough)
+        if not isEarlierEnough then
+            planCount, planTime = planCount + 1, HoN.GetGameTime()
+        end
+
+        return LeaveOutPlayers(isEarlierEnough)
+    end)
+
+    return function(frameCount)
+        for _ = 1, frameCount do
+            coroutine.yield()
+        end
+
+        local count = planCount
+
+        planCount = 0
+
+        return count, planTime
+    end
+end
+
+-- Has This Bot Plan Only When Something Has Happened, And Never Because It Is Its Turn, While Its Hero Does Nothing, And Returns What "WatchPlans" Does
+local function PlanOnlyWithReason()
+    -- What The Check Has Put There Is In The Last Plan
+    coroutine.yield()
+    WaitFor('the turn of the hero', 2, object.farming.IsTurn)
+    Replace(object.farming, 'IsTurn', function() return false end)
+    Replace(object.brain, 'Act', function() end)
+
+    return WatchPlans()
+end
+
 -- Has A Hero Meet One Creep After Another, Each Of Which Loses Health In Its Own Way, And Returns Which Of Them Others Have Killed
 local function MissCreeps(hero, count)
     local missed = {}
@@ -1213,31 +1251,12 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Plan_Is_Kept_As_Long_As_Everything_Comes_As_Forecast()
-    local LeaveOutPlayers = object.forecast.LeaveOutPlayers
-    local planCount = 0
-
     SendToArena(object)
 
-    Replace(object.forecast, 'LeaveOutPlayers', function(isEarlierEnough)
-        planCount = planCount + (isEarlierEnough and 0 or 1)
-
-        return LeaveOutPlayers(isEarlierEnough)
-    end)
-
+    local CountPlans = WatchPlans()
     local creeps, entityIDs = SpawnCreeps {
         { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 350 }
     }
-
-    -- Lets The Match Go On For Some Frames, And Returns How Often The Bot Has Planned In Them
-    local function CountPlans(frameCount)
-        planCount = 0
-
-        for _ = 1, frameCount do
-            coroutine.yield()
-        end
-
-        return planCount
-    end
 
     CountPlans(10)
 
@@ -1253,6 +1272,38 @@ function checks.Plan_Is_Kept_As_Long_As_Everything_Comes_As_Forecast()
     Testing.DamageEntity(entityIDs[1], creeps[1]:GetHealth() / 4)
     Expect('whether the hero plans anew after a hit that it has not foreseen', CountPlans(2) > 0, true)
     Testing.Delete(entityIDs[1])
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hero_Plans_Anew_When_Somebody_Turns_To_Another_Target()
+    SendToArena(object)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 100 },
+        { team = object:GetTeam(), kind = 'Siege', position = arena + east * 100 + north * 300 },
+        { team = object:GetTeam(), kind = 'Siege', position = arena + east * 100 - north * 300 }
+    }
+
+    -- Those Who Are Attacked Do Nothing Themselves
+    Testing.Stun(entityIDs[2], 60000)
+    Testing.Stun(entityIDs[3], 60000)
+
+    local CountPlans = PlanOnlyWithReason()
+
+    CountPlans(4)
+    Expect('how often the hero plans while the creep attacks nobody', CountPlans(20), 0)
+
+    -- The Creep Is Still On Its Way Each Time, So Nobody Has Lost Any Health
+    for index = 2, 3 do
+        Testing.OrderAttack(entityIDs[1], entityIDs[index])
+        WaitFor('the creep to name creep ' .. index, 3, function() return creeps[1]:GetAttackTarget() == creeps[index] end)
+        Expect('whether the hero plans anew when the creep attacks creep ' .. index, CountPlans(3) > 0, true)
+        Expect('how often the hero plans while the creep goes on with that', CountPlans(3), 0)
+    end
+
+    for _, entityID in ipairs(entityIDs) do
+        Testing.Delete(entityID)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
