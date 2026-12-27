@@ -245,9 +245,11 @@ local function ChooseUnit(enemy, units, time)
         return chosen
     elseif #possible > 1 then
         enemy.guessTime = time
+
+        return possible[math.random(#possible)]
     end
 
-    return #possible > 0 and possible[math.random(#possible)] or nil
+    return possible[1]
 end
 
 local function LookAtEnemy(enemy, time)
