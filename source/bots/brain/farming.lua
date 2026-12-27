@@ -608,16 +608,20 @@ local function HasRivalStruck()
     return false
 end
 
--- Returns Whether A Creep Has Been Hit Since The Last Plan, If That Shows When The Hero Can Take It; How Hard A Hit Is Can Be Known Only Once It Has Landed, Even If It Was Foreseen
+-- Returns Whether It Was Open When The Hero Can Take A Creep, And The Health Of The Creep Tells By Now; Even A Hit That Was Foreseen Can Be Known Only Once It Has Landed, Or Once It Has Not
 local function HasShownMore(creep)
     local openings = GetOpenings(creep, 0)
+    local lowest, highest = forecast.GetHealth(creep.unit, now, quietFuture)
 
-    return (openings[1] ~= openings[2] or openings[3] ~= openings[4]) and creep.unit:GetHealth() < GetHealth(creep, 0) - 1
+    return (openings[1] ~= openings[2] or openings[3] ~= openings[4]) and lowest ~= nil and highest - lowest > 1
 end
 
 -- Returns Whether The Hero Can Go By Its Last Plan, Which It Can As Long As Everything Comes As Forecast, But Not When It May Have To Begin A Swing
+-- A Swing That The Hero Has Begun As Planned Is No News, And Goes On Until There Is Some, Or It Would Be Broken Off For Nothing
 local function IsPlanKept()
-    if farming.IsTurn() or swungAtUnit ~= plannedSwungAtUnit or HasRivalStruck() or not forecast.IsFulfilled(quietFuture) then
+    local isSwingPlanned = swungAtUnit ~= nil and plan[1] ~= nil and swungAtUnit == plan[1].target
+
+    if not isSwingPlanned and (farming.IsTurn() or swungAtUnit ~= plannedSwungAtUnit) or HasRivalStruck() or not forecast.IsFulfilled(quietFuture) then
         return false
     end
 
@@ -640,7 +644,9 @@ local function IsPlanKept()
     creep.landingStep = floor((landingTime - now) / stepLength + 0.5)
 
     -- The Shot Of A Swing Lands Sooner At A Creep That Comes Nearer, Which Is No Reason To Break It Off Before The Hero Has Thought About It
-    if swungAtUnit == plan[1].target then
+    if isSwingPlanned then
+        plannedSwungAtUnit = swungAtUnit
+
         return plan[1].landingTime == now + creep.landingStep * stepLength
     end
 

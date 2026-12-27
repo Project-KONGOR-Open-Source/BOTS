@@ -1364,6 +1364,38 @@ function checks.Hero_Plans_Anew_Once_A_Hit_Has_Shown_How_Hard_It_Was()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Swing_Is_Broken_Off_Once_A_Hit_Has_Not_Come_That_Was_Open()
+    local hero = SendToArena(object)
+    local healths = {}
+
+    ControlHealth(healths)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 300 }
+    }
+    local creep = creeps[1]
+    local fullHealth, damage = creep:GetHealth(), object.attack.GetDamage(hero, creep)
+    local hitTime = HoN.GetGameTime() + 1500
+
+    -- Until Then, The Bot Takes It For Possible That Somebody Hits The Creep Twice, Which Nobody Does
+    healths[creep] = function(time, future)
+        local isOpen = (future ~= nil and future.time or HoN.GetGameTime()) < hitTime
+
+        if not isOpen or time < hitTime then
+            return fullHealth
+        end
+
+        return time < hitTime + 500 and fullHealth - 10 or damage * 0.5, fullHealth
+    end
+
+    WaitFor('the swing', 5, function() return hero:GetAttackTiming().impactTime ~= nil end)
+    Expect('whether the swing began before the time of the hit', HoN.GetGameTime() < hitTime, true)
+    WaitFor('the end of the swing', 5, function() return hero:GetAttackTiming().impactTime == nil end)
+    Expect('whether the hero has struck', hero:GetAttackTiming().readyTime ~= nil, false)
+    Testing.Delete(entityIDs[1])
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Swing_Never_Begins_From_An_Old_Plan()
     local hero = SendToArena(object)
     local CountPlans = WatchPlans()
@@ -1384,6 +1416,37 @@ function checks.Swing_Never_Begins_From_An_Old_Plan()
     end
 
     End()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Swing_That_Began_As_Planned_Is_Thought_Over_Only_With_News()
+    local hero = SendToArena(object)
+    local CountPlans = WatchPlans()
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 300 },
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 300 + north * 200 }
+    }
+    local damage = object.attack.GetDamage(hero, creeps[1])
+
+    for index = 1, 2 do
+        Replace(object.farming, 'IsTurn', function() return true end)
+        LowerHealth(creeps[index], entityIDs[index], damage * 0.8)
+        WaitFor('swing ' .. index, 5, function() return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creeps[index] end)
+
+        if index == 1 then
+            CountPlans(1)
+            Expect('how often the hero plans while it swings', CountPlans(4), 0)
+            WaitFor('the strike', 5, function() return hero:GetAttackTiming().impactTime == nil end)
+            Expect('whether the hero plans after its strike', CountPlans(2) > 0, true)
+            WaitFor('the death of the first creep', 5, function() return IsDead(creeps[1]) end)
+        else
+            CountPlans(1)
+            Testing.DamageEntity(entityIDs[2], damage * 0.4)
+            Expect('whether the hero plans during a swing after a hit that it has not foreseen', CountPlans(2) > 0, true)
+        end
+    end
+
+    Testing.Delete(entityIDs[2])
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
