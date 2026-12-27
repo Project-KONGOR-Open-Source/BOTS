@@ -36,6 +36,15 @@ local function GetSide(effect, reading)
     return isForEnemies ~= isForAllies and (isForEnemies and 'enemies' or 'allies') or nil
 end
 
+-- Returns How Long An Effect Goes On Beginning Again, Each Time With Something New To See That Looks Like The First; If A State Hurts Again And Again, Nothing New Shows That
+local function GetRepetition(effect)
+    if effect.interval ~= nil then
+        return (GetHighest(effect.hits) - 1) * GetHighest(effect.interval)
+    end
+
+    return effect.hits ~= nil and effect.state == nil and GetHighest(effect.duration) or 0
+end
+
 -- Returns How Long After The Use An Effect Can Still Begin
 local function GetLateness(effect, reach)
     local unknown = effect.unknown or {}
@@ -47,7 +56,7 @@ local function GetLateness(effect, reach)
     -- What Comes Once Something Has Died Can Come As Long As That Counts
     local within = effect.trigger == nil and GetHighest(effect.within) or 0
 
-    return GetHighest(effect.delay) + within + (effect.speed ~= nil and max(reach, GetHighest(effect.length)) / min(unpack(effect.speed)) * 1000 or 0)
+    return GetHighest(effect.delay) + GetRepetition(effect) + within + (effect.speed ~= nil and max(reach, GetHighest(effect.length)) / min(unpack(effect.speed)) * 1000 or 0)
 end
 
 function memory.GetTraces(reading)
@@ -69,7 +78,7 @@ function memory.GetTraces(reading)
         isShot = isShot or isByUse and effect.speed ~= nil
 
         if isByUse then
-            longestDelay = max(longestDelay, GetHighest(effect.delay))
+            longestDelay = max(longestDelay, GetHighest(effect.delay) + GetRepetition(effect))
             latest = max(latest, lateness)
         end
 

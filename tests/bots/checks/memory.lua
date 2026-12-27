@@ -485,11 +485,16 @@ function checks.Items_Count_As_Well()
     Give(enemy, 'Item_Intelligence7')
     Testing.Refresh(enemy.entityID)
     start = Use(enemy, 3, abilityName)
-    cooldown = object.knowledge.Read(abilityName, { ult_boost = true }).cooldown[1]
+
+    -- What The Team Sees First Can Be The Last Of Its Waves, And Nobody Sees How Many There Are At The Level That The Hero Has
+    local reading = object.knowledge.Read(abilityName, { ult_boost = true })
+    local lastWave = reading.channelTime[1] + math.max(unpack(reading.effects[1].duration))
+
+    cooldown = reading.cooldown[1]
 
     Expect('whether the item shortens the cooldown', cooldown < object.knowledge.Read(abilityName).cooldown[1], true)
     WaitFor(abilityName .. ' to be used up', 10, function() return not Remember(enemy).IsReady(abilityName) end)
-    ExpectWithin('how long ' .. abilityName .. ' was used up', WaitUntilReady(enemy, abilityName, 200) - start, cooldown - object.knowledge.Read(abilityName).channelTime[1] - longestDoubt, cooldown + 2 * stepLength)
+    ExpectWithin('how long ' .. abilityName .. ' was used up', WaitUntilReady(enemy, abilityName, 200) - start, cooldown - lastWave - longestDoubt, cooldown + 2 * stepLength)
 end
 
 function checks.Cooldowns_Are_Shortened_And_Set_Back()
@@ -614,6 +619,31 @@ function checks.Ready_Ability_Never_Counts_As_Used_Up()
 
         ExpectNoFalseAlarm(enemy, name, start, start + 20000)
     end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Ability_That_Comes_Again_And_Again_Is_Dated_Back()
+    -- It Sends Out A New Area In Every Second, And Each Of Them Looks Like The First One
+    local own, enemy = BeginDuelWith('Hero_Cthulhuphant', 7)
+    local name = enemy.abilities[1]
+    local cooldown = object.knowledge.Read(name).cooldown[1]
+    local creepID = Testing.SpawnUnit('Neutral_AntloreKing', -1, HoN.GetNeutralTeam(), beside.x + 500, beside.y)
+
+    Testing.Stun(creepID, 60000)
+    LeaveAlone(own, enemy)
+
+    local start = Use(enemy, 1, name, { entityID = creepID })
+
+    WaitUntil(start + 2500)
+    Put(own, arena)
+    WaitFor(name .. ' to be used up', 3, function() return not Remember(enemy).IsReady(name) end)
+    ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 5000)
+    Testing.KillNeutrals()
+
+    -- This One Brings Its State Again And Again, The Last Time After More Than Two Seconds
+    local lateness = HoN.GetTeamBotBrain().memory.GetTraces(object.knowledge.Read('Ability_Chi4'))['State_Chi_Ability4'].lateness
+
+    Expect('whether a state can be ' .. lateness .. ' ms late', lateness >= 2000, true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
