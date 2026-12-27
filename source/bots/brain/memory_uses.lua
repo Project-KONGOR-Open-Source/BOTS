@@ -3,7 +3,7 @@
 -- Gives Each Enemy That "memory.lua" Knows The Function "IsReady(typeName)", Which Returns Whether The Hero Can Use This Ability Or This Item, As Far As The Team Knows
 -- It Is FALSE If The Hero Is Too Low For The Ability, Or If A Use Was Seen And Even The Shortest Cooldown That It Can Have Had Is Not Over; Whoever Saw Nothing Knows Nothing, So It Is TRUE Then
 --
--- From "memory.lua", This File Takes "enemies" With The Fields "unit", "level", And "items" Of Each Enemy, And "Recognise", Which It Tells Who Used An Ability And Is No Copy
+-- From "memory.lua", This File Takes "enemies" With The Fields "unit", "level", And "items" Of Each Enemy
 -- From "memory_traces.lua", It Takes "GetTraces", Which Tells What A Use Leaves Behind
 -- "UpdateUses" Looks At Everything Again, And The Team's Brain Calls It In Every Frame After "Update"
 --
@@ -408,10 +408,6 @@ local function LookAtProjectiles(time)
                 local distance = user ~= nil and Distance2D(source:GetPosition(), projectile.position) or use.trace.reach
 
                 NoteUse(use, time - distance / projectile.speed * 1000 - use.trace.lateness)
-
-                if user ~= nil and use.thing.versions[1].reading.use ~= 'passive' then
-                    memory.Recognise(user.enemy, source)
-                end
             end
         end
     end

@@ -14,7 +14,6 @@
 --
 -- "enemies" Holds These Tables By The Names Of The Heroes
 -- "Update" Looks At Everything Again, And The Team's Brain Calls It In Every Frame
--- "Recognise" Takes A Unit That Did What No Copy Of A Hero Can, And From The Next Frame On, The Team Follows This One
 --
 -- All Of This Is What The Team Sees, Or What The Scoreboard Shows To Everybody; Nobody May Learn Here What No Player Of The Team Could Know
 -- This File Takes Nothing From "memory_uses.lua", Which Is Built On It
@@ -120,7 +119,7 @@ local function ChooseUnit(enemy, units)
     end
 
     for _, unit in ipairs(#units > 1 and units or {}) do
-        if unit == enemy.recognised or unit:GetActionState() == 'Casting' or unit:IsChanneling() then
+        if unit:GetActionState() == 'Casting' or unit:IsChanneling() then
             for _, other in ipairs(units) do
                 copies[other] = other ~= unit or nil
             end
@@ -193,7 +192,6 @@ function memory.Update()
         local canBeSeen = not enemy.isDead and enemy.returnTime ~= time
 
         enemy.unit = canBeSeen and inSight[typeName] ~= nil and ChooseUnit(enemy, inSight[typeName]) or nil
-        enemy.recognised = nil
 
         if enemy.unit ~= nil then
             LookAtEnemy(enemy, time)
@@ -203,8 +201,4 @@ end
 
 function memory.GetEnemy(heroName)
     return enemies[heroName]
-end
-
-function memory.Recognise(enemy, unit)
-    enemy.recognised = unit
 end
