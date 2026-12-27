@@ -473,12 +473,17 @@ function Get-HealthSentence {
     $itemWorth, $healed = (Get-Field -Text $Decision.Text -Name 'item') -split ','
 
     switch -Regex ($Decision.Choice) {
-        '^stay$'  { return "stays where the creeps are$($null -ne $worth -and $worth -lt 0 ? ", because going home would cost it $(Format-Worth (-$worth)) more than the health is worth" : '')." }
-        '^home$'  { return "goes home$($null -ne $worth ? ", which is worth $(Format-Worth $worth) more than to stay with $expected health" : '')." }
-        '^flee$'  { return "runs home, because it expects to die where it stands." }
-        '^use#(.*)' { return "uses its $(Split-Name $Matches[1])$($healed ? ", which gives back $healed health and is worth $(Format-Worth (ConvertTo-Number $itemWorth))" : '')." }
-        default   { return "decides ""$($Decision.Choice)"" about its health." }
+        '^healthy$' { return 'has nearly all of its health, and thinks neither of an item nor of the way home.' }
+        '^stay$'    { return "does not go home$($null -ne $worth ? ", because that would cost it $(Format-Worth ([Math]::Max(0, -$worth))) more than the health is worth: it expects to have $health" : '')." }
+        '^home$'    { return "goes home, because that is worth $(Format-Worth $worth) more than to stay with $health." }
+        '^flee$'    { return 'runs home, because it expects to die at every place that it has looked at.' }
+        '^use#(.*)' { return "wants to use its $(Split-Name $Matches[1]), which gives back $healed health and is worth $(Format-Worth (ConvertTo-Number $itemWorth)): it expects to have $health." }
+        default     { return "decides ""$($Decision.Choice)"" about its health." }
     }
+    # What Its Items Still Give It Is Part Of The Health That The Bot Goes By
+    $pending = Get-Field -Text $Decision.Text -Name 'pending'
+    $health = "$expected health$($pending ? " ($pending of it still to come from what it has used)" : '')"
+
 }
 
 # Returns What A Bot Says About Its Level
@@ -501,19 +506,20 @@ function Get-ChoicePhrase {
     $kind = ($Choice -split '#')[0]
 
     switch ("$Subject $kind") {
-        'creep take'    { return 'taking a creep' }
-        'creep prepare' { return 'wounding a creep first' }
-        'creep none'    { return 'taking none' }
-        'place back'    { return 'staying away from danger' }
-        'place best'    { return 'taking the best place' }
-        'place nowhere' { return 'finding no place that is worth its danger' }
-        'health stay'   { return 'staying' }
-        'health home'   { return 'going home' }
-        'health flee'   { return 'running home' }
-        'health use'    { return "using its $(Split-Name ($Choice -split '#')[1])" }
-        'way straight'  { return 'going straight home' }
-        'way around'    { return 'going home around the danger' }
-        default         { return """$Choice""" }
+        'creep take'     { return 'taking a creep' }
+        'creep prepare'  { return 'wounding a creep first' }
+        'creep none'     { return 'taking none' }
+        'place back'     { return 'staying away from danger' }
+        'place best'     { return 'taking the best place' }
+        'place nowhere'  { return 'finding no place that is worth its danger' }
+        'health healthy' { return 'staying' }
+        'health stay'    { return 'staying' }
+        'health home'    { return 'going home' }
+        'health flee'    { return 'running home' }
+        'health use'     { return "using its $(Split-Name ($Choice -split '#')[1])" }
+        'way straight'   { return 'going straight home' }
+        'way around'     { return 'going home around the danger' }
+        default          { return """$Choice""" }
     }
 }
 

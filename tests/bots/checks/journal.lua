@@ -565,6 +565,49 @@ function checks.Item_That_Is_Used_Up_Is_No_Choice_Any_More()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Health_Is_Told_As_The_Bot_Weighs_It()
+    local hero, heroID = SendToArena(object)
+    local Read = FollowLog(object)
+
+    -- Returns The Last Line About The Health Of The Hero, Once The Bot Has Settled On This Choice
+    local function WaitForChoice(choice)
+        return WaitFor('the choice "' .. choice .. '"', 5, function()
+            local texts = Read('health')
+            local text = texts[#texts]
+
+            return text ~= nil and text:match('^health (%S+)') == choice and text
+        end)
+    end
+
+    Replace(object.brain, 'Act', DoNothing)
+    -- What The Bot Has Decided Before Must Not Be The Same
+    object.journal.Note('health', 'before')
+
+    -- A Hero With All Of Its Health Has Nothing To Weigh
+    Expect('what a trip home would be worth', GetValue(WaitForChoice('healthy'), 'worth'), nil)
+
+    Testing.GiveItem(heroID, 'Item_HealthPotion')
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.4)
+    WaitForChoice('use#Item_HealthPotion')
+
+    for _, item in pairs(hero:GetInventory()) do
+        object:OrderItemEntity(item, hero)
+    end
+
+    WaitFor('the potion to work', 5, function() return hero:HasState('State_HealthPotion') end)
+
+    -- The Potion Is What Keeps The Hero From Going Home
+    local text = WaitForChoice('stay')
+    local health, expected, pending = GetNumbers(text, 'health'), GetNumbers(text, 'expected'), GetNumbers(text, 'pending')
+
+    if pending < 50 or math.abs(expected - health - pending) > 1 then
+        error('of ' .. expected .. ' health, the bot has ' .. health .. ', and expects ' .. pending .. ' from its potion')
+    elseif GetNumbers(text, 'worth') > 0 then
+        error('the hero stays, although the way home is worth ' .. GetValue(text, 'worth'))
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Death_Is_Told_With_The_Last_Ten_Seconds()
     local hero, heroID = SendToArena(object)
     local Read, record = FollowLog(object), {}

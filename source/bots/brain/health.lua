@@ -591,6 +591,7 @@ end
 -- Decides Whether The Hero Uses An Item, Goes Home, Or Comes Back, Which Is To Be Called Once In A Frame After The Place Was Chosen
 function health.Decide()
     local now = HoN.GetGameTime()
+    local hasDecided, expected, pending = hero ~= nil, nil, nil
 
     if hero == nil then
         choice, isGoingHome = nil, false
@@ -600,8 +601,8 @@ function health.Decide()
     elseif current >= maximum * healthyShare then
         choice, isGoingHome = nil, false
     elseif now >= nextUsingTime then
-        local expected = remaining + GetPendingHealth()
-
+        pending = GetPendingHealth()
+        expected = remaining + pending
         nextUsingTime = now + usingInterval
         isGoingHome, isFleeing = isGoingHome and not isFleeing, false
 
@@ -612,14 +613,16 @@ function health.Decide()
         if isGoingHome then
             choice = nil
         end
+    else
+        hasDecided = false
     end
 
     if not isGoingHome then
         wayPoint, homeWalk, detourWalk, isFleeing = nil, nil, nil, false
     end
 
-    if hero ~= nil then
-        object.journal.NoteHealth(isGoingHome, isFleeing, choice, remaining, GetWorthOfGoingHome)
+    if hasDecided then
+        object.journal.NoteHealth(isGoingHome, isFleeing, choice, expected, pending, GetWorthOfGoingHome)
     end
 end
 

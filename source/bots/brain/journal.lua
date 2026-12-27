@@ -338,28 +338,33 @@ function journal.NotePlace(best, places, ...)
     journal.Note('place', best == nil and 'nowhere' or tempting ~= nil and 'back' or 'best', DescribePlaces, best, tempting, ...)
 end
 
--- Returns What It Is Worth To Go Home, And What It Is Worth To Use The Item, With How Much Health It Gives Back
-local function DescribeHealth(item, expected, GetWorthOfGoingHome)
-    -- Some Maps Have No Well To Go Home To
-    if not object.health.GetWell() then
-        return 'expected:' .. Round(expected)
-    end
-
-    return 'worth:' .. Round(GetWorthOfGoingHome(expected)) .. ' expected:' .. Round(expected) .. (item ~= nil and ' item:' .. Round(item.worth) .. ',' .. Round(item.healed) or '')
+-- Returns What It Is Worth To Go Home With The Health That The Hero Expects To Have, How Much Of That Its Items Still Give It, And What It Is Worth To Use Another One, With How Much Health That Gives Back
+local function DescribeHealth(item, expected, pending, GetWorthOfGoingHome)
+    return 'expected:' .. Round(expected)
+        .. (pending > 0 and ' pending:' .. Round(pending) or '')
+        -- Some Maps Have No Well To Go Home To
+        .. (object.health.GetWell() and ' worth:' .. Round(GetWorthOfGoingHome(expected)) or '')
+        .. (item ~= nil and ' item:' .. Round(item.worth) .. ',' .. Round(item.healed) or '')
 end
 
--- Takes In What The Hero Does For Its Health, Where "expected" Is How Much Of It Is Left Once Everything Has Landed That Is In The Air, And Once Its Items Have Worked
-function journal.NoteHealth(isGoingHome, isFleeing, item, expected, GetWorthOfGoingHome)
+local function DescribeUnweighed()
+    return 'weighed:no'
+end
+
+-- Takes In What The Hero Has Decided About Its Health, Where "expected" Is How Much Of It Is Left Once Everything Has Landed That Is In The Air, And Once Its Items Have Worked, Of Which "pending" Is What They Still Give
+-- A Hero That Is Healthy Enough, Or That Dies Wherever It Stands, Has Not Weighed Anything, So It Has Neither Of Them
+function journal.NoteHealth(isGoingHome, isFleeing, item, expected, pending, GetWorthOfGoingHome)
     if not isOpen then
         return
     end
 
-    -- An Item Is Gone With Its Last Charge, Which The Hero Can Have Used Since It Has Chosen The Item
-    if item ~= nil and not item.item:IsValid() then
-        item = nil
-    end
+    local choice = isFleeing and 'flee' or isGoingHome and 'home' or item ~= nil and 'use#' .. item.item:GetTypeName() or expected == nil and 'healthy' or 'stay'
 
-    journal.Note('health', isFleeing and 'flee' or isGoingHome and 'home' or item ~= nil and 'use#' .. item.item:GetTypeName() or 'stay', DescribeHealth, item, expected, GetWorthOfGoingHome)
+    if expected == nil then
+        journal.Note('health', choice, DescribeUnweighed)
+    else
+        journal.Note('health', choice, DescribeHealth, item, expected, pending, GetWorthOfGoingHome)
+    end
 end
 
 -- Takes In Which Way Home The Hero Has Chosen, And What It Expects That To Cost
