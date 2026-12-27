@@ -83,7 +83,10 @@ end
 
 -- Returns How Late The Act Starts, In Milliseconds
 function levels.GetDelay(act)
-    return GetAct(act).delay * spread.timing
+    local stepLength = object.attack.stepLength
+
+    -- The Match Only Goes On In Whole Steps, So Whatever Is Not Rounded To The Nearest One Lasts Until The Next, Which Is Later Than The Level Asks For
+    return math.floor(GetAct(act).delay * spread.timing / stepLength + 0.5) * stepLength
 end
 
 -- Returns How Far Off The Estimate Of Damage Is, As A Share Of The Damage Of The Act
