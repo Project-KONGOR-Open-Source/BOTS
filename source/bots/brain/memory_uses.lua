@@ -11,7 +11,7 @@
 -- So Does Whatever Something Else Of The Hero, Or A State That An Ally Has Brought, Can Set Back At Any Moment, And Whatever Comes From Something That Was There Before, Such As A Trap
 -- So Does What Can Be Used A Second Time, As Long As The State Lasts That Allows It, Or, If Nobody Can See What Does, As Long As It Can Last At Most
 -- So Does, For A Moment, What Has Something New That Can Change It, Until "knowledge.lua" Has Read Bit By Bit What Comes Of It
--- An Item That Was Bought Or Handed Over Out Of Sight Is Unknown Until The Hero Is Seen Again, And So Is A Rune That Sets Back All Cooldowns
+-- An Item That Was Bought Or Handed Over Out Of Sight Is Unknown Until The Hero Is Seen Again
 
 local object = getfenv(0).object
 local memory = object.memory
