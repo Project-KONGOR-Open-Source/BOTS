@@ -1119,3 +1119,34 @@ function checks.Use_That_Can_Be_Set_Back_Counts_For_Nothing()
         end
     end
 end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Trap_Does_Not_Tell_When_It_Was_Laid()
+    local own, enemy = BeginDuelWith('Hero_EmeraldWarden', 7)
+    local name = enemy.abilities[2]
+
+    LeaveAlone(own, enemy)
+
+    local start = Use(enemy, 2, name)
+
+    -- Somebody Steps On It When The Hero Can Lay Another One Already
+    WaitUntil(start + 2000)
+    Put(enemy, Vector3.Create(beside.x + 700, beside.y))
+    WaitFor(name .. ' to be over', 60, function() return enemy.GetRemaining(name) == 0 end)
+    Put(own, beside)
+
+    local wasCaught = false
+    local ending = HoN.GetGameTime() + 5000
+
+    while HoN.GetGameTime() < ending do
+        coroutine.yield()
+
+        for _, state in ipairs(own.hero:GetStates()) do
+            wasCaught = wasCaught or state.name == 'State_EmeraldWarden_Ability3_Immobilized'
+        end
+
+        Expect('whether ' .. name .. ' counts as used up, although it is ready', Remember(enemy).IsReady(name), true)
+    end
+
+    Expect('whether the trap has caught somebody', wasCaught, true)
+end

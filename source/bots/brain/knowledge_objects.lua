@@ -523,8 +523,8 @@ local function SpawnUnit(node, environment, keptSpan)
             RunEvent(changed, 'onexpired', this, unit, unit, unit, Change(Delay(context, span), { span = false }), levels)
         end
 
-        RunEvent(changed, 'ondeath', this, unit, nil, unit, Change(AddCondition(context, 'ondeath'), { span = false }), levels)
-        RunEvent(changed, 'onkilled', this, unit, nil, unit, Change(AddCondition(context, 'onkilled'), { span = false }), levels)
+        RunEvent(changed, 'ondeath', this, unit, nil, unit, Change(AddCondition(context, 'ondeath'), { span = false, isByDeath = true }), levels)
+        RunEvent(changed, 'onkilled', this, unit, nil, unit, Change(AddCondition(context, 'onkilled'), { span = false, isByDeath = true }), levels)
         AddUnreadEvents(changed, unitEvents)
     end)
 end

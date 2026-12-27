@@ -233,6 +233,7 @@ local function AddEffect(kind, target, context, fields)
     effect.on = target.role == 'place' and (target.around == 'self' and 'self' or 'target') or target.role
     effect.trigger = context.trigger
     effect.condition = context.condition
+    effect.isByDeath = context.isByDeath
     effect.chance = context.chance
     Put(effect, 'within', context.within)
     Put(effect, 'delay', context.delay)

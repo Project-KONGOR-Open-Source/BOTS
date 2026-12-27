@@ -399,7 +399,7 @@ local function RunTriggers(definition, this, bearer, context, levels, known)
         if trigger ~= nil and trigger ~= 'always' then
             local isDeath = trigger == 'death'
             local other = bearer.side == 'enemy' and Copy(user, { role = 'allies', side = 'ally' }) or { role = 'target', side = 'enemy', around = 'target' }
-            local inner = isDeath and context.trigger ~= 'always' and AddCondition(context, name) or Change(context, { trigger = trigger, event = name })
+            local inner = isDeath and context.trigger ~= 'always' and Change(AddCondition(context, name), { isByDeath = true }) or Change(context, { trigger = trigger, event = name })
 
             other.around = bearer.side == 'enemy' and 'target' or other.around
             other.side = bearer.side == 'any' and 'any' or other.side

@@ -57,6 +57,7 @@
 --     isIllusion      TRUE For A Summoned Copy Of A Hero
 --     trigger         What Sets It Off If It Does Not Come From The Use: "always", "attack", "attacked", "hitting" With An Attack Or A Spell, "hit" By One, "damage", "damaged", "kill", "death", Or The Name Of Another Event Without Its "on"
 --     within          For How Long After The Use The Trigger Counts
+--     isByDeath       TRUE If It Only Comes When Something Has Died, Such As A Trap That Somebody Has Stepped On, Of Which Nobody Knows The Time Without "within"
 --     condition       A Text For People, There If It Only Happens When Something Holds That A Match Decides; "chance" Is How Likely, If The Definition Says So
 --     unknown         The Fields With A Part That Is Worked Out During A Match
 --

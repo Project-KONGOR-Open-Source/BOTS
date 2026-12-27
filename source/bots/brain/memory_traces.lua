@@ -2,7 +2,7 @@
 
 -- "GetTraces" Takes A Reading Of "knowledge.lua", And Returns By The Names Of The Projectiles, The Areas, And The States What Each Of Them Tells About The Use; The Table Is Shared, So Nobody May Change It:
 --     isCertain       Nothing But The Use Brings It About
---     lateness        How Long After The Use It Can Still Begin; For A Projectile Without Its Flight, Which Is No Longer Than "reach"
+--     lateness        How Long After The Use It Can Still Begin, Which Is "math.huge" If That Cannot Be Known; For A Projectile Without Its Flight, Which Is No Longer Than "reach"
 --     longest         How Long A State Lasts At Most
 --     side            Who Gets A State: The User Itself ("self"), Its Team ("allies"), Or Its Enemies ("enemies")
 --
@@ -49,7 +49,7 @@ end
 local function GetLateness(effect, reach)
     local unknown = effect.unknown or {}
 
-    if unknown.delay or unknown.areaDuration or unknown.speed then
+    if unknown.delay or unknown.areaDuration or unknown.speed or effect.isByDeath and effect.within == nil then
         return huge
     end
 
