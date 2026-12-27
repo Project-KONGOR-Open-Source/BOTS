@@ -120,7 +120,9 @@ function Get-ExplanationProblem {
 
     foreach ($kind in 'story', 'summary') {
         $expected = @(Get-Content -LiteralPath "$matchPath.$kind.txt")
-        $told = @(& (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath "$matchPath.log" -Summary:($kind -eq 'summary'))
+        $options = $kind -eq 'summary' ? @('-Summary') : @()
+        # The Tool Loads Its Modules Anew, Which Would Take Their Functions Away From This Script
+        $told = @(pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath "$matchPath.log" @options)
 
         # After A Line That Is Missing Or Too Many, All Others Would Differ As Well
         for ($index = 0; $index -lt [Math]::Max($expected.Count, $told.Count); $index++) {
