@@ -108,9 +108,10 @@ local function GetRank(actor, ranks, gap, isTarget)
     return rank
 end
 
--- Returns Whom A Unit Can Attack Instead Of The Hero, Each With Its "rank" And With When It Is Dead At The Earliest, As "deathTime", Which Nobody Knows Beyond The Forecast, And How The Unit Ranks The Hero
-local function FindGuards(actor, heroActor, deathTimes, future)
-    local enemies, guards, heroRanks = actor.enemies, {}, nil
+-- Returns Whom A Unit Can Attack Instead Of The Hero, Each With Its "rank" And With When It Is Dead At The Earliest If No Player Strikes Again, As "deathTime", Which Nobody Knows Beyond The Forecast, And How The Unit Ranks The Hero
+local function FindGuards(scene, actor, heroActor, deathTimes, future)
+    -- The Unit Itself Can Hold The Enemies That Another Bot Has Found In Its Own Scene Since
+    local enemies, guards, heroRanks = scene.enemies[actor], {}, nil
 
     for index = 1, #enemies, 2 do
         local other, ranks = enemies[index], enemies[index + 1]
@@ -161,7 +162,7 @@ local function LookAtDangers(scene, heroActor)
             local guards, heroRanks = nil, nil
 
             if not actor.isPlayers then
-                guards, heroRanks = FindGuards(actor, heroActor, deathTimes, future)
+                guards, heroRanks = FindGuards(scene, actor, heroActor, deathTimes, future)
             end
 
             -- Units Of A Kind Do The Same Damage, And Working It Out Is Dear
@@ -396,6 +397,7 @@ local function GetTimeUnderUnseenTowers(fromX, fromY, toX, toY)
 end
 
 -- Returns How Much Damage The Hero Takes At Most On A Way That It Begins At This Time, From Corner To Corner, And How Much It Takes On Average, Which Tells Two Ways Apart That Are Both Deadly
+-- It Can Take More If A Player Kills A Guard, Since Guards Count As If No Player Struck Again
 -- Whoever Goes Along With The Hero Counts For No Longer Than "chasingDuration", In Milliseconds, If It Is Given, Wherever The Way Leads
 -- Nobody Knows How Much A Tower Does That Nobody Sees, So The Way Is Deadly Then, And Every Millisecond In The Reach Of The Tower Counts For A Point Of Damage On Average
 function positioning.GetDamageOnWay(way, startTime, chasingDuration)

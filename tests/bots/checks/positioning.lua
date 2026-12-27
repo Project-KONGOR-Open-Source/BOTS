@@ -319,6 +319,49 @@ function checks.Place_Under_A_Tower_Is_Judged_For_The_Whole_Stay()
     Testing.Delete(creepID)
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Tower_Counts_For_Every_Bot_Around_It()
+    local tower, direction = GetEnemyTower()
+    local position = tower:GetPosition()
+    local front = position + direction * 1000
+    local bots = GetBots(object:GetTeam())
+    local far
+
+    -- From Here, The Second Bot Sees The Tower Too, But Does Not Take The Two Others Into Account
+    for angle = 100, 170, 10 do
+        for _, turn in ipairs { math.rad(angle), math.rad(-angle) } do
+            local place = position + Vector3.Create(direction.x * math.cos(turn) - direction.y * math.sin(turn), direction.y * math.cos(turn) + direction.x * math.sin(turn)) * 2500
+
+            if HoN.IsWalkable(place) and Vector3.Distance2D(place, front) > 3000 and not object.map.IsUnderEnemyTower(place, object:GetHeroUnit()) then
+                far = far or place
+            end
+        end
+    end
+
+    PutHero(object, front, function() return Vector3.Create(front.x, front.y) end)
+    Testing.SetPosition(GetHeroID(bots[2]), far.x, far.y)
+    Testing.SetPosition(GetHeroID(bots[3]), front.x + direction.x * 150, front.y + direction.y * 150)
+
+    -- All Of Them Look In The Same Step, One After The Other, And The First And The Third One Share What They See
+    local start = HoN.GetGameTime() + 1000
+
+    for _, bot in ipairs(bots) do
+        local Update = bot.positioning.Update
+
+        Replace(bot.positioning, 'Update', function()
+            if HoN.GetGameTime() >= start then
+                Update()
+            end
+        end)
+    end
+
+    WaitUntil(start + 200)
+
+    for index, bot in ipairs(bots) do
+        Expect('whether it costs bot ' .. index .. ' something to stand at the tower', bot.positioning.GetLoss(position.x, position.y, start, start + 2000) > 0, true)
+    end
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Tower_That_Nobody_Sees_Counts_Too()
     local tower, direction = GetEnemyTower()
