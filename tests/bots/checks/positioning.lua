@@ -184,11 +184,17 @@ function checks.Does_Not_Go_Behind_A_Tower_That_Creeps_Keep_Busy()
 
     -- Returns The Hero At This Place, And Two Creeps That The Tower Attacks First
     local function PutHeroAndGuards(place)
-        local hero, guards = PutHero(object, place, function() return Vector3.Create(meeting.x, meeting.y) end), {}
+        local hero, guards = PutHero(object, position + direction * 1400, function() return Vector3.Create(meeting.x, meeting.y) end), {}
 
         for index = 1, 2 do
             guards[index] = SpawnCreep(object:GetTeam(), 'Melee', position + direction * 450 + Vector3.Create(-direction.y, direction.x) * (index * 200 - 300))
         end
+
+        -- The Tower Goes On With Whom It Attacks First, And Would Take The Hero If It Looked Around Before The Creeps Are There
+        WaitFor('the tower to attack one of the creeps', 5, function() return tower:GetAttackTarget() == guards[1] or tower:GetAttackTarget() == guards[2] end)
+        Testing.SetPosition(GetHeroID(object), place.x, place.y)
+        coroutine.yield()
+        coroutine.yield()
 
         return hero, guards
     end

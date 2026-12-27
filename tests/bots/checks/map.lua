@@ -956,7 +956,9 @@ function checks.Enemy_Tower_Reaches_As_Far_As_It_Attacks()
 
     -- At Night, A Tower Does Not See As Far As It Attacks, So A New Day Begins With This Check
     Testing.SetTimeOfDawn(math.max(0, HoN.GetMatchTime()))
-    Replace(object.brain, 'Act', function() end)
+
+    -- An Earlier Check Can Have Stunned The Hero For Longer Than It Lasted
+    KeepHeroesAtHome()
     Expect('whether the own tower counts', map.IsUnderEnemyTower(FindOutermostTower(object:GetTeam(), 'middle'):GetPosition(), hero), false)
 
     -- Walks The Hero Towards The Tower Until The Brain Says That It Reaches A Place This Far Ahead, And Returns Whether The Tower Attacks The Hero There
