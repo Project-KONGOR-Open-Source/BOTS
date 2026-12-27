@@ -479,6 +479,52 @@ function checks.Players_Can_Be_Left_Out()
     Testing.Delete(creepID)
 end
 
+function checks.Fall_Is_Told_For_The_First_Step_With_So_Little_Health()
+    local enemy = GetBots(GetEnemyTeam())[1]
+
+    ClearMap()
+    KeepHeroesAtHome()
+    PutHero(object, arena - east * 1000)
+
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
+    local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Melee', arena - east * 90)
+
+    StartAttack(attacker, attackerID, creepID)
+    PutHero(enemy, arena + east * 400)
+
+    -- Nobody Knows Whether The Enemy Hero Goes On, So The Lowest And The Highest Health Differ
+    StartAttack(WaitForEnemyHero(), GetHeroID(enemy), creepID)
+
+    local forecast, stepLength = object.forecast, object.attack.stepLength
+    local now, stepCount = HoN.GetGameTime(), object.sight.horizon / object.attack.stepLength
+
+    for index, name in ipairs { 'lowest', 'highest' } do
+        local healths = {}
+
+        for step = 0, stepCount do
+            healths[step] = select(index, forecast.GetHealth(creep, now + step * stepLength))
+        end
+
+        ExpectAtLeast('how much the ' .. name .. ' health falls', healths[0] - healths[stepCount], object.attack.GetDamage(attacker, creep))
+
+        for share = 0, 1, 0.1 do
+            local health = healths[0] + (healths[stepCount] - healths[0]) * share
+            local step = 0
+
+            while healths[step] > health do
+                step = step + 1
+            end
+
+            Expect('when the ' .. name .. ' health falls to ' .. health, forecast.GetFallTime(creep, health, name == 'highest'), now + step * stepLength)
+        end
+
+        Expect('when the ' .. name .. ' health falls below that at the end of the forecast', forecast.GetFallTime(creep, healths[stepCount] - 1, name == 'highest'), nil)
+    end
+
+    Testing.Delete(attackerID)
+    Testing.Delete(creepID)
+end
+
 function checks.Spell_Is_Not_Taken_For_An_Attack()
     local enemy = GetBots(GetEnemyTeam())[1]
     local GetProjectiles = HoN.GetProjectiles

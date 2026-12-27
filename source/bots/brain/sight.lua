@@ -278,7 +278,7 @@ function sight.IsFaithful(actor, target)
     return GetRanks(actor, target).current >= actor.enemies.highestRank
 end
 
--- Returns Whom A Unit Attacks By Itself When It Looks Around, And How Far Away That Is, Or Nothing And How Many Steps It Takes Until A Creep Can Be Near Enough, And Whether That Depends On How Long A Player Goes On Attacking A Hero
+-- Returns Whom A Unit Attacks By Itself When It Looks Around, And How Far Away That Is, Or Nothing And How Many Steps It Takes Until A Creep Can Be Near Enough, Whether That Depends On How Long A Player Goes On Attacking A Hero, And In How Many Steps Anybody At All Can Be Near Enough
 -- Each Rank Counts Within A Range Of Its Own, And Loses The Share Of That Range Which Lies Between The Two, But The One Of The Present Target Loses Nothing
 function sight.FindFoe(actor, target, x, y, step)
     local enemies, corner, helpingSteps = actor.enemies, actor.corner, actor.helpingSteps
@@ -286,13 +286,20 @@ function sight.FindFoe(actor, target, x, y, step)
     local limit = actor.isBuilding and attackRange or aggroRange
     local foe, foeDistance, highestRank = nil, nil, -math.huge
     local nextCreep, nextDistance = nil, math.huge
+    local nearestGap, highestStride = math.huge, 0
     local isOpen = false
 
     for index = 1, #enemies, 2 do
         local other, ranks = enemies[index], enemies[index + 1]
 
         if other.deathStep == nil then
-            local otherX, otherY = GetPlace(other, step)
+            local otherX, otherY, walkStep = other.x, other.y, other.walkStep
+
+            -- Most Stand, And A Call For Each Of Them Would Take Time
+            if walkStep ~= nil and walkStep <= step then
+                otherX, otherY = GetPlace(other, step)
+            end
+
             local distance = sqrt((otherX - x) * (otherX - x) + (otherY - y) * (otherY - y)) - other.corner
             local gap = distance - corner
 
@@ -334,8 +341,18 @@ function sight.FindFoe(actor, target, x, y, step)
                 if rank > highestRank then
                     foe, foeDistance, highestRank = other, distance, rank
                 end
-            elseif other.isCreep and distance < nextDistance then
-                nextCreep, nextDistance = other, distance
+            else
+                if other.isCreep and distance < nextDistance then
+                    nextCreep, nextDistance = other, distance
+                end
+
+                if gap < nearestGap then
+                    nearestGap = gap
+                end
+
+                if other.stride > highestStride then
+                    highestStride = other.stride
+                end
             end
         end
     end
@@ -344,7 +361,7 @@ function sight.FindFoe(actor, target, x, y, step)
         return foe, foeDistance, isOpen
     end
 
-    return nil, nextCreep ~= nil and ceil((nextDistance - corner - limit) / (actor.stride + nextCreep.stride)) or math.huge, isOpen
+    return nil, nextCreep ~= nil and ceil((nextDistance - corner - limit) / (actor.stride + nextCreep.stride)) or math.huge, isOpen, (nearestGap - limit) / (actor.stride + highestStride)
 end
 
 -- Returns How Many Steps A Projectile Needs That Follows Its Target

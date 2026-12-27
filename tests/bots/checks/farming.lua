@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.GetBots
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, alive = 0x01, 0x20
@@ -159,22 +159,11 @@ local function StartFight(place, team, kind, health, attackerKinds, isTogether)
     end
 end
 
--- Has This Bot Plan With Healths That The Check Chooses: "healths" Has A Function For Each Creep, Which Takes A Time And The Future That The Bot Asks About, If Any, And Returns The Lowest And The Highest Health, Or One For Both
+-- Has This Bot Plan With Healths That The Check Chooses, As "ReplaceHealth" Takes Them
 local function ControlHealth(healths)
-    local GetHealth = object.forecast.GetHealth
-
     -- The Bot Does Not See That The Check Changes Its Mind
     Replace(object.farming, 'IsTurn', function() return true end)
-
-    Replace(object.forecast, 'GetHealth', function(creep, time, future)
-        if healths[creep] == nil then
-            return GetHealth(creep, time, future)
-        end
-
-        local lowest, highest = healths[creep](time, future)
-
-        return lowest, highest or lowest
-    end)
+    ReplaceHealth(healths)
 end
 
 -- Returns A Health For "ControlHealth" That Stays The Same Until The Creep Dies, Always As Far Ahead
