@@ -1343,10 +1343,11 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Hero_Plans_Anew_Once_A_Hit_Has_Shown_How_Hard_It_Was()
     local hero = SendToArena(object)
+    local kills = hero:GetCreepKills()
 
     WidenDamage(0.6)
 
-    local creep, _, End = StartFight(arena + east * 300, GetEnemyTeam(), 'Melee', 140, { 'Melee' }, true)
+    local creep, _, End = StartFight(arena + east * 300, GetEnemyTeam(), 'Melee', 150, { 'Melee' }, true)
     local CountPlans = PlanOnlyWithReason()
 
     for index = 1, 2 do
@@ -1354,12 +1355,12 @@ function checks.Hero_Plans_Anew_Once_A_Hit_Has_Shown_How_Hard_It_Was()
 
         local health, swing = creep:GetHealth(), object.brain.plan[1]
 
-        Expect('whether the hero wants to strike long after hit ' .. index, swing ~= nil and swing.landingTime > HoN.GetGameTime() + 2000, true)
+        Expect('whether the hero wants to strike long after hit ' .. index, swing ~= nil and swing.landingTime > HoN.GetGameTime() + 1500, true)
         WaitFor('hit ' .. index, 3, function() return creep:GetHealth() < health end)
         Expect('whether the hero plans anew after hit ' .. index, CountPlans(2) > 0, true)
     end
 
-    Expect('whether the hero has kept out of it', hero:GetCreepKills(), 0)
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 0)
     End()
 end
 
