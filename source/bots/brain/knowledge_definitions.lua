@@ -36,7 +36,7 @@ local function GetReadings()
     local readings = object.readings or (HoN.GetTeamBotBrain() or {}).readings or ownReadings
 
     -- No Definition Has This Name, So It Is Never Taken For A Unit's
-    readings.knowledge = readings.knowledge or { definitions = {}, abilities = {}, readingTime = 0 }
+    readings.knowledge = readings.knowledge or { definitions = {}, abilities = {}, wanted = {}, readingTime = 0 }
 
     return readings.knowledge
 end

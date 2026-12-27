@@ -2008,6 +2008,44 @@ function checks.Nobody_Has_To_Ask_For_What_Was_Not_Read_Yet()
     object.knowledge.Read('Ability_Frosty1')
     Expect('whether it was read afterwards', object.knowledge.IsRead('Ability_Frosty1'), true)
     Expect('whether another one was read', object.knowledge.IsRead('Ability_Frosty2'), false)
+    Expect('whether it was read with a modifier', object.knowledge.IsRead('Ability_Frosty1', { ult_boost = true }), false)
+end
+
+function checks.Whoever_Can_Wait_Has_It_Read_Bit_By_Bit()
+    -- One Definition Is The Most That Can Come On Top Of What Fits Into A Frame
+    local name, mostSteps = 'Ability_KingKlout1', 60
+    local knowledge, modifiers = object.knowledge, { ult_boost = true }
+    local most, frames = 0, 0
+    local Update = knowledge.Update
+
+    Replace(HoN.GetTeamBotBrain(), 'readings', {})
+    Replace(knowledge.shared, 'readingAhead', nil)
+
+    for _, bot in ipairs(GetBots(object:GetTeam())) do
+        Replace(bot.knowledge, 'Update', function() end)
+    end
+
+    knowledge.ReadAhead(name, modifiers)
+    Expect('whether it is there at once', knowledge.IsRead(name, modifiers), false)
+
+    -- Whoever Has Asked Can Do With The Table What It Likes
+    modifiers.ult_boost = nil
+
+    WaitFor('the reading', 30, function()
+        Update()
+        most, frames = math.max(most, knowledge.shared.workDone), frames + 1
+
+        return knowledge.IsRead(name, { ult_boost = true })
+    end)
+
+    Echo(('Knowledge: %s was read ahead in %d frames with at most %d steps'):format(name, frames, most))
+    Expect('whether it took more than one frame', frames > 1, true)
+    Expect('whether ' .. most .. ' steps fit into a frame', most <= mostSteps, true)
+
+    local reading = Describe(knowledge.Read(name, { ult_boost = true }).effects)
+
+    Replace(HoN.GetTeamBotBrain(), 'readings', {})
+    Expect('whether it is what comes from reading it at once', reading == Describe(knowledge.Read(name, { ult_boost = true }).effects), true)
 end
 
 function checks.Ability_Is_Read_As_It_Is_Now()

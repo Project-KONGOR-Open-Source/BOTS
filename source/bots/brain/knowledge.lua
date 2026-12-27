@@ -74,7 +74,7 @@
 -- Without One, "onrefresh" Stands In "unread" If A State Can Do More, Or Something Else, To Somebody Who Is In It Already
 --
 -- "GetEffects" And "GetUse" Tell The Same For An Ability Or An Item Of The Bot As It Is Now, With A Number In The Place Of Each List
--- "Update" Reads Ahead In Each Frame What Will Be Asked For; Whatever Is Asked For Earlier Is Read At Once, Which Can Take Longer Than A Frame Should
+-- "Update" Reads Ahead In Each Frame What Will Be Asked For, And First Of All What "ReadAhead" Was Given; Whatever "Read" Is Asked For Earlier Is Read At Once, Which Can Take Longer Than A Frame Should
 
 local object = getfenv(0).object
 
@@ -144,8 +144,15 @@ function knowledge.Read(typeName, modifiers)
 end
 
 -- Returns Whether "Read" Would Answer At Once, For Whoever Can Wait Until It Was Read Ahead
-function knowledge.IsRead(typeName)
-    return GetReadings().abilities[typeName] ~= nil
+function knowledge.IsRead(typeName, modifiers)
+    return GetReadings().abilities[GetTitle(typeName, modifiers or {})] ~= nil
+end
+
+-- Has "Update" Read This Bit By Bit, Before Whatever It Reads Without Being Asked
+function knowledge.ReadAhead(typeName, modifiers)
+    local keys = Copy(modifiers or {}, {})
+
+    GetReadings().wanted[GetTitle(typeName, keys)] = { typeName = typeName, keys = keys }
 end
 
 -- Returns The Reading For An Ability Or An Item As It Is Now, With The Modifiers That Hold
@@ -189,8 +196,20 @@ local function ReadPresent(ability)
     return reading, keys
 end
 
+-- Reads What "ReadAhead" Was Given
+local function ReadWanted()
+    local wanted = GetReadings().wanted
+    local title, reading = next(wanted)
+
+    while title ~= nil do
+        wanted[title] = nil
+        GetReading(reading.typeName, reading.keys)
+        title, reading = next(wanted)
+    end
+end
+
 -- Reads What The Heroes Of Both Teams Can Do, And The Items That The Bots See Them Carry
-local function ReadAhead()
+local function ReadHeroes()
     local ownAbilities, enemyNames, names = {}, {}, {}
 
     for _, team in ipairs({ HoN.GetLegionTeam(), HoN.GetHellbourneTeam() }) do
@@ -215,6 +234,7 @@ local function ReadAhead()
 
     for _, ability in ipairs(ownAbilities) do
         Work(1)
+        ReadWanted()
 
         if ability:IsValid() then
             -- An Item Can Be Used Up While It Is Read
@@ -240,6 +260,8 @@ local function ReadAhead()
     end
 
     for _, name in ipairs(names) do
+        ReadWanted()
+
         if name ~= '' then
             GetReading(name, {})
         end
@@ -256,9 +278,11 @@ function knowledge.Update()
 
     readings.updatingTime = time
 
-    if shared.readingAhead == nil and time >= readings.readingTime then
+    if shared.readingAhead == nil and next(readings.wanted) ~= nil then
+        shared.readingAhead = coroutine.create(ReadWanted)
+    elseif shared.readingAhead == nil and time >= readings.readingTime then
         readings.readingTime = time + readingInterval
-        shared.readingAhead = coroutine.create(ReadAhead)
+        shared.readingAhead = coroutine.create(ReadHeroes)
     end
 
     if shared.readingAhead == nil then
