@@ -9,6 +9,7 @@
 --
 -- A Use Is Seen By Its Projectile, By Its Area, Or By Its State On A Hero; What Shows None Of Them, Or One That Could Come From Something Else As Well, Always Counts As Ready
 -- So Does Whatever Something Else Of The Hero Can Set Back, And Whatever A State Lets The Hero Use A Second Time, As Long As It Lasts
+-- So Does, For A Moment, What Has Something New That Can Change It, Until "knowledge.lua" Has Read Bit By Bit What Comes Of It
 -- An Item That Was Bought Or Handed Over Out Of Sight Is Unknown Until The Hero Is Seen Again, And So Is A Rune That Sets Back All Cooldowns
 
 local object = getfenv(0).object
@@ -123,7 +124,7 @@ end
 local function IsReady(user, typeName)
     local thing = user.things[typeName]
 
-    if thing == nil or thing.versions == nil then
+    if thing == nil or thing.versions == nil or thing.isWaiting then
         return true
     end
 
@@ -209,9 +210,9 @@ local function ApplyGifts(user)
     end
 
     for typeName, thing in pairs(user.things) do
-        thing.isCurrent = false
+        thing.isCurrent, thing.missing = false, nil
 
-        if thing.isThere and thing.versions ~= nil and GetShortestCooldown(user, thing.versions[1].reading) < huge then
+        if thing.isThere and (thing.isItem or thing.versions ~= nil and GetShortestCooldown(user, thing.versions[1].reading) < huge) then
             local gift = GetGift(typeName)
 
             Shorten(gift)
@@ -253,44 +254,64 @@ local function IsForEverybody(key)
     return true
 end
 
+-- Returns A Reading If It Is There, And Otherwise Asks For It, Since Making It At Once Can Take Longer Than A Frame Should
+local function ReadOrAsk(thing, keys)
+    if knowledge.IsRead(thing.typeName, keys) then
+        return knowledge.Read(thing.typeName, keys)
+    end
+
+    knowledge.ReadAhead(thing.typeName, keys)
+    thing.missing = keys
+
+    return nil
+end
+
 -- Gets The Readings Of An Ability Or An Item: The First With All Modifiers That Hold, And One More For Each That Can Hold Or That A State Has Brought, If It Makes The Cooldown Shorter
+-- As Long As One Of Them Is Missing, Nobody Knows How Short The Cooldown Can Be, So The Thing Is "isWaiting" And Counts As Ready
 local function Prepare(user, thing)
-    local plain = knowledge.Read(thing.typeName)
+    thing.missing = nil
 
-    thing.isCurrent = true
+    local plain = ReadOrAsk(thing, {})
+    local held, versions = {}, {}
 
-    if not plain then
+    for key in pairs(plain and plain.modifiers or {}) do
+        held[key] = (user.keys[key] or IsForEverybody(key)) or nil
+    end
+
+    local reading = plain and ReadOrAsk(thing, held)
+
+    for key in pairs(reading and reading.modifiers or {}) do
+        if not held[key] and (user.possibleKeys[key] or user.states[key] ~= nil) then
+            local otherKeys = { [key] = true }
+
+            for heldKey in pairs(held) do
+                otherKeys[heldKey] = true
+            end
+
+            local other = ReadOrAsk(thing, otherKeys)
+
+            if other ~= nil and GetShortestCooldown(user, other) < GetShortestCooldown(user, reading) then
+                table.insert(versions, { reading = other, state = not user.possibleKeys[key] and user.states[key] or nil })
+            end
+        end
+    end
+
+    thing.isWaiting = thing.missing ~= nil
+    thing.isCurrent = not thing.isWaiting
+
+    -- What Has No Definition Never Gets A Reading
+    if thing.isWaiting or not reading then
         return
     end
 
     local isNew = thing.versions == nil
-    local held = {}
-
-    for key in pairs(plain.modifiers) do
-        held[key] = (user.keys[key] or IsForEverybody(key)) or nil
-    end
-
-    local reading = knowledge.Read(thing.typeName, held)
 
     if isNew or thing.versions[1].reading ~= reading then
         suspects = {}
     end
 
-    thing.versions = { { reading = reading } }
-
-    for key in pairs(reading.modifiers) do
-        if not held[key] and (user.possibleKeys[key] or user.states[key] ~= nil) then
-            held[key] = true
-
-            local other = knowledge.Read(thing.typeName, held)
-
-            held[key] = nil
-
-            if GetShortestCooldown(user, other) < GetShortestCooldown(user, reading) then
-                table.insert(thing.versions, { reading = other, state = not user.possibleKeys[key] and user.states[key] or nil })
-            end
-        end
-    end
+    table.insert(versions, 1, { reading = reading })
+    thing.versions = versions
 
     -- Whoever Can Set A Cooldown Back Can Have Done So Unseen, And Nobody Can Tell That Later From What The Hero Has Then
     if thing.isThere and GetShortestCooldown(user, reading) < huge then
@@ -305,13 +326,13 @@ local function Prepare(user, thing)
         end
     end
 
-    if isNew and not GetGift(thing.typeName).isEmpty then
+    if isNew and not thing.isItem and not GetGift(thing.typeName).isEmpty then
         ApplyGifts(user)
     end
 end
 
--- Prepares One Ability Or Item At A Time, Because A Reading With Other Modifiers Has To Be Made First; What Nobody Has Read Ahead Yet Can Wait
-local function PrepareNext()
+-- Prepares Everything For Which Something Has Changed, Or For Which The Reading That Was Missing Is There Now
+local function PrepareAll()
     -- Without Its Own Heroes, The Team Cannot Tell What Holds For Everybody
     if next(HoN.GetHeroes(object:GetTeam())) == nil then
         return
@@ -321,16 +342,12 @@ local function PrepareNext()
         if not user.isCurrent then
             user.isCurrent = true
 
-            for typeName, thing in pairs(user.things) do
-                if not thing.isCurrent then
-                    user.isCurrent = false
-
-                    if knowledge.IsRead(typeName) then
-                        Prepare(user, thing)
-
-                        return
-                    end
+            for _, thing in pairs(user.things) do
+                if not thing.isCurrent and (thing.missing == nil or knowledge.IsRead(thing.typeName, thing.missing)) then
+                    Prepare(user, thing)
                 end
+
+                user.isCurrent = user.isCurrent and thing.isCurrent
             end
         end
     end
@@ -508,5 +525,5 @@ function memory.UpdateUses()
         nextStateTime, lastStateTime = time + stateInterval, time
     end
 
-    PrepareNext()
+    PrepareAll()
 end
