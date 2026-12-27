@@ -128,6 +128,16 @@ local function Revive(side)
     end
 end
 
+local function DeleteCopies(side)
+    for _, entity in pairs(Testing.GetWorldEntityList()) do
+        if entity.entityID ~= side.entityID and Testing.GetEntityInfo(entity.entityID).typeName == side.hero:GetTypeName() then
+            Testing.Delete(entity.entityID)
+        end
+    end
+
+    coroutine.yield()
+end
+
 -- Puts Two Heroes Side By Side, In The Arena Or At Another Place Where They Can See Each Other
 local function ComeBack(own, enemy, place)
     place = place or arena
@@ -213,6 +223,7 @@ local function BeginDuel(level, place)
     local own, enemy = TakeOver(object:GetTeam()), TakeOver(GetEnemyTeam())
 
     for _, side in ipairs({ own, enemy }) do
+        DeleteCopies(side)
         Revive(side)
         Testing.ResetExperience(side.entityID)
         RaiseTo(side, level or 1)
@@ -662,9 +673,17 @@ function checks.State_That_A_Copy_Lacks_Can_Be_Old_On_The_Hero()
     local start = Use(enemy, 1, name)
 
     WaitUntil(start + 5000)
-    Put(enemy, Vector3.Create(beside.x, beside.y + 300))
-    WaitFor('the hero to come back into sight', 5, function() return IsInSight(enemy) end)
-    Expect('whether the team still takes a copy for the hero', Remember(enemy).unit ~= nil and Remember(enemy).unit ~= enemy.hero, true)
+
+    -- The Team Has To Guess Each Time That The Hero Comes Back
+    WaitFor('the team to take a copy for the hero', 10, function()
+        Testing.SetPosition(enemy.entityID, farther.x + 2000, farther.y)
+        WaitFor('the hero to go out of sight again', 5, function() return not IsInSight(enemy) end)
+        Put(enemy, Vector3.Create(beside.x, beside.y + 300))
+        WaitFor('the hero to come back into sight', 5, function() return IsInSight(enemy) end)
+        coroutine.yield()
+
+        return Remember(enemy).unit ~= nil and Remember(enemy).unit ~= enemy.hero
+    end)
 
     -- No Copy Can Use An Item, Not Even One That Takes No Time
     Use(enemy, place, 'Item_PushStaff', own)
@@ -1017,6 +1036,7 @@ function checks.Copy_Of_A_Hero_Does_Not_Pull_The_Memory_Away()
         enemy.bot:OrderPosition(copies[2], 'Move', Vector3.Create(beside.x - 100, beside.y - 600))
     end)
 
+    -- Any Of The Three Can Be The Hero Now, But The Team Stays With The One That It Takes For It
     local former = Remember(enemy).position
 
     for _ = 1, 40 do
@@ -1028,7 +1048,7 @@ function checks.Copy_Of_A_Hero_Does_Not_Pull_The_Memory_Away()
         former = position
     end
 
-    ExpectWithin('how far from the copies the hero is still remembered', GetDistanceFromCopies(), 0, rounding)
+    ExpectWithin('how far from the nearest of the three the hero is remembered', math.min(GetDistanceFromCopies(), Vector3.Distance2D(Remember(enemy).position, FindTruth(enemy))), 0, rounding)
 
     -- No Copy Can Use An Ability, So That Everybody Knows The Hero From Now On
     Testing.Refresh(enemy.entityID)
@@ -1058,4 +1078,24 @@ function checks.Copy_Of_A_Hero_Does_Not_Pull_The_Memory_Away()
     coroutine.yield()
     coroutine.yield()
     ExpectWithin('how far from its well it is remembered after its death', Vector3.Distance2D(Remember(enemy).position, FindWell(enemy.team)), 0, rounding)
+end
+
+function checks.Shuffle_In_Sight_Leaves_The_Team_Guessing()
+    local own, enemy = BeginDuel(6)
+    local place = Give(enemy, 'Item_ManaBurn2')
+    local rounds, rightCount = 20, 0
+
+    for round = 1, rounds do
+        Testing.Refresh(enemy.entityID)
+        ComeBack(own, enemy)
+        Expect('whether the team follows the hero before round ' .. round, Remember(enemy).unit == enemy.hero, true)
+
+        -- The Item Puts The Hero And Its Copies In Random Places, Where They Look Alike
+        MakeCopies(enemy, place)
+        coroutine.yield()
+        rightCount = rightCount + (Remember(enemy).unit == enemy.hero and 1 or 0)
+        DeleteCopies(enemy)
+    end
+
+    ExpectWithin('how often the team took the right one of three for the hero', rightCount, 1, rounds - 1)
 end

@@ -19,7 +19,7 @@
 -- This File Takes Nothing From "memory_uses.lua", Which Is Built On It
 --
 -- The Reach Counts The Highest Speed That The Hero Had Shortly Before It Went Out Of Sight, And Neither A Blink, Nor A Sprint That It Begins Later, Nor The Way Home With An Item
--- Nobody Can Tell A Hero From Its Copies By Looking, So The Team Follows One Of Them Until Another One Does What No Copy Can
+-- Nobody Can Tell A Hero From Its Copies By Looking, So The Team Takes Any Of Them For The Hero, And Follows It Until Another One Appears Or Does What No Copy Can
 -- A Hero That Plays Twice On The Same Team Is Remembered Like One
 
 local object = getfenv(0).object
@@ -30,7 +30,6 @@ local memory = object.memory
 local enemies = memory.enemies
 
 local huge, max, min = math.huge, math.max, math.min
-local Distance2D = Vector3.Distance2D
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local buildings, heroes, alive = 0x02, 0x04, 0x20
@@ -64,8 +63,8 @@ local function AddEnemy(typeName, time)
     enemy.speed, enemy.formerSpeed, enemy.nextSpeedTime = usualSpeed, usualSpeed, 0
     enemy.nextItemTime = 0
 
-    -- The Units That Are Known To Be Copies, As Long As They Are In Sight
-    enemy.copies = {}
+    -- The Units That Look Like The Hero And Were In Sight In The Last Frame, Each With Whether It Has Turned Out To Be A Copy
+    enemy.isCopy = {}
 
     function enemy.GetReach(reachTime)
         if reachTime <= enemy.time then
@@ -110,35 +109,41 @@ local function ReadScoreboard(time)
     end
 end
 
--- Returns The Unit That The Team Takes For The Hero: The One That It Followed Until Now, Or Else The One Nearest To Where The Hero Was Last, Unless Another One Has Given Itself Away
+-- Returns The Unit That The Team Takes For The Hero: The One That It Followed Until Now, Or Else Any That Has Not Turned Out To Be A Copy
+-- When Another One Appears, Nobody Can Tell Any More Which Of Them Was Followed, Because Whatever Makes Copies Can Put Them And The Hero In Random Places
 local function ChooseUnit(enemy, units)
-    local copies = {}
+    local isCopy, possible = {}, {}
+    local chosen = enemy.unit
 
     for _, unit in ipairs(units) do
-        copies[unit] = enemy.copies[unit]
+        isCopy[unit] = enemy.isCopy[unit] or false
+
+        if enemy.isCopy[unit] == nil then
+            chosen = nil
+        end
     end
 
     for _, unit in ipairs(#units > 1 and units or {}) do
         if unit:GetActionState() == 'Casting' or unit:IsChanneling() then
             for _, other in ipairs(units) do
-                copies[other] = other ~= unit or nil
+                isCopy[other] = other ~= unit
             end
         end
     end
 
-    enemy.copies = copies
-
-    local chosen, shortestDistance = nil, huge
-
     for _, unit in ipairs(units) do
-        local distance = unit == enemy.unit and -1 or Distance2D(unit:GetPosition(), enemy.position)
-
-        if not copies[unit] and distance < shortestDistance then
-            chosen, shortestDistance = unit, distance
+        if not isCopy[unit] then
+            table.insert(possible, unit)
         end
     end
 
-    return chosen
+    enemy.isCopy = isCopy
+
+    if chosen ~= nil and isCopy[chosen] == false then
+        return chosen
+    end
+
+    return #possible > 0 and possible[math.random(#possible)] or nil
 end
 
 local function LookAtEnemy(enemy, time)
@@ -191,7 +196,7 @@ function memory.Update()
         -- Whoever Looks Like A Dead Hero Is A Copy, And In The Moment Of Its Return The Game Shows A Hero To Everybody, Although No Player Could Look
         local canBeSeen = not enemy.isDead and enemy.returnTime ~= time
 
-        enemy.unit = canBeSeen and inSight[typeName] ~= nil and ChooseUnit(enemy, inSight[typeName]) or nil
+        enemy.unit = ChooseUnit(enemy, canBeSeen and inSight[typeName] or {})
 
         if enemy.unit ~= nil then
             LookAtEnemy(enemy, time)
