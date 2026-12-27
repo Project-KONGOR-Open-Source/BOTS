@@ -1207,6 +1207,8 @@ function checks.Journal_Changes_No_Decision()
     local player = GetBots(object:GetTeam())[2]
     local orders, start, drawCount = {}, 0, 0
 
+    checking.ThinkAs(player)
+
     -- Which Creep Gets Which Number Is Luck, So All Of Them Get The Same
     Replace(math, 'random', function()
         drawCount = drawCount + 1
@@ -1222,9 +1224,23 @@ function checks.Journal_Changes_No_Decision()
         end)
     end
 
-    -- Has The Bot Meet The Same Creeps In The Same Way, With Its Orders Only Written Down, So That Nothing Else In The Match Depends On Luck
+    -- What The Bot Remembers Changes With These, So The Journal Must Not Ask Them Either
+    for _, owned in ipairs { { player.health, 'GetWayHome' }, { player.health, 'UseItem' }, { player.farming, 'Plan' }, { player.positioning, 'GetPlace' } } do
+        local owner, name = unpack(owned)
+        local Ask = owner[name]
+
+        Replace(owner, name, function(...)
+            local answer = Ask(...)
+
+            table.insert(orders, HoN.GetGameTime() - start .. ' ' .. name .. (name == 'GetWayHome' and ' ' .. math.floor(answer.x) .. ',' .. math.floor(answer.y) or ''))
+
+            return answer
+        end)
+    end
+
+    -- Has The Bot Meet The Same Creeps In The Same Way, With Its Orders Only Written Down, So That Nothing Else In The Match Depends On Luck, And Then Look For Its Way Home Past Others
     local function Play()
-        SendToArena(player)
+        local hero, heroID = SendToArena(player)
 
         for _, bot in ipairs(GetBots(object:GetTeam())) do
             if bot ~= player then
@@ -1269,15 +1285,41 @@ function checks.Journal_Changes_No_Decision()
             coroutine.yield()
         end
 
-        return drawCount .. ' random numbers; ' .. table.concat(orders, '; ')
+        local fight = drawCount .. ' random numbers; ' .. table.concat(orders, '; ')
+
+        Testing.KillCreeps()
+        PutBeforeHome(heroID)
+
+        local place, home = hero:GetPosition(), player.health.GetWell().position
+
+        WaitFor('the same moment', 10, function() return HoN.GetGameTime() % 5000 == 0 end)
+        orders, start, drawCount = {}, HoN.GetGameTime(), 0
+        SpawnCreeps { { team = GetEnemyTeam(), kind = 'Ranged', position = place + (home - place) * 0.2 } }
+        Testing.DamageEntity(heroID, hero:GetMaxHealth() * 0.7)
+
+        for _ = 1, 40 do
+            coroutine.yield()
+        end
+
+        return fight, drawCount .. ' random numbers; ' .. table.concat(orders, '; ')
     end
 
-    local Read = FollowLog(player)
-    local written = Play()
+    -- What The Bot Remembers From The First Time Can Change What It Does The Second Time, But Not Any More After That
+    Play()
 
-    Expect('whether the bot has written anything', #Read('creep') > 0 and #Read('mistake') > 0 and #Read('pictures') > 0, true)
-    Expect('whether the bot has given orders', #orders > 0, true)
+    local Read = FollowLog(player)
+    local writtenFight, writtenWay = Play()
+
+    for _, subject in ipairs { 'creep', 'mistake', 'pictures', 'way' } do
+        Expect('whether the bot has written about "' .. subject .. '"', #Read(subject) > 0, true)
+    end
+
+    Expect('whether the bot has given orders', writtenFight:find('Order') ~= nil and writtenWay:find('Order') ~= nil, true)
 
     ReplaceSetting('sv_botDecisionLog', 'false')
-    Expect('the orders without a log', Play(), written)
+
+    local fight, way = Play()
+
+    Expect('what the bot did in the fight without a log', fight, writtenFight)
+    Expect('what the bot did on its way home without a log', way, writtenWay)
 end
