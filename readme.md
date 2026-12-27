@@ -72,7 +72,7 @@ The match server must be recent enough to know line-ups. Such a server has the s
 
 The report has four parts:
 
-- **`Summary.txt`** is also printed at the end. Read its first lines before any figure: they say whether the bots came from `KONGOR/extensions/bots` or from the match server's own files, and how many errors the scripts raised. A bot does nothing at the moment of an error, and nothing at all when its script cannot be loaded, so mend these first. The lines after them say how often each line-up won, on each side and in all, with the 95% interval in which its true share of wins most likely lies. They also say how well the bots farmed, and which share of the lane creeps were last hit or denied, for each lane, for each line-up on it, and for both together. The rest were killed by creeps or towers. All of this leaves out the matches that crashed or hung. The unfinished ones count for the farm, but not for the wins.
+- **`Summary.txt`** is also printed at the end. Read its first lines before any figure: they say whether the bots came from `KONGOR/extensions/bots` or from the match server's own files, and how many errors the scripts raised. A bot does nothing at the moment of an error, and nothing at all when its script cannot be loaded, so mend these first. The lines after them say how often each line-up won, on each side and in all, with the 95% interval in which its true share of wins most likely lies. They also say how well the bots farmed, and which share of the lane creeps were last hit or denied, for each lane, for each line-up on it, and for both together. The rest were killed by creeps or towers. For bots with the new brain, they name the commonest causes of the deaths and of the lost creeps as well, which [Finding Out Why A Bot Did Something](#finding-out-why-a-bot-did-something) explains. All of this leaves out the matches that crashed or hung. The unfinished ones count for the farm, but not for the wins.
 - **`Matches.csv`** has a row for each match. One that ended early counts for neither side: its result is `Crashed` when the match server exited, `Hung` when it stopped writing to its logs, and `Unfinished` when the match reached the limit. `ScriptErrors` counts the errors that scripts raised, and `FirstScriptError` is the first, with the file and the line.
 - **`Bots.csv`** has a row for each bot in each match, whatever its result. The columns that end in `InFirstTen` cover the first ten minutes, or all of a match that was shorter. The gold is left out when a match has no winner, because the match server writes part of it only at the end.
 - **`Lanes.csv`** has a row for each side on each lane of each match. It says how many creeps of both sides died on the lane, and how many of them the side last hit and denied. The percentage is both of these together. Creeps that belong to no lane are left out.
@@ -137,6 +137,28 @@ Two checks read files instead of playing a match. They run before all other chec
 
 A bot with the new brain writes down what it decides and why, and shows the last ten seconds before it died, and now and then those before it lost a creep that it meant to take. The match server puts this into a file beside the log of the match, which has the same name, but ends with `.bots.log`. It does so as long as its settings `sv_botDecisionLog` and `sv_autosaveGameLog` are on. A line holds only what the bot knew itself, and nothing that the bot does later depends on it.
 
+`Explain-Bot-Match.ps1` turns both logs of a match into sentences, with who killed whom in between:
+
+```powershell
+# In The Context Of The Repository Root
+pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -From 3:20 -To 3:45
+```
+
+- **`-LogPath`** is either of the two logs. In the report of `Play-Bot-Matches.ps1`, they are in the `servers` folder, under `server/logs` of each match.
+- **`-Hero`** names the hero as players know it, with its team if both teams have it, such as `'Magmus (Legion)'`. Without it, the tool tells about all bots.
+- **`-From`** and **`-To`** are times as the clock of the match shows them, in minutes and seconds. A replay of the match shows the same clock at the top of the screen, so what happened at a time can be looked up in either. The control bar of a replay counts from the start of the recording instead, which is earlier.
+
+The bots compare everything they could do by its worth in gold. A creep is worth the gold and the experience that it gives, and health, a walk, and a death cost what the bot could have earned otherwise. So these figures say what a bot expected, and not what it got.
+
+### Counting What Went Wrong
+
+`-Summary` counts the deaths and the lost creeps instead, by what caused them, the commonest first. It tells what the bots had decided before, how often that was, and at which times, so that you can look at them one by one. `-LogPath` can also be a folder, such as the report of `Play-Bot-Matches.ps1`, and the tool then counts all matches in it together:
+
+```powershell
+# In The Context Of The Repository Root
+pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <folder> -Summary
+```
+
 ## Adding Or Improving A Hero
 
 1. Add a definition in `source/bots/definitions/`, starting from an existing one. Its `name` must be unique, because the game ignores a second bot with the same name. Its `heroname` is the hero's name in the game's files, which can differ from the one players know.
@@ -151,7 +173,7 @@ Pull requests to this repository are welcome. [`agents.md`](agents.md) holds the
 ## Repository Layout
 
 ```
-scripts/    The tools for trying the bots on a match server, for measuring how well they play, and for checking the new brain
+scripts/    The tools for trying the bots on a match server, for measuring how well they play, for checking the new brain, and for finding out why a bot did something
 source/     What ships with the game, laid out as in the game's resources: the bots, and their string tables
 tests/      The checks of the new brain and the bots they play with, laid out like "source"
 ```
