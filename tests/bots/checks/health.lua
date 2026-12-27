@@ -589,46 +589,6 @@ function checks.Way_Home_Ends_With_The_Trip()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
-function checks.Detours_Are_Forgotten_With_The_Trip()
-    local homeward = Vector3.Normalize(GetWell():GetPosition() - arena)
-    local hero, heroID = PutHero(arena, {})
-    local isDeadly = false
-
-    Replace(object.brain, 'Act', function() end)
-    object:Order(hero, 'Hold')
-    Replace(object.positioning, 'IsDeadly', function() return isDeadly end)
-    Replace(HoN, 'IsWalkable', function() return true end)
-    Replace(HoN, 'GetPath', function(from, to) return { from, to } end)
-
-    -- The Hero Can Only Go Aside, And Better To The One Side Than To The Other
-    Replace(object.positioning, 'GetDamageOnWay', function(way)
-        local direction = Vector3.Normalize(way[2] - way[1])
-        local damage = math.abs(Vector3.Dot(direction, homeward)) > 0.2 and math.huge or direction.x * homeward.y > direction.y * homeward.x and 50 or 0
-
-        return damage, math.min(damage, 100)
-    end)
-
-    -- Returns Where The Hero Goes At The Beginning Of A Trip From A Place
-    local function GoHome(place)
-        isDeadly = false
-        Testing.Refresh(heroID)
-        WaitFor('the end of the trip', 5, function() return not object.health.IsGoingHome() end)
-        Testing.SetPosition(heroID, place.x, place.y)
-        isDeadly = true
-        coroutine.yield()
-        WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
-
-        return object.health.GetWayHome()
-    end
-
-    local first = GoHome(arena)
-
-    -- The Next Trip Begins Where The Detour Of The First One Has Ended
-    GoHome(first)
-    Expect('whether the third trip leads there too, which begins like the first one', Vector3.Distance2D(GoHome(arena), first) < 100, true)
-end
-
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Does_Not_Run_Away_From_Its_Home()
     local well = GetWell():GetPosition()
 
@@ -862,36 +822,79 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Detour_Ends_Where_The_Hero_Can_Walk()
-    local well = GetWell():GetPosition()
-    local homeward = Vector3.Normalize(well - arena)
+    local homeward = Vector3.Normalize(GetWell():GetPosition() - arena)
+    local hero, heroID, isEnding, longSide
 
-    for _, case in ipairs { { name = 'the ground ends', isGround = false }, { name = 'the walk leads around much', isGround = true } } do
-        local hero, heroID = PutHero(arena, {})
+    -- Returns On Which Side Of The Way Home Something Is, As A Positive Or A Negative Number
+    local function GetSide(from, to)
+        local direction = Vector3.Normalize(to - from)
 
+        return direction.x * homeward.y - direction.y * homeward.x
+    end
+
+    -- Returns Where The Hero Goes When The Straight Way Home Is Deadly, And One Side Is A Little Better Than The Other
+    local function GoHome()
+        hero, heroID = PutHero(arena, {})
         Replace(object.brain, 'Act', function() end)
         Replace(object.positioning, 'IsDeadly', function() return true end)
 
-        -- The Hero Cannot Walk Farther Than This, Or Only On A Long Way
-        Replace(HoN, 'IsWalkable', function(place) return case.isGround or Vector3.Distance2D(place, arena) < 500 end)
-
-        Replace(HoN, 'GetPath', function(from, to)
-            return Vector3.Distance2D(from, to) < 500 and { from, to } or { from, from + homeward * 1500, to }
-        end)
-
         Replace(object.positioning, 'GetDamageOnWay', function(way)
             local isBlocked = Vector3.Dot(Vector3.Normalize(way[2] - way[1]), homeward) > 0.9
+            local damage = GetSide(way[1], way[2]) > 0.1 and 0 or 1
 
-            return isBlocked and math.huge or 0, isBlocked and 100 or 0
+            return isBlocked and math.huge or damage, isBlocked and 100 or damage
+        end)
+
+        Replace(HoN, 'IsWalkable', function(place) return not isEnding or Vector3.Distance2D(place, arena) < 500 end)
+
+        Replace(HoN, 'GetPath', function(from, to)
+            return longSide ~= nil and GetSide(from, to) * longSide > 0.1 and { from, from - homeward * 1500, to } or { from, to }
         end)
 
         object:Order(hero, 'Hold')
         LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
         WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
 
-        local distance = Vector3.Distance2D(object.health.GetWayHome(), hero:GetPosition())
-
-        Expect('whether the hero goes ' .. distance .. ' aside where ' .. case.name .. ' 500 away', distance > 300 and distance < 500, true)
+        return object.health.GetWayHome()
     end
+
+    Expect('whether the hero goes to the better side', GetSide(arena, GoHome()) > 0.1, true)
+    longSide = 1
+    Expect('whether it goes to the other side when the walk to this one leads around much', GetSide(arena, GoHome()) < -0.1, true)
+    isEnding, longSide = true, nil
+
+    local distance = Vector3.Distance2D(GoHome(), hero:GetPosition())
+
+    Expect('whether it goes ' .. distance .. ' aside where the ground ends 500 away', distance > 300 and distance < 600, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Asks_For_One_Walk_In_Each_Direction()
+    local homeward = Vector3.Normalize(GetWell():GetPosition() - arena)
+    local hero = PutHero(arena, {})
+    local count = 0
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+    Replace(object.positioning, 'IsDeadly', function() return true end)
+    Replace(HoN, 'IsWalkable', function() return true end)
+
+    -- Every Way Aside Looks Better Than The Straight One, But No Walk Leads There
+    Replace(object.positioning, 'GetDamageOnWay', function(way)
+        return Vector3.Dot(Vector3.Normalize(way[2] - way[1]), homeward) > 0.9 and math.huge or 0, 100
+    end)
+
+    Replace(HoN, 'GetPath', function(from, to)
+        if Vector3.Distance2D(from, to) > 2000 then
+            return { from, to }
+        end
+
+        count = count + 1
+    end)
+
+    WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+    object.health.GetWayHome()
+    Expect('how many walks aside are asked for in one look', count, 6)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

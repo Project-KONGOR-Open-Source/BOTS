@@ -34,9 +34,6 @@ local turningShare = 0.5
 -- A Hero That Is Chased Does Not Turn Away From Its Home, Or From Where It Was Going, By More Than This Angle, Of Which This Is The Cosine
 local sharpestTurn = math.cos(math.rad(120))
 
--- How Much Longer Than A Straight Line The Walk To The End Of A Detour Can Be, As A Share Of It
-local longestWalk = 1.2
-
 -- Whoever Has Hit The Hero May Do So Again For This Long, In Milliseconds
 local hitTime = 5000
 
@@ -322,9 +319,6 @@ end
 local isGoingHome, isFleeing = false, false
 local wayPoint, wayStart, wayCost
 
--- Where The Hero Has Begun Its Detours On This Trip, To Which No Other One Leads Back
-local detourStarts = {}
-
 -- The Corners Of The Walk Home From Where The Hero Was At The Last Look, Without A Detour And By The Place It Goes By; They Are Kept, Since Asking For A Long Walk Is Dear
 local homeWalk, detourWalk
 
@@ -389,7 +383,7 @@ local function GetGoal(position)
     return well.goal
 end
 
--- Returns The Corners Of The Walk Home, By A Place If There Is One, Or Nothing If The Hero Cannot Get To That Place Without Going Around Much
+-- Returns The Corners Of The Walk Home, By A Place If There Is One, Or Nothing If The Hero Cannot Get To That Place
 -- Behind The Place, The Way Is Straight, Since The Hero Looks For A Way Again There
 local function FindWalk(position, place)
     if place == nil then
@@ -398,17 +392,11 @@ local function FindWalk(position, place)
         return HoN.GetPath(position, goal) or { position, goal }
     end
 
-    local walk, length = HoN.GetPath(position, place), 0
+    local walk = HoN.GetPath(position, place)
 
-    for index = 2, #(walk or {}) do
-        length = length + Vector3.Distance2D(walk[index - 1], walk[index])
+    if walk ~= nil then
+        table.insert(walk, well.position)
     end
-
-    if walk == nil or length > Vector3.Distance2D(position, place) * longestWalk then
-        return nil
-    end
-
-    table.insert(walk, well.position)
 
     return walk
 end
@@ -478,17 +466,6 @@ local function LeadsBack(place, position)
     return TurnsAway(way, well.position - position) or TurnsAway(way, position - wayStart)
 end
 
--- Returns Whether A Place Is Near One Where The Hero Has Begun A Detour Already, So That It Would Only Walk To And Fro
-local function IsKnown(place)
-    for _, detourStart in ipairs(detourStarts) do
-        if Vector3.Distance2D(place, detourStart) < detour / 2 then
-            return true
-        end
-    end
-
-    return false
-end
-
 -- Returns Where The Hero Goes To Get Home, Which Is Around The Creeps Of The Enemy If They Stand In Its Way, And Where It Stays Once It Is There; If It Would Die On Every Way, It Takes The One With The Least Damage
 function health.GetWayHome()
     local now, position = HoN.GetGameTime(), hero:GetPosition()
@@ -504,7 +481,7 @@ function health.GetWayHome()
 
     nextWaySearchingTime = now + waySearchingInterval
 
-    -- Only A Detour Is Straight, While The Way Home Can Lead Around Anything
+    -- A Detour Is Short, While The Way Home Can Lead Around Anything
     if wayPoint == nil or wayPoint == well.position then
         wayStart = position
     end
@@ -512,10 +489,9 @@ function health.GetWayHome()
     local direction = (well.position - position) / distance
     local isChased = object.positioning.IsChased()
     local formerPoint, formerCost, formerAverage, leastAverage, bestWalk = wayPoint, nil, nil, nil, nil
-    local isOnDetour = formerPoint ~= nil and formerPoint ~= well.position and Vector3.Distance2D(position, formerPoint) > arrivingDistance
 
     -- Two Ways Can Cost Nearly The Same, And The Hero Must Not Turn Around Between Them
-    if isOnDetour and not (isChased and LeadsBack(formerPoint, position)) then
+    if formerPoint ~= nil and formerPoint ~= well.position and Vector3.Distance2D(position, formerPoint) > arrivingDistance and not (isChased and LeadsBack(formerPoint, position)) then
         detourWalk = detourWalk ~= nil and FindRest(detourWalk, position) or FindWalk(position, formerPoint)
 
         if detourWalk ~= nil then
@@ -553,12 +529,9 @@ function health.GetWayHome()
             local place = position + aside * length
 
             if HoN.IsWalkable(place) then
-                -- The Walk Is Only Asked For If The Straight Way Is Better Already
-                if IsKnown(place) or isChased and LeadsBack(place, position) or not IsBetter({ position, place, well.position }) then
-                    return
-                end
-
-                local walk = FindWalk(position, place)
+                -- The Walk Is Only Asked For If The Straight Way Is Better Already, And Only Once In A Direction, Since Finding None Is The Dearest
+                local isWorthIt = not (isChased and LeadsBack(place, position)) and IsBetter({ position, place, well.position })
+                local walk = isWorthIt and FindWalk(position, place) or nil
 
                 if walk ~= nil then
                     local isBetter, cost, average = IsBetter(walk)
@@ -566,9 +539,9 @@ function health.GetWayHome()
                     if isBetter then
                         wayPoint, wayCost, leastAverage, bestWalk = place, cost, average, walk
                     end
-
-                    return
                 end
+
+                return
             end
         end
     end
@@ -586,11 +559,6 @@ function health.GetWayHome()
 
     if wayPoint ~= formerPoint then
         wayStart, detourWalk = position, bestWalk
-    end
-
-    -- A Hero That Changes Its Mind On The Way To A Place Has Not Tried That Place Yet
-    if wayPoint ~= formerPoint and wayPoint ~= well.position and not isOnDetour then
-        table.insert(detourStarts, position)
     end
 
     return wayPoint
@@ -639,7 +607,7 @@ function health.Decide()
     end
 
     if not isGoingHome then
-        wayPoint, homeWalk, detourWalk, detourStarts, isFleeing = nil, nil, nil, {}, false
+        wayPoint, homeWalk, detourWalk, isFleeing = nil, nil, nil, false
     end
 end
 
