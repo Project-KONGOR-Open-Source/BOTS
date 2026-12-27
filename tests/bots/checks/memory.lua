@@ -536,7 +536,7 @@ function checks.Ability_Counts_As_Ready_Until_What_Changes_It_Was_Read()
     local _, enemy = BeginDuel(7)
     local name, itemName = enemy.abilities[3], 'Item_Intelligence7'
     local knowledge = HoN.GetTeamBotBrain().knowledge
-    local IsRead, Read = knowledge.IsRead, knowledge.Read
+    local IsRead, Read, ReadAhead = knowledge.IsRead, knowledge.Read, knowledge.ReadAhead
     local isKnown, wanted = false, false
 
     Use(enemy, 3, name)
@@ -548,6 +548,7 @@ function checks.Ability_Counts_As_Ready_Until_What_Changes_It_Was_Read()
     end)
     Replace(knowledge, 'ReadAhead', function(typeName, modifiers)
         wanted = wanted or typeName == name and modifiers.ult_boost
+        ReadAhead(typeName, modifiers)
     end)
     Replace(knowledge, 'Read', function(typeName, modifiers)
         Expect('whether ' .. typeName .. ' is read while the team waits for it', knowledge.IsRead(typeName, modifiers), true)
@@ -570,12 +571,9 @@ function checks.Ability_Counts_As_Ready_Until_What_Changes_It_Was_Read()
     Expect('whether somebody was asked to read it', wanted, true)
     Expect('whether another ability is ready', Remember(enemy).IsReady(enemy.abilities[0]), true)
 
-    -- The Use Is Not Forgotten Meanwhile
-    Read(name, { ult_boost = true })
+    -- The Use Is Not Forgotten Meanwhile; A State That The Hero Had Earlier Can Ask For One More Reading Now
     isKnown = true
-    coroutine.yield()
-    coroutine.yield()
-    Expect('whether it counts as used up again', Remember(enemy).IsReady(name), false)
+    WaitFor(name .. ' to count as used up again', 10, function() return not Remember(enemy).IsReady(name) end)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
