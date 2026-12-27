@@ -37,6 +37,13 @@ local function GetSide(effect, reading)
     return isForEnemies ~= isForAllies and (isForEnemies and 'enemies' or 'allies') or nil
 end
 
+-- Returns Whether A State Is There For Everybody To Use, Such As A Stun, Because Its Picture Lies In The Folder That All Share And Not Beside It
+local function IsShared(stateName)
+    local definition = HoN.GetDefinition(stateName)
+
+    return definition ~= nil and (definition.attributes.icon or ''):find('^/shared/') ~= nil
+end
+
 -- Returns How Long An Effect Goes On Beginning Again, Each Time With Something New To See That Looks Like The First; If A State Hurts Again And Again, Nothing New Shows That
 local function GetRepetition(effect)
     if effect.interval ~= nil then
@@ -86,8 +93,7 @@ function memory.GetTraces(reading)
 
         if effect.state ~= nil then
             local side = GetSide(effect, reading)
-            -- Every Hero That Stuns Does So With One Of The Same Few States
-            local trace = found[effect.state] or { isCertain = effect.state:find('^State_Stunned') == nil, side = side, lateness = 0, longest = 0 }
+            local trace = found[effect.state] or { isCertain = not IsShared(effect.state), side = side, lateness = 0, longest = 0 }
             local duration = GetHighest(effect.duration)
 
             for name in pairs((effect.unknown or {}).duration or {}) do
