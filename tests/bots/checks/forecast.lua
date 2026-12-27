@@ -109,6 +109,20 @@ local function StartAttack(attacker, attackerID, targetID)
     object.forecast.Look()
 end
 
+-- Has A Creep Walk To Another One To Attack It, And Waits Until It Is On Its Way; The Order Is Repeated, Since It Comes To Nothing As Long As The Team Of The Creep Does Not See The Other One
+local function WalkToAttack(walker, walkerID, targetID)
+    local start = walker:GetPosition()
+
+    WaitFor('the walk to the target', 3, function()
+        if walker:GetAttackTarget() == nil then
+            Testing.OrderAttack(walkerID, targetID)
+        end
+
+        return Vector3.Distance2D(walker:GetPosition(), start) > 50
+    end)
+    object.forecast.Look()
+end
+
 -- Lets A Creep Attack Another One, And Waits Until It Swings; Its Team May Not See The Other One Yet When Both Have Just Been Put There, And Then The Order Comes To Nothing
 local function StartAttackOnceSeen(attacker, attackerID, targetID)
     WaitFor('the swing', 5, function()
@@ -1370,13 +1384,11 @@ function checks.Own_Swing_Does_Not_Change_What_Comes_Without_Players()
     PutHero(object, arena - Vector3.Create(0, 300))
 
     local hero, forecast = object:GetHeroUnit(), object.forecast
-    local _, walkerID = SpawnCreep(object:GetTeam(), 'Melee', arena - east * 600)
+    local walker, walkerID = SpawnCreep(object:GetTeam(), 'Melee', arena - east * 600)
     local target, targetID = SpawnCreep(GetEnemyTeam(), 'Melee', arena + east * 150)
 
     Testing.Stun(targetID, 60000)
-    Testing.OrderAttack(walkerID, targetID)
-    WaitUntil(HoN.GetGameTime() + 300)
-    forecast.Look()
+    WalkToAttack(walker, walkerID, targetID)
 
     local later = HoN.GetGameTime() + 3500
     local lowest, highest = forecast.GetHealth(target, later, forecast.LeaveOutPlayers())
@@ -1403,13 +1415,7 @@ function checks.Creep_Of_Either_Side_May_Arrive_Late()
         local target, targetID = SpawnCreep(otherTeam, 'Melee', arena + east * 150)
 
         Testing.Stun(targetID, 60000)
-        Testing.OrderAttack(walkerID, targetID)
-
-        local start = walker:GetPosition()
-
-        WaitFor('the creep of team ' .. team .. ' to walk', 3, function() return walker:GetPosition().x > start.x + 50 end)
-        object.forecast.Look()
-
+        WalkToAttack(walker, walkerID, targetID)
         ExpectAtLeast('how open the health of a creep is while one of team ' .. team .. ' walks to it', GetWidestGap(target, 5000), object.attack.GetDamage(walker, target) - 1)
         DeleteAll { walkerID, targetID }
         coroutine.yield()
