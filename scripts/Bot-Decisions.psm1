@@ -560,13 +560,15 @@ function Get-HealthSentence {
 
     # The Bot Goes By The Health That It Has Once Everything Has Landed That Is In The Air, And Once Its Items Have Worked
     $pending = Get-Field -Text $Decision.Text -Name 'pending'
-    $current = ((Get-Field -Text $Decision.Text -Name 'health') -split '/')[0]
+    $current, $maximum = (Get-Field -Text $Decision.Text -Name 'health') -split '/'
     $coming = $expected -and $current ? [int] $current - ([int] $expected - [int] $pending) : 0
+    # An Item Can Have More To Give Than The Hero Can Take
+    $isFull = $expected -and $maximum -and [int] $expected -ge [int] $maximum
     $notes = @(
         $coming -gt 1 ? "$coming damage by shots in the air is taken off" : $null
-        $pending ? "$pending of it is still to come from what it has used" : $null
+        $pending ? "$($isFull ? 'up to ' : '')$pending of it is still to come from what it has used" : $null
     ) | Where-Object { $_ }
-    $health = "$expected health$($notes ? " ($(Join-Words -Words $notes))" : '')"
+    $health = "$($isFull ? 'all of its' : $expected) health$($notes ? " ($(Join-Words -Words $notes))" : '')"
 
     switch -Regex ($Decision.Choice) {
         '^healthy$' { return 'has nearly all of its health, and thinks neither of an item nor of the way home.' }
