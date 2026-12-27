@@ -167,7 +167,7 @@ local function TellSettled(now, isEnd)
     end
 end
 
--- Returns Which Errors The Level Of The Bot Makes It Commit At A Creep, If Any: How Many Milliseconds Late Its Swing Begins, How Much Smaller It Takes Its Damage To Be Than It Is, And How Much Higher The Worth Of The Creep, Both In Percent
+-- Returns Which Errors The Level Of The Bot Makes It Commit At A Creep, If Any: How Many Milliseconds Late Its Swing Begins, By How Many Percent Its Damage Is Higher Than It Takes It To Be, And By How Many Percent It Takes The Worth Of The Creep For Too High
 local function DescribeErrors(unit)
     local delay, damageError, judgementError = object.levels.GetErrors(unit)
 

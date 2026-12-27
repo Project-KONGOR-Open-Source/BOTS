@@ -360,13 +360,16 @@ function Get-ErrorPhrase {
         return ''
     }
 
+    # The Log Has By How Much The Damage Is Higher Than The Bot Thinks, And The Reader Wants To Know By How Much The Bot Is Wrong
+    $misjudged = [int] [Math]::Round(100 - 10000 / (100 + [int] $damage))
+
     $parts = @(
-        [int] $delay -ne 0 ? "$(Format-Seconds $delay -Exact) late" : $null
-        [int] $damage -ne 0 ? "with $([Math]::Abs([int] $damage))% too $([int] $damage -gt 0 ? 'much' : 'little') damage in mind" : $null
-        [int] $worth -ne 0 ? "with a worth in mind that is $([Math]::Abs([int] $worth))% too $([int] $worth -gt 0 ? 'high' : 'low')" : $null
+        [int] $delay -ne 0 ? "swing $(Format-Seconds $delay -Exact) late" : $null
+        $misjudged -ne 0 ? "judge its damage $([Math]::Abs($misjudged))% too $($misjudged -gt 0 ? 'low' : 'high')" : $null
+        [int] $worth -ne 0 ? "judge the worth of the creep $([Math]::Abs([int] $worth))% too $([int] $worth -gt 0 ? 'high' : 'low')" : $null
     ) | Where-Object { $_ }
 
-    return $parts ? "Its level makes it swing $(Join-Words -Words $parts)." : ''
+    return $parts ? "Its level makes it $(Join-Words -Words $parts)." : ''
 }
 
 # Returns Whether A Unit Belongs To The Team Of A Player, By Its Name In The Game's Files
