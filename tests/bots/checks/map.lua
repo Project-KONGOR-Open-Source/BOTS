@@ -872,8 +872,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_That_Walks_Out_Of_Sight_In_The_Own_Base_Is_Remembered()
     local map = object.map
-    local lane = 'middle'
-    local place = OpenOwnBase(lane)
+    local place = OpenOwnBase('middle')
     local edge
 
     -- From Where The Last Building Sees It To Where Nobody Does
@@ -883,6 +882,17 @@ function checks.Creep_That_Walks_Out_Of_Sight_In_The_Own_Base_Is_Remembered()
         Testing.OrderMove(creepID, place.x + 1400, place.y - 1220)
 
         return creep, creepID
+    end
+
+    -- For Which Lane The Creep Counts Depends On Which Of Them Have No Tower Left
+    local function GetDistanceFromMeeting()
+        local nearest = math.huge
+
+        for _, eachLane in ipairs(map.GetLanes()) do
+            nearest = math.min(nearest, Vector3.Distance2D(map.GetCreepMeeting(eachLane), edge))
+        end
+
+        return nearest
     end
 
     WaitForWaveToLeave()
@@ -903,7 +913,7 @@ function checks.Creep_That_Walks_Out_Of_Sight_In_The_Own_Base_Is_Remembered()
 
     for _ = 1, 4 do
         WaitForNextLook()
-        ExpectWithin('how far the meeting is from where the creep has walked out of sight', Vector3.Distance2D(map.GetCreepMeeting(lane), edge), tolerance)
+        ExpectWithin('how far the meeting is from where the creep has walked out of sight', GetDistanceFromMeeting(), tolerance)
     end
 
     -- Where It Was Going Does Not Matter Any More Once The Bot Has Seen It Die
@@ -912,7 +922,7 @@ function checks.Creep_That_Walks_Out_Of_Sight_In_The_Own_Base_Is_Remembered()
     WaitFor('the creep to come to the edge of what the team sees', 10, function() return Vector3.Distance2D(creep:GetPosition(), edge) < 60 end)
     Testing.Kill(creepID)
     WaitForNextLook()
-    Expect('whether a creep that has died is forgotten', Vector3.Distance2D(map.GetCreepMeeting(lane), edge) > tolerance, true)
+    Expect('whether a creep that has died is forgotten', GetDistanceFromMeeting() > tolerance, true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
