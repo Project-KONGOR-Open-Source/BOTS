@@ -109,6 +109,17 @@ local function StartAttack(attacker, attackerID, targetID)
     object.forecast.Look()
 end
 
+-- Lets A Creep Attack Another One, And Waits Until It Swings; Its Team May Not See The Other One Yet When Both Have Just Been Put There, And Then The Order Comes To Nothing
+local function StartAttackOnceSeen(attacker, attackerID, targetID)
+    WaitFor('the swing', 5, function()
+        if attacker:GetAttackTarget() == nil then
+            Testing.OrderAttack(attackerID, targetID)
+        end
+
+        return IsSwinging(attacker)
+    end)
+end
+
 -- Has A Creep Attack Its Way To A Place, As Those Of A Lane Do, Since Only Then It Chooses Another Target By Itself, And Waits Until It Swings At The First One
 local function AttackOnTheWay(bot, creep, creepID, place, target)
     Testing.SetEntityOwner(creepID, bot:GetPlayerID())
@@ -1336,6 +1347,95 @@ function checks.Shot_That_Is_Shown_As_Two_Projectiles_Is_One_Hit()
     end
 
     Expect('how many shots were shown as more than one projectile', doubleCount, 3)
+    Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Shot_At_A_Creep_That_Walks_Away_Lands_When_Forecast()
+    ClearMap()
+    KeepHeroesAtHome()
+    PutHero(object, arena - Vector3.Create(0, 600))
+
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
+    local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena - east * 400)
+
+    StartAttackOnceSeen(attacker, attackerID, creepID)
+    Testing.OrderMove(creepID, arena.x + 2000, arena.y)
+    WaitFor('the launch', 5, function() return not IsSwinging(attacker) end)
+
+    local health, damage, landingTimes = creep:GetHealth(), object.attack.GetDamage(attacker, creep), {}
+
+    -- Goes Only By The Looks That The Bot Takes By Itself, Between Which Two Steps Lie
+    for _ = 1, 3 do
+        coroutine.yield()
+    end
+
+    while creep:GetHealth() > health - damage / 2 do
+        local time = HoN.GetGameTime()
+
+        repeat
+            time = time + object.attack.stepLength
+        until object.forecast.GetHealth(creep, time) < health - damage / 2
+
+        table.insert(landingTimes, time)
+        coroutine.yield()
+    end
+
+    ExpectAtLeast('for how many steps the shot flies', #landingTimes, 5)
+
+    for step, time in ipairs(landingTimes) do
+        ExpectAtMost('how far off the forecast in step ' .. step .. ' was', math.abs(time - HoN.GetGameTime()), object.attack.stepLength)
+    end
+
+    Testing.Delete(attackerID)
+    Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Shot_Under_Another_Name_Counts_Once_Between_Two_Looks()
+    local GetProjectiles = HoN.GetProjectiles
+
+    ClearMap()
+    KeepHeroesAtHome()
+    PutHero(object, arena - Vector3.Create(0, 600))
+
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
+
+    Testing.Stun(creepID, 60000)
+
+    -- An Item Or An Ability Can Give An Attack Another Projectile
+    Replace(HoN, 'GetProjectiles', function(...)
+        local projectiles = GetProjectiles(...)
+
+        for _, projectile in ipairs(projectiles) do
+            projectile.typeName = 'Projectile_Of_The_Check'
+        end
+
+        return projectiles
+    end)
+
+    -- The Launch Can Fall On A Step In Which The Bot Looks Around, Or On One Before It, And An Attacker Whose Projectile Is Known By Its New Name Proves Nothing
+    for index = 1, 6 do
+        local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena + east * 450)
+
+        for _ = 1, index do
+            coroutine.yield()
+        end
+
+        StartAttackOnceSeen(attacker, attackerID, creepID)
+        WaitFor('launch ' .. index, 5, function() return not IsSwinging(attacker) end)
+
+        local health, damage = creep:GetHealth(), object.attack.GetDamage(attacker, creep)
+
+        for _ = 1, 3 do
+            coroutine.yield()
+            ExpectAtLeast('the lowest health after launch ' .. index, object.forecast.GetHealth(creep, HoN.GetGameTime() + 700), health - 1.5 * damage)
+        end
+
+        Testing.Delete(attackerID)
+        WaitUntil(HoN.GetGameTime() + 1000)
+    end
+
     Testing.Delete(creepID)
 end
 

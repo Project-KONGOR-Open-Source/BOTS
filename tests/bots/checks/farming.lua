@@ -280,6 +280,21 @@ local function PlanOnlyWithReason()
     return WatchPlans()
 end
 
+-- Has The Bot Take The Hits Of Creeps For Less Certain Than They Are, From This Share Of Their Damage To The Whole Of It
+local function WidenDamage(share)
+    local GetDamage = object.attack.GetDamage
+
+    Replace(object.attack, 'GetDamage', function(attacker, target)
+        local lowest, highest = GetDamage(attacker, target)
+
+        if lowest ~= nil and not attacker:IsHero() then
+            lowest = lowest * share
+        end
+
+        return lowest, highest
+    end)
+end
+
 -- Has A Hero Meet One Creep After Another, Each Of Which Loses Health In Its Own Way, And Returns Which Of Them Others Have Killed
 local function MissCreeps(hero, count)
     local missed = {}
@@ -1275,6 +1290,25 @@ function checks.Plan_Is_Kept_As_Long_As_Everything_Comes_As_Forecast()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hero_Plans_Anew_Once_An_Enemy_Hero_Has_Struck()
+    local hero = SendToArena(object)
+    local enemy, enemyID = BringEnemy(arena + east * 500)
+    local CountPlans = PlanOnlyWithReason()
+    local enemyHero = enemy:GetHeroUnit()
+
+    CountPlans(4)
+    Expect('how often the hero plans while the enemy hero stands ready', CountPlans(20), 0)
+
+    -- Hits On Its Own Hero Are In No Forecast Of The Bot
+    Testing.OrderAttack(enemyID, Testing.GetPlayerHeroIndex(object:GetPlayerID()))
+    WaitFor('the swing of the enemy hero', 5, function() return enemyHero:GetAttackTiming().impactTime ~= nil end)
+    CountPlans(1)
+    WaitFor('the strike of the enemy hero', 5, function() return enemyHero:GetAttackTiming().impactTime == nil end)
+    Expect('how often the hero plans when the enemy hero has struck, and is not ready any more', CountPlans(3), 1)
+    Expect('whether the hero is still alive', hero:IsAlive(), true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Hero_Plans_Anew_When_Somebody_Turns_To_Another_Target()
     SendToArena(object)
 
@@ -1304,6 +1338,52 @@ function checks.Hero_Plans_Anew_When_Somebody_Turns_To_Another_Target()
     for _, entityID in ipairs(entityIDs) do
         Testing.Delete(entityID)
     end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hero_Plans_Anew_Once_A_Hit_Has_Shown_How_Hard_It_Was()
+    local hero = SendToArena(object)
+
+    WidenDamage(0.6)
+
+    local creep, _, End = StartFight(arena + east * 300, GetEnemyTeam(), 'Melee', 140, { 'Melee' }, true)
+    local CountPlans = PlanOnlyWithReason()
+
+    for index = 1, 2 do
+        CountPlans(5)
+
+        local health, swing = creep:GetHealth(), object.brain.plan[1]
+
+        Expect('whether the hero wants to strike long after hit ' .. index, swing ~= nil and swing.landingTime > HoN.GetGameTime() + 2000, true)
+        WaitFor('hit ' .. index, 3, function() return creep:GetHealth() < health end)
+        Expect('whether the hero plans anew after hit ' .. index, CountPlans(2) > 0, true)
+    end
+
+    Expect('whether the hero has kept out of it', hero:GetCreepKills(), 0)
+    End()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Swing_Never_Begins_From_An_Old_Plan()
+    local hero = SendToArena(object)
+    local CountPlans = WatchPlans()
+
+    Replace(object.farming, 'IsTurn', function() return false end)
+
+    -- Only One Creep Attacks, So Nothing Unforeseen Happens For Long
+    local creep, _, End = StartFight(arena + east * 300, GetEnemyTeam(), 'Melee', 150, { 'Melee' }, true)
+
+    WaitFor('the swing of the hero', 10, function() return hero:GetAttackTiming().impactTime ~= nil end)
+
+    local _, planTime = CountPlans(0)
+
+    Expect('whom the hero swings at', hero:GetAttackTarget(), creep)
+
+    if HoN.GetGameTime() - planTime > 3 * object.attack.stepLength then
+        error('the hero begins its swing ' .. HoN.GetGameTime() - planTime .. ' ms after it has thought about it last')
+    end
+
+    End()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
