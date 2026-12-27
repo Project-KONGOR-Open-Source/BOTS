@@ -109,7 +109,7 @@ local knownAbilities = {
         use = 'self', levels = 4,
         cooldown = 1000, castTime = 0, castActionTime = 0,
         effects = {
-            { kind = 'damage', on = 'area', around = 'target', radius = 400, trigger = 'attack', condition = 'ondeath', delay = 0, amount = { 90, 130, 170, 210 }, type = 'Magic' }
+            { kind = 'damage', on = 'area', around = 'target', radius = 400, trigger = 'attack', condition = 'ondeath', isByDeath = true, delay = 0, amount = { 90, 130, 170, 210 }, type = 'Magic' }
         }
     },
     -- An Area With A Delay, Which Grows While It Hits Again And Again
@@ -267,7 +267,7 @@ local knownAbilities = {
         effects = {
             { kind = 'damage', on = 'target', delay = 0, amount = { 120, 190, 260, 330 }, type = 'Magic' },
             { kind = 'damage', on = 'area', around = 'target', radius = 200, isForOthers = true, delay = 0, amount = { 75, 100, 125, 150 }, type = 'Magic' },
-            { kind = 'damage', on = 'area', around = 'target', radius = 200, isForOthers = true, condition = 'ondeath', within = 50, delay = 0, amount = { 75, 100, 125, 150 }, type = 'Magic' },
+            { kind = 'damage', on = 'area', around = 'target', radius = 200, isForOthers = true, condition = 'ondeath', isByDeath = true, within = 50, delay = 0, amount = { 75, 100, 125, 150 }, type = 'Magic' },
             { kind = 'state', on = 'target', delay = 0, duration = { 2500, 3000, 3500, 4000 }, slow = 0.3 },
             { kind = 'state', on = 'area', around = 'target', radius = 200, isForOthers = true, delay = 0, duration = { 2500, 3000, 3500, 4000 }, slow = 0.3 }
         }
