@@ -128,7 +128,14 @@ Each `Match` comment above a check holds the settings of a match in which the ch
 
 A check may use `Testing`, which moves, kills, and creates units. The brain may not.
 
-One check reads files instead of playing a match: `No_Other_File_Knows_A_Level` fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means. It runs before all other checks, and with `-Check` only when you name it.
+Two checks read files instead of playing a match. They run before all other checks, and with `-Check` only when you name them:
+
+- **`No_Other_File_Knows_A_Level`** fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means.
+- **`No_Other_File_Reads_The_Journal`** fails when a file of the brain does more with the journal than to tell it something, so that no bot goes by what is written down about it.
+
+## Finding Out Why A Bot Did Something
+
+A bot with the new brain writes down what it decides and why, and shows the last ten seconds before it died, and now and then those before it lost a creep that it meant to take. The match server puts this into a file beside the log of the match, which has the same name, but ends with `.bots.log`. It does so as long as its settings `sv_botDecisionLog` and `sv_autosaveGameLog` are on. A line holds only what the bot knew itself, and nothing that the bot does later depends on it.
 
 ## Adding Or Improving A Hero
 

@@ -567,6 +567,8 @@ function health.GetWayHome()
         wayStart, detourWalk = position, bestWalk
     end
 
+    object.journal.NoteWay(wayPoint == well.position, wayCost)
+
     return wayPoint
 end
 
@@ -614,6 +616,10 @@ function health.Decide()
 
     if not isGoingHome then
         wayPoint, homeWalk, detourWalk, isFleeing = nil, nil, nil, false
+    end
+
+    if hero ~= nil then
+        object.journal.NoteHealth(isGoingHome, isFleeing, choice, remaining, GetWorthOfGoingHome)
     end
 end
 

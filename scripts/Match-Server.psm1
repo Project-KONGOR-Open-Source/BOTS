@@ -107,17 +107,10 @@ function Stop-MatchServer {
 }
 
 # Reads The Whole Lines Of A Log That A Match Server May Still Be Writing, As UTF-16 On Windows And UTF-8 On Linux
-function Read-ServerLog {
-    param([string] $LogsPath, [string] $Filter)
+function Read-LogFile {
+    param([string] $Path)
 
-    # A Server Goes On To Its Next Match After The First, With Another Game Log
-    $file = Get-ChildItem -LiteralPath $LogsPath -File -Filter $Filter -ErrorAction Ignore | Sort-Object Name | Select-Object -First 1
-
-    if (-not $file) {
-        return ''
-    }
-
-    $stream = [System.IO.FileStream]::new($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare] 'ReadWrite, Delete')
+    $stream = [System.IO.FileStream]::new($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare] 'ReadWrite, Delete')
 
     try {
         $text = [System.IO.StreamReader]::new($stream, [System.Text.Encoding]::UTF8, $true).ReadToEnd()
@@ -128,6 +121,16 @@ function Read-ServerLog {
     }
 
     return $text.Substring(0, $text.LastIndexOf("`n") + 1)
+}
+
+# Reads The First Of The Logs In A Folder Whose Names Match, As Far As It Is Written, Or Returns Nothing When There Is None Yet
+function Read-ServerLog {
+    param([string] $LogsPath, [string] $Filter)
+
+    # A Server Goes On To Its Next Match After The First, With Another Game Log; What The Bots Wrote Is In A File Of Its Own Beside It
+    $file = Get-ChildItem -LiteralPath $LogsPath -File -Filter $Filter -ErrorAction Ignore | Where-Object Name -NotLike '*.bots.log' | Sort-Object Name | Select-Object -First 1
+
+    return $file ? (Read-LogFile -Path $file.FullName) : ''
 }
 
 # Returns Each Mistake Of A Script That A Match Server's Console Log Holds, In The Order In Which They Happened

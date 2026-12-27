@@ -56,9 +56,15 @@ local function GetAct(act)
     return drawn
 end
 
+-- Returns What The Level Means, For The Journal
+local function DescribeSpread()
+    return 'late:' .. spread.timing .. ' damage:' .. spread.damage * 100 .. ' distance:' .. spread.distance .. ' judgement:' .. spread.judgement * 100
+end
+
 -- Called In Every Frame With The Level The Game Gives; Anything That Is Not A Level Leaves The Level As It Was, Which Is The Weakest One Before The First Valid Call
 function levels.Set(level)
     spread = levels.spreads[level] or spread
+    object.journal.Note('level', levels.spreads[level] ~= nil and level or nil, DescribeSpread)
 
     local time = HoN.GetGameTime()
 
@@ -101,6 +107,15 @@ end
 -- Returns The Factor For The Worth Of A Plan
 function levels.GetJudgement(act)
     return 1 + GetAct(act).judgement * spread.judgement
+end
+
+-- Returns The Errors That The Bot Commits At An Act Which It Has Asked About Before: The Delay, How Far Off The Damage Is, And How Far Off The Worth Is; Changes Nothing About The Act, So That The Journal Can Ask
+function levels.GetErrors(act)
+    local drawn = acts[act]
+
+    if drawn ~= nil then
+        return drawn.delay * spread.timing, drawn.damage * spread.damage, drawn.judgement * spread.judgement
+    end
 end
 
 -- Is Called When The Act Is Over
