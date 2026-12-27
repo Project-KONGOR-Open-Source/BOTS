@@ -1362,31 +1362,31 @@ function checks.State_That_A_Copy_Lacks_Still_Counts_For_The_Hero()
     Use(ally, 3, 'Ability_Warchief4')
     Hide()
 
+    -- What The Copy Gets And Loses Tells Nothing Of The Hero
+    for _, entityID in ipairs(FindCopies(enemy)) do
+        Testing.ApplyState(entityID, 'State_Warchief_Ability4_Aura', 500)
+    end
+
+    WaitUntil(HoN.GetGameTime() + 1000)
+
     local start = Use(enemy, 0, name, own)
     local cooldown = enemy.GetRemaining(name)
 
     ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 1000)
     Expect('whether the ally has shortened the cooldown', enemy.GetRemaining(name), 0)
 
-    -- Nobody Has Seen The End Of It, So It Counts When The Hero Is There Again
+    -- Nobody Has Seen The End Of It, So It Counts When The Hero Is There Again, Until That Gives Itself Away Without It
     Put(ally, outOfSight)
     WaitUntil(start + 15000)
     DeleteCopies(enemy)
     Testing.ClearStates(enemy.entityID)
     ComeBack(own, enemy)
+    WaitUntil(HoN.GetGameTime() + 300)
+    Expect('whether anybody knows that this is the hero', Remember(enemy).isKnown, false)
     start = Use(enemy, 0, name, own)
-
-    while HoN.GetGameTime() < start + 2000 do
-        coroutine.yield()
-        Expect('whether ' .. name .. ' can be ready while nobody knows that the ally does not help any more', Remember(enemy).IsReady(name), true)
-    end
-
-    -- Once It Was Seen To End, It Is Over
-    Testing.ApplyState(enemy.entityID, 'State_Warchief_Ability4_Aura', 500)
-    WaitUntil(HoN.GetGameTime() + 1000)
-    Testing.Refresh(enemy.entityID)
-    Use(enemy, 0, name, own)
-    WaitFor(name .. ' to be used up after the end was seen', 5, function() return not Remember(enemy).IsReady(name) end)
+    cooldown = enemy.GetRemaining(name)
+    WaitFor(name .. ' to be used up without the ally', 2, function() return not Remember(enemy).IsReady(name) end)
+    ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 1000)
 
     -- It Is Over As Well When Its Own Time Is, Although The Team Follows A Copy
     LeaveCopiesBehind()
