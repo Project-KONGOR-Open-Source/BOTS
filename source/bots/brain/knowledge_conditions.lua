@@ -547,3 +547,4 @@ function Execute(children, environment, condition)
 end
 
 shared.Execute = Execute
+shared.NoteShortened = NoteShortened

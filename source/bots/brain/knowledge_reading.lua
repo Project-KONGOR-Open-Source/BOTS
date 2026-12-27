@@ -10,6 +10,7 @@ local AddAmount, AddEffect, AddUnread, GetScheme, MakeArea, ReadChanges, user = 
 local AddCondition, Change, Delay, HoldsForWalk, MakeEnvironment, RunEvent, RunTriggers = shared.AddCondition, shared.Change, shared.Delay, shared.HoldsForWalk, shared.MakeEnvironment, shared.RunEvent, shared.RunTriggers
 local RunWaiting = shared.RunWaiting
 local ApplyAuras = shared.ApplyAuras
+local NoteShortened = shared.NoteShortened
 local SpawnProjectile = shared.SpawnProjectile
 
 local uses = {
@@ -171,6 +172,33 @@ local function RunUse(changed, this, reading, start, levels)
     end
 end
 
+-- Returns The Abilities Whose Cooldowns A State Can Shorten Or End For The Unit That Has It, Like The Field "shortens" Of A Reading
+local function ReadShortened(typeName)
+    local definition = GetDefinition(typeName)
+    local walk = { typeName = typeName, levels = 1, keys = {}, modifiers = {}, unread = {}, isUnread = {}, shortens = {} }
+    local former = shared.walk
+
+    shared.walk = walk
+
+    if definition then
+        local environment = MakeEnvironment({ proxies = {}, keys = {} }, user, user, user, { delay = MakeValue(0) }, { 1 })
+
+        environment.isForBearer = true
+
+        for _, event in pairs(definition.events) do
+            NoteShortened(event.children, environment)
+        end
+
+        for _, modifier in ipairs(definition.modifiers) do
+            NoteShortened(modifier.children, environment)
+        end
+    end
+
+    shared.walk = former
+
+    return walk.shortens
+end
+
 -- Reads An Ability Or An Item As It Is With These Modifiers
 -- The Modifiers That The Ability Has Been Found To Give Are Handed Over When It Is Read For The Second Time
 local function ReadAbility(typeName, keys, proxies, given)
@@ -258,4 +286,5 @@ local function ReadAbility(typeName, keys, proxies, given)
 end
 
 shared.ReadAbility = ReadAbility
+shared.ReadShortened = ReadShortened
 shared.uses = uses

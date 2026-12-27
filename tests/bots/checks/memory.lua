@@ -39,8 +39,8 @@ end
 
 -- Returns The Bot Of A Team With Its Hero, And The Number By Which "Testing" Knows The Hero
 -- "Run" Has The Bot Itself Do Something, And Returns What It Returned, And "GetRemaining" Says How Long A Cooldown Still Runs, Which Only The Bot Itself Knows
-local function TakeOver(team)
-    local bot = GetBots(team)[1]
+local function TakeOver(team, index)
+    local bot = GetBots(team)[index or 1]
     local side = { bot = bot, team = team, hero = WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end), entityID = Testing.GetPlayerHeroIndex(bot:GetPlayerID()) }
     local order, answer
     local remainingTimes = {}
@@ -249,15 +249,20 @@ local function BeginDuel(level, place)
     return own, enemy
 end
 
--- Gives The Enemy's Bot Another Hero First, In The Place Of The One That It Has
-local function BeginDuelWith(heroName, level)
-    local playerID = GetBots(GetEnemyTeam())[1]:GetPlayerID()
+-- Gives A Bot Another Hero In The Place Of The One That It Has
+local function ReplaceHero(bot, heroName)
+    local playerID = bot:GetPlayerID()
     local formerID = Testing.GetPlayerHeroIndex(playerID)
 
-    ClearMap()
-    Testing.SetPlayerHero(playerID, Testing.SpawnUnit(heroName, playerID, GetEnemyTeam(), beside.x, beside.y))
+    Testing.SetPlayerHero(playerID, Testing.SpawnUnit(heroName, playerID, bot:GetTeam(), beside.x, beside.y))
     coroutine.yield()
     Testing.Delete(formerID)
+end
+
+-- Gives The Enemy's Bot Another Hero First
+local function BeginDuelWith(heroName, level)
+    ClearMap()
+    ReplaceHero(GetBots(GetEnemyTeam())[1], heroName)
 
     return BeginDuel(level)
 end
@@ -1098,6 +1103,38 @@ function checks.Shuffle_In_Sight_Leaves_The_Team_Guessing()
     end
 
     ExpectWithin('how often the team took the right one of three for the hero', rightCount, 1, rounds - 1)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainPredatorBot@5
+function checks.Ally_Can_Shorten_The_Cooldowns_Of_An_Enemy()
+    local own, enemy = BeginDuel(1)
+    local name = enemy.abilities[0]
+
+    ReplaceHero(GetBots(enemy.team)[2], 'Hero_Warchief')
+
+    local ally = TakeOver(enemy.team, 2)
+
+    RaiseTo(ally, 6)
+    ally.Run(function() ally.hero:GetAbility(3):LevelUp() end)
+    Put(ally, Vector3.Create(beside.x, beside.y + 250))
+    WaitUntil(HoN.GetGameTime() + 5000)
+    Testing.Refresh(ally.entityID)
+
+    -- Its Cooldown Runs Down Faster As Long As The Ally Helps
+    local start = Use(enemy, 0, name, own)
+    local cooldown = enemy.GetRemaining(name)
+
+    WaitFor(name .. ' to be used up', 5, function() return not Remember(enemy).IsReady(name) end)
+    Use(ally, 3, 'Ability_Warchief4')
+    ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 1000)
+
+    -- It Runs As Usual Again Once That Is Over
+    WaitUntil(HoN.GetGameTime() + 15000)
+    ComeBack(own, enemy)
+    Testing.Refresh(own.entityID)
+    Testing.Refresh(enemy.entityID)
+    Use(enemy, 0, name, own)
+    WaitFor(name .. ' to be used up again', 5, function() return not Remember(enemy).IsReady(name) end)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5

@@ -57,7 +57,7 @@ end
 -- Returns What Something Gives To The Hero That Has It: The Modifiers Of Its Abilities, With FALSE For Those That Only Hold Under A Condition, And By How Much Its Cooldowns Are Shorter
 local function GetGift(typeName)
     if gifts[typeName] == nil then
-        local definition = HoN.GetDefinition(typeName) or { attributes = {}, children = {} }
+        local definition = HoN.GetDefinition(typeName) or { name = '', attributes = {}, children = {} }
         local gift = { keys = {}, reductions = { [true] = 0, [false] = 0 } }
 
         for index = 0, #definition.children do
@@ -78,11 +78,24 @@ local function GetGift(typeName)
             end
         end
 
-        gift.isEmpty = next(gift.keys) == nil and gift.reductions[true] == 0 and gift.reductions[false] == 0
+        gift.setsBack = definition.name:lower() == 'state' and knowledge.ShortensCooldowns(typeName)
+        gift.isEmpty = next(gift.keys) == nil and gift.reductions[true] == 0 and gift.reductions[false] == 0 and not gift.setsBack
         gifts[typeName] = gift
     end
 
     return gifts[typeName]
+end
+
+-- Forgets When Something Was Used, Because Its Cooldown Can End At Any Moment From Now On, Or Everything If That Is "any"
+-- Nobody Can Tell That Later From What The Hero Has Then
+local function SetBack(user, typeName)
+    user.setBack[typeName] = true
+
+    for _, thing in pairs(user.things) do
+        if typeName == 'any' or typeName == thing.typeName then
+            thing.useTime = -huge
+        end
+    end
 end
 
 -- Works Out What Everything That The Hero Has, As Far As The Team Knows, Changes For Its Abilities And Items
@@ -122,6 +135,10 @@ function cooldowns.ApplyGifts(user)
 
         for key in pairs(gift.keys) do
             user.states[key] = state
+        end
+
+        if gift.setsBack then
+            SetBack(user, 'any')
         end
     end
 
@@ -199,16 +216,9 @@ local function PrepareThing(user, thing)
     table.insert(versions, 1, { reading = reading })
     thing.versions = versions
 
-    -- Whoever Can Set A Cooldown Back Can Have Done So Unseen, And Nobody Can Tell That Later From What The Hero Has Then
     if thing.isThere and cooldowns.GetShortest(user, reading) < huge then
         for typeName in pairs(reading.shortens) do
-            user.setBack[typeName] = true
-
-            for _, other in pairs(user.things) do
-                if typeName == 'any' or typeName == other.typeName then
-                    other.useTime = -huge
-                end
-            end
+            SetBack(user, typeName)
         end
     end
 

@@ -74,6 +74,7 @@
 -- With A "trigger", Two Effects With The Same "trigger", "state", "kind", "on", And "delay" Are What A State Does At First And What It Does To Somebody Who Is In It Already, Of Which A Unit Only Gets One Each Time; All Others Come Together
 -- Without One, "onrefresh" Stands In "unread" If A State Can Do More, Or Something Else, To Somebody Who Is In It Already
 --
+-- "ShortensCooldowns" Tells Of A State Whether It Can Shorten Or End Cooldowns Of The Hero That Has It
 -- "GetEffects" And "GetUse" Tell The Same For An Ability Or An Item Of The Bot As It Is Now, With A Number In The Place Of Each List
 -- "Update" Reads Ahead In Each Frame What Will Be Asked For, And First Of All What "ReadAhead" Was Given; Whatever "Read" Is Asked For Earlier Is Read At Once, Which Can Take Longer Than A Frame Should
 
@@ -98,7 +99,7 @@ runfile '/bots/brain/knowledge_reading.lua'
 
 local Copy = shared.Copy
 local GetDefinition, GetReadings, Work = shared.GetDefinition, shared.GetReadings, shared.Work
-local ReadAbility, uses = shared.ReadAbility, shared.uses
+local ReadAbility, ReadShortened, uses = shared.ReadAbility, shared.ReadShortened, shared.uses
 
 -- How Often The Bots Look For Something That They Have Not Read Yet
 local readingInterval = 1000
@@ -142,6 +143,11 @@ end
 -- Whoever Knows That Some Of Its "modifiers" Hold Can Name Them In A Set, And Gets What It Does With These
 function knowledge.Read(typeName, modifiers)
     return GetReading(typeName, modifiers or {})
+end
+
+-- Returns Whether A State Can Shorten Or End Cooldowns Of The Hero That Has It, Whoever Has Brought It
+function knowledge.ShortensCooldowns(stateName)
+    return ReadShortened(stateName).any == true
 end
 
 -- Returns Whether "Read" Would Answer At Once, For Whoever Can Wait Until It Was Read Ahead

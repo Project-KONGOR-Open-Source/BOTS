@@ -472,7 +472,12 @@ end
 actions.reducecooldown = ShortenCooldown
 actions.resetcooldown = ShortenCooldown
 
-local function ShortenAllCooldowns(node)
+local function ShortenAllCooldowns(node, environment)
+    -- What A State Does For Whoever Has Brought It, The Reading Of The Ability Tells
+    if environment.isForBearer and (node.attributes.target or ''):lower() == 'source_entity' then
+        return
+    end
+
     shared.walk.shortens.any = true
     AddUnread(node.name:lower())
 end
