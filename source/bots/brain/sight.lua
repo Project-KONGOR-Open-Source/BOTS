@@ -136,6 +136,8 @@ local function LookAt(actor, time)
 
     actor.startX, actor.startY = position.x, position.y
     actor.stride = unit:IsImmobilized() and 0 or actor.fullStride
+    -- Whoever Dashes Or Is Pushed Moves Faster Than It Walks
+    actor.longestStride = max(actor.stride, sqrt(actor.movementX * actor.movementX + actor.movementY * actor.movementY))
     actor.health = unit:GetHealth()
     actor.canStrike = not unit:IsStunned() and not unit:IsDisarmed()
 
@@ -350,8 +352,8 @@ function sight.FindFoe(actor, target, x, y, step)
                     nearestGap = gap
                 end
 
-                if other.stride > highestStride then
-                    highestStride = other.stride
+                if other.longestStride > highestStride then
+                    highestStride = other.longestStride
                 end
             end
         end

@@ -612,6 +612,7 @@ function forecast.GetHealth(creep, time, future)
 end
 
 -- Returns When The Lowest Health That "forecast.GetHealth" Tells About A Creep Is No More Than This For The First Time, Or The Highest, Or Nothing If It Is Higher At The End Of The Forecast, Or If The Bot Cannot Tell
+-- Each Course Counts With Its First Hit That Leaves So Little, So If The Creep Heals Above That Again Before The Next One, The Answer Can Be A Little Too Early Or Too Late
 function forecast.GetFallTime(creep, health, isHighest, future)
     future = future or present
 
@@ -629,12 +630,12 @@ function forecast.GetFallTime(creep, health, isHighest, future)
         if record[2] <= health or GetRecordedHealth(record, stepCount) <= health then
             local index = 1
 
-            -- Health Only Falls With A Hit, And Little Is Healed Between Two Of Them
-            while record[index + 1] > health do
+            while index < #record and record[index + 1] > health do
                 index = index + 2
             end
 
-            step = record[index]
+            -- What Falls Without A Hit Has Fallen By The End
+            step = record[index] or stepCount
         end
 
         fallStep = isHighest and max(fallStep, step) or min(fallStep, step)
