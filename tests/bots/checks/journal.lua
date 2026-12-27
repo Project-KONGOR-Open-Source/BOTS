@@ -721,6 +721,8 @@ function checks.Health_Is_Told_As_The_Bot_Weighs_It()
     Expect('what a trip home would be worth', GetValue(WaitForChoice('healthy'), 'worth'), nil)
 
     Testing.GiveItem(heroID, 'Item_HealthPotion')
+    -- Another Check Can Have Used A Potion Shortly Before, And The Next One Has To Wait As Long As If It Were The Same
+    Testing.Refresh(heroID)
     LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.4)
     WaitForChoice('use#Item_HealthPotion')
 
@@ -747,6 +749,9 @@ function checks.Death_Is_Told_With_The_Last_Ten_Seconds()
     local Read, record = FollowLog(object), {}
 
     Replace(object.brain, 'Act', DoNothing)
+    -- The Hero Would Still Walk To Where It Wanted To Stand, And The Creep Would Have To Follow It
+    Testing.OrderHold(heroID)
+    Testing.SetPosition(heroID, arena.x, arena.y)
 
     local creeps, creepIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 90 }, { team = object:GetTeam(), kind = 'Ranged', position = arena + north * 300 } }
 
@@ -778,7 +783,7 @@ function checks.Death_Is_Told_With_The_Last_Ten_Seconds()
     Expect('the last decision before the death', dyingTexts[#dyingTexts]:match('^dying (%S+)'), '6')
 
     local mistakes, pictures = Read('mistake'), ReadPictures(Read)
-    local hasBeenHurt = false
+    local hasBeenHurt, formerSecond = false, nil
 
     Expect('the count of the mistakes', #mistakes, 1)
     Expect('what went wrong', mistakes[1]:match('^mistake (%a+)'), 'death')
@@ -791,9 +796,16 @@ function checks.Death_Is_Told_With_The_Last_Ten_Seconds()
 
         if moment == nil then
             error('the bot has no picture of the time ' .. time)
-        elseif index == 1 and deathTime - time > 1000 or index > 1 and tonumber(GetValue(pictures[index - 1], 'at')) - time ~= 1000 then
+        end
+
+        -- The Bot Does Not Look Around In Each Frame, So Its First Look In A Second Can Come A Little Later
+        local second = math.floor(time / 1000)
+
+        if time - second * 1000 > 100 or index == 1 and deathTime - time > 1100 or index > 1 and formerSecond - second ~= 1 then
             error('picture ' .. index .. ' is from ' .. deathTime - time .. ' milliseconds before the death')
         end
+
+        formerSecond = second
 
         Expect('the health in picture ' .. index, health, math.floor(moment.health + 0.5))
         Expect('the highest health in picture ' .. index, maximum, math.floor(hero:GetMaxHealth() + 0.5))
