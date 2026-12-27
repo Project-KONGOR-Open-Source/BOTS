@@ -442,7 +442,9 @@ function checks.Channelled_Ability_That_Is_Seen_Late_Is_Dated_Back()
     WaitFor(name .. ' to be used up', 2, function() return not Remember(enemy).IsReady(name) end)
     ExpectNoFalseAlarm(enemy, name, start, start + reading.cooldown[1] + 2000)
 
-    -- The Hero's Own State Can Tell The Time As Well, So That The Areas Do Not Always Decide
+    -- The Hero's Own State, And How Long Its Areas Go On Hurting, Can Tell The Time As Well, So This Is An Ability Of Which Only The Channelling Does
+    reading = object.knowledge.Read('Ability_Tempest4')
+
     for _, areaName in ipairs(reading.areas) do
         Expect('whether ' .. areaName .. ' can be that late', HoN.GetTeamBotBrain().memory.GetTraces(reading)[areaName].lateness >= reading.channelTime[1], true)
     end
