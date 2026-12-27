@@ -97,7 +97,7 @@ It copies the scripts and the checks to the match server, prints `PASS` or `FAIL
 - **`-Check`** runs a single check, by its name.
 - **`-Parallel`** and **`-StartPort`** work as in the tool above.
 - **`-TimeLimitSeconds`** ends a match that takes longer, by the clock of the computer. A check that has not reported by then has failed.
-- **`-ScenePath`** plays a scene of a match again instead of the checks. See [Finding Out Why A Bot Did Something](#finding-out-why-a-bot-did-something).
+- **`-ScenePath`** plays a scene of a match again instead of the checks, as often as **`-PlayCount`** says. See [Playing A Moment Again](#playing-a-moment-again).
 
 The checks' bots can play whole matches too, but they cannot fight yet, so no release contains them. Add `-IncludeTests` when you copy the scripts, and name the bots in `tests/bots/definitions/` in a line-up.
 
@@ -125,18 +125,22 @@ Each `Match` comment above a check holds the settings of a match in which the ch
 - **`ReplaceSetting(name, value)`** does the same with a setting of the match server.
 - **`ClearMap()`** leaves the map to a check that puts its own creeps somewhere. It lets the match begin, takes away all other creeps, keeps new waves from coming until the check is over, and begins a new day. The camps of the jungle fill again after a while. Call it before the check creates anything.
 - **`GetBots(team)`** returns the bots of a team in the order of its line-up, each with everything that its brain knows.
+- **`ThinkAs(bot)`** lets the check go on in the frames of another bot until it is over. The game tells a script only what the team of its bot can see, so a check of a bot on the other team needs this.
 - **`ReloadScripts()`** has the match server read all scripts again.
 
 A check may use `Testing`, which moves, kills, and creates units. The brain may not.
 
-Two checks read files instead of playing a match. They run before all other checks, and with `-Check` only when you name them:
+Some checks read files instead of playing a match. They run before all other checks, and with `-Check` only when you name them:
 
 - **`No_Other_File_Knows_A_Level`** fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means.
 - **`No_Other_File_Reads_The_Journal`** fails when a file of the brain does more with the journal than to tell it something, so that no bot goes by what is written down about it.
+- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a part of a match otherwise than `tests/bots/explanations/` says. The sentences there are written by hand, from what the brain weighs. When you change what the journal writes or what the tool says, work out from the code of the brain what is true, and write that there. Never copy what the tool prints, or the check proves nothing.
 
 ## Finding Out Why A Bot Did Something
 
 A bot with the new brain writes down what it decides and why, and shows the last ten seconds before it died, and now and then those before it lost a creep that it meant to take. The match server puts this into a file beside the log of the match, which has the same name, but ends with `.bots.log`. It does so as long as its settings `sv_botDecisionLog` and `sv_autosaveGameLog` are on. A line holds only what the bot knew itself, and nothing that the bot does later depends on it.
+
+Keep both files side by side, and move them together. One has what the bots decided, and the other has who played, who died, and who took which creep, so the tool below needs both. If one of them is missing, it says which.
 
 `Explain-Bot-Match.ps1` turns both logs of a match into sentences, with who killed whom in between:
 
@@ -148,6 +152,10 @@ pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -From 3:20 -To
 - **`-LogPath`** is either of the two logs. In the report of `Play-Bot-Matches.ps1`, they are in the `servers` folder, under `server/logs` of each match.
 - **`-Hero`** names the hero as players know it, with its team if both teams have it, such as `'Magmus (Legion)'`. Without it, the tool tells about all bots.
 - **`-From`** and **`-To`** are times as the clock of the match shows them, in minutes and seconds. A replay of the match shows the same clock at the top of the screen, so what happened at a time can be looked up in either. The control bar of a replay counts from the start of the recording instead, which is earlier.
+
+Each decision stands at the time at which the bot made it, with what it weighed at that time. A bot that changes its mind again and again writes only once it has settled, and the tool then says how often it had changed its mind before. Between two such lines, a bot can have wanted something for a moment that no line tells.
+
+A bot plans several hits at once, and takes the order that brings the most in all. So the first creep of a plan is not always the one that is worth the most, and the tool names those that come after it, and those that the bot leaves out.
 
 The bots compare everything they could do by its worth in gold. A creep is worth the gold and the experience that it gives, and health, a walk, and a death cost what the bot could have earned otherwise. So these figures say what a bot expected, and not what it got.
 
@@ -162,7 +170,7 @@ pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <folder> -Summary
 
 ### Playing A Moment Again
 
-`-Scene` writes what a bot saw at a time into a file, and `Test-Bots.ps1` puts it on the map again, lets the bot look at it, and prints what it decides now beside what it decided in the match. So you can change the brain, and see whether it now does better at the very moment at which it made a mistake:
+`-Scene` writes what a bot saw at a time into a file, and `Test-Bots.ps1` puts it on the map again several times, lets the bot look at it, and counts what it decides now beside what it decided in the match. So you can change the brain, and see whether it now does better at the very moment at which it made a mistake:
 
 ```powershell
 # In The Context Of The Repository Root
@@ -172,9 +180,11 @@ pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder> -ScenePath scene.lua
 
 A bot shows only the seconds before a mistake, so a scene is possible only for those. If there is none for a time, the tool names the times for which there is one. The bot that decides has to be one of those in `tests/bots/definitions/`.
 
-A scene puts back the place, the health, the level, and the target of everybody near the hero, the hero's items and what works on it for a while, and where the creeps of its lane met. It cannot put back everything: the output says what is missing, such as what the bot remembered, what it was already doing, and cooldowns. So a bot can decide otherwise in a scene although nobody has changed the brain. Play a scene with the unchanged brain first.
+A scene puts back the place, the health, the level, and the target of everybody near the hero, the hero's items and what works on it for a while, and where the creeps of its lane met. It cannot put back everything: the output says what is missing, such as what the bot remembered, what it was already doing, and cooldowns. So a bot can decide otherwise in a scene although nobody has changed the brain.
 
-A scene can become a check. Put the file into `tests/bots/scenes/`, and write a check like `Scene_Is_Decided_As_In_Its_Match`, which says what the bot has to decide there.
+The same brain can also decide the same scene differently from one time to the next, since the blows of the creeps never fall in quite the same way. One difference therefore proves nothing. Play the scene with the unchanged brain first, then with your change, and compare how often each decision was made. If the unchanged brain is of two minds already, raise `-PlayCount`, or choose another moment.
+
+A scene can become a check. Choose one that the brain decides in the same way every time, and play it some dozens of times to be sure. Put the file into `tests/bots/scenes/`, and write a check like `Scene_Is_Decided_As_In_Its_Match`, which says what the bot has to decide there.
 
 ## Adding Or Improving A Hero
 
