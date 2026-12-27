@@ -1230,19 +1230,20 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
 function checks.Projectile_That_Carries_Its_Hero_Is_Dated_Back()
-    local own, enemy = BeginDuelWith('Hero_Geomancer', 7)
-    local name = enemy.abilities[0]
+    local own, enemy = BeginDuelWith('Hero_Riptide', 2)
+    local name = enemy.abilities[1]
     local creepID = Testing.SpawnUnit('Neutral_AntloreKing', -1, HoN.GetNeutralTeam(), beside.x + 1100, beside.y)
 
     Testing.Stun(creepID, 60000)
     LeaveAlone(own, enemy)
 
-    local start = Use(enemy, 0, name, { entityID = creepID })
+    local start = Use(enemy, 1, name, { entityID = creepID })
     local cooldown = enemy.GetRemaining(name)
 
-    WaitUntil(start + 1000)
+    WaitUntil(start + 500)
     Put(own, Vector3.Create(beside.x + 500, beside.y + 300))
-    ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 4000)
+    WaitFor(name .. ' to be used up', 1, function() return not Remember(enemy).IsReady(name) end)
+    ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 2000)
     Testing.KillNeutrals()
 end
 
