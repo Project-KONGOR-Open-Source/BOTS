@@ -7,6 +7,8 @@ param(
     [Parameter(Mandatory)] [string] $MatchServerPath,
     # Without A Name, Every Check Runs
     [string] $Check,
+    # Plays A Scene Of A Match Instead, Which "Explain-Bot-Match.ps1" Has Written, And Compares What The Bot Decides With What It Decided Then
+    [string] $ScenePath,
     # A Match Server Keeps One Processor Core Busy
     [ValidateRange('Positive')] [int] $Parallel = [Math]::Clamp([Environment]::ProcessorCount -shr 1, 1, 4),
     # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice, So Two Runs At The Same Time Need Different Ones
@@ -18,6 +20,10 @@ param(
 $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'Match-Server.psm1') -Scope Local -Force
+Import-Module (Join-Path $PSScriptRoot 'Bot-Decisions.psm1') -Scope Local -Force
+
+# The Check That Plays Scenes
+$sceneCheckName = 'Scene_Is_Decided_As_In_Its_Match'
 
 # The Match Of Every Check That Names None Of Its Own, Between Two Bots With The Same Hero, So That Nothing Can Be Shared Without Being Noticed
 $usualSettings = 'map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5'
@@ -154,6 +160,12 @@ $brainFolder = Join-Path $PSScriptRoot '..' 'source' 'bots' 'brain'
 $checks = @(Get-Check)
 $chosenChecks = @($Check ? ($checks | Where-Object Name -eq $Check) : $checks)
 
+if ($ScenePath) {
+    $scene = Get-Content -LiteralPath $ScenePath -Raw
+    $Check = $sceneCheckName
+    $chosenChecks = @([pscustomobject] @{ Name = $sceneCheckName; Settings = Get-SceneSettings -Text $scene -DefinitionsPath (Join-Path $PSScriptRoot '..' 'tests' 'bots' 'definitions') })
+}
+
 # These Checks Read Files Instead Of Playing A Match, Since A Script In A Match Cannot List A Folder
 $fileChecks = [ordered] @{ No_Other_File_Knows_A_Level = 'Get-LevelProblem'; No_Other_File_Reads_The_Journal = 'Get-JournalProblem' }
 $chosenFileChecks = @($fileChecks.Keys | Where-Object { -not $Check -or $_ -eq $Check })
@@ -210,6 +222,7 @@ try {
             Set-Content -LiteralPath (Join-Path $scriptFolder 'chosen_checks.lua') -Value @(
                 "object.foundChecks = { $(($checks.Name | Select-Object -Unique | ForEach-Object { "$_ = true" }) -join ', ') }"
                 "object.chosenChecks = { '$($server.Checks -join "', '")' }"
+                $ScenePath ? $scene : $null
                 $checkFiles.FullName | ForEach-Object { "runfile '/bots/checks/$([System.IO.Path]::GetRelativePath($checksFolder, $_).Replace('\', '/'))'" }
             )
 
@@ -231,6 +244,11 @@ try {
             $servers.Remove($server) | Out-Null
 
             $failures += $result.Problems.Count + @($result.Reports | Where-Object HasPassed -eq $false).Count
+
+            if ($ScenePath -and $failures -eq 0) {
+                Get-SceneComparison -Text $scene -Match (Read-BotMatch -LogPath (Get-ChildItem -LiteralPath $server.LogsPath -Filter '*.bots.log').FullName)
+                continue
+            }
 
             Write-Output $server.Settings
             $result.Reports | ForEach-Object { $_.HasPassed ? "    PASS $($_.Name)" : "    FAIL $($_.Name): $($_.Reason)" }

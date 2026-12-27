@@ -595,7 +595,7 @@ function Get-Pictures {
             $time = [long] (Get-Field -Text $part -Name 'at')
 
             if (-not $pictures.ContainsKey($time)) {
-                $pictures[$time] = [pscustomobject] @{ Time = $time; Hero = @(); Damages = @{}; Plan = $null; Place = $null; States = @(); UnitParts = [System.Collections.Generic.List[object]]::new() }
+                $pictures[$time] = [pscustomobject] @{ Time = $time; Hero = @(); Damages = @{}; Plan = $null; Place = $null; Meeting = $null; States = @(); UnitParts = [System.Collections.Generic.List[object]]::new() }
             }
 
             $picture = $pictures[$time]
@@ -606,6 +606,7 @@ function Get-Pictures {
                 $picture.Plan = @((Get-Field -Text $part -Name 'plan') -split ',' | Where-Object { $_ })
                 $picture.States = @(Get-Rows -Text $part -Name 'states')
                 $picture.Place = @((Get-Field -Text $part -Name 'to') -split ',' | Where-Object { $_ } | ForEach-Object { [int] $_ })
+                $picture.Meeting = @((Get-Field -Text $part -Name 'meeting') -split ',' | Where-Object { $_ } | ForEach-Object { [int] $_ })
             }
 
             $picture.UnitParts.Add([pscustomobject] @{ Names = $names; Text = Get-Field -Text $part -Name 'units' })
@@ -890,4 +891,220 @@ function Get-MistakeSummary {
     if ($teammateCount -gt 0) {
         "Creeps That A Teammate Took Instead: $teammateCount"
     }
+}
+
+# ---------------------------------------------------------------------------
+# Scenes
+# ---------------------------------------------------------------------------
+
+# Returns The Units Of A Picture, Each With Its Number, Its Side, Its Name And Level, Where It Is From The Hero, And What Else The Picture Tells
+function Get-PictureUnits {
+    param([object] $Picture)
+
+    $number = 0
+
+    foreach ($part in $Picture.UnitParts) {
+        foreach ($group in $part.Text -split ';' | Where-Object { $_ }) {
+            $index, $entries = $group -split '=', 2
+            $name, $level = $part.Names[[int] $index - 1] -split '/'
+
+            foreach ($entry in $entries -split '\|') {
+                $x, $y, $health, $target, $age = $entry -split ','
+                $number++
+
+                [pscustomobject] @{
+                    Number = $number
+                    Side   = $name.StartsWith('+') ? 'own' : $name.StartsWith('-') ? 'enemy' : 'neutral'
+                    Name   = $name.TrimStart('+', '-')
+                    Level  = $level ? [int] $level : 1
+                    X      = [int] $x
+                    Y      = [int] $y
+                    Health = $health
+                    Target = $target
+                    Age    = $age
+                }
+            }
+        }
+    }
+}
+
+# Returns The Times Of The Pictures Of A Player As Spans Without A Gap
+function Get-PictureSpans {
+    param([object] $Match, [object] $Player)
+
+    $first, $last = $null, $null
+
+    foreach ($time in @((Get-Pictures -Match $Match -PlayerNumber $Player.Number).Keys) + [long]::MaxValue) {
+        if ($null -ne $first -and $time - $last -ge 2000) {
+            "$(ConvertTo-MatchClock $first) to $(ConvertTo-MatchClock $last)"
+            $first = $null
+        }
+
+        $first ??= $time
+        $last = $time
+    }
+}
+
+# Returns The Picture Of A Player At A Time, Or Of The Last Second Before It That Has One
+function Find-Picture {
+    param([object] $Match, [object] $Player, [long] $Time)
+
+    $found = (Get-Pictures -Match $Match -PlayerNumber $Player.Number).Values | Where-Object { $_.Hero -and $_.Time -le $Time + 999 -and $_.Time -gt $Time - $lastSeconds * 1000 } | Select-Object -Last 1
+
+    if (-not $found) {
+        $spans = @(Get-PictureSpans -Match $Match -Player $Player)
+        throw "$($Player.Label) Has No Picture Of $(ConvertTo-MatchClock $Time). A Bot Shows Pictures Of The Seconds Before It Dies, And Now And Then Before It Loses A Creep$($spans ? "; Those Of This Bot Are From $(Join-Words -Words $spans)" : '')"
+    }
+
+    return $found
+}
+
+# Returns A Picture As A Script That Holds Everything Which "tests/bots/scene.lua" Needs To Put It On The Map, With What The Bot Decided Then As Comments At Its Beginning
+function Get-Scene {
+    param([object] $Match, [object] $Player, [long] $Time)
+
+    $picture = Find-Picture -Match $Match -Player $Player -Time $Time
+    $units = @(Get-PictureUnits -Picture $picture)
+    $x, $y, $health, $maximum, $level = $picture.Hero
+    $decisions = @{}
+
+    foreach ($decision in $Match.Decisions) {
+        if ($decision.Player -eq $Player.Number -and $decision.Time -le $picture.Time -and $decision.Subject -notin 'mistake', 'pictures') {
+            $decisions[$decision.Subject] = $decision
+        }
+    }
+
+    "-- $($Player.Label) At $(ConvertTo-MatchClock $picture.Time)"
+    '-- What Happened Then:'
+
+    foreach ($mistake in $Match.Decisions | Where-Object { $_.Player -eq $Player.Number -and $_.Subject -eq 'mistake' -and $_.Time -ge $picture.Time -and $_.Time - $picture.Time -le $lastSeconds * 1000 }) {
+        $sentence = Get-MistakeSentence -Match $Match -Player $Player -Decision $mistake
+
+        if ($sentence) {
+            "--     $(Format-Seconds ($mistake.Time - $picture.Time)) later, it $sentence"
+        }
+    }
+
+    '-- What It Had Decided Before:'
+
+    foreach ($subject in 'creep', 'place', 'health', 'way') {
+        if ($decisions[$subject] -and ($subject -ne 'way' -or $decisions.health.Choice -in 'home', 'flee')) {
+            $sentence = Get-DecisionSentence -Match $Match -Player $Player -Decision $decisions[$subject]
+
+            "--     At $(ConvertTo-MatchClock $decisions[$subject].Time): It $($sentence ?? 'takes no creep.')"
+        }
+    }
+
+    ''
+    'local object = getfenv(0).object'
+    ''
+    'object.scene = {'
+    "    map = '$($Match.Map)',"
+    "    time = $($picture.Time),"
+    "    team = $($Player.Team),"
+    "    botLevel = $($decisions.level.Choice ?? 5),"
+    "    lane = '$($decisions.lane.Choice)',"
+
+    if ($picture.Meeting) {
+        "    meeting = { x = $($x + $picture.Meeting[0]), y = $($y + $picture.Meeting[1]) },"
+    }
+
+    "    hero = { name = '$($Player.Hero)', level = $level, x = $x, y = $y, health = $health, maximum = $maximum },"
+    "    heroNames = { $((@($Player.Hero) + $units.Name | Where-Object { $_ -match '^Hero_' } | Select-Object -Unique | ForEach-Object { "$_ = '$((Get-UnitName -Match $Match -Type $_) -replace "'", "\'")'" }) -join ', ') },"
+    "    items = { $(($decisions.items.Choice -split ';' | Where-Object { $_ -and $_ -ne 'nothing' } | ForEach-Object { $name, $charges = $_ -split ','; "{ name = '$name'$($charges ? ", charges = $charges" : '') }" }) -join ', ') },"
+    "    states = { $(($picture.States | ForEach-Object { "{ name = '$($_[0])', remainingTime = $($_[1]) }" }) -join ', ') },"
+    "    decided = { health = '$($decisions.health.Choice)'$($picture.Plan ? ", creep = '$($picture.Plan[0])', target = $($picture.Plan[1])" : ", creep = 'none'")$($picture.Place ? ", x = $($x + $picture.Place[0]), y = $($y + $picture.Place[1])" : '') },"
+    '    units = {'
+
+    ($units | ForEach-Object {
+        "        { name = '$($_.Name)', side = '$($_.Side)', level = $($_.Level), x = $($x + $_.X), y = $($y + $_.Y)$($_.Health ? ", health = $($_.Health)" : '')$($_.Target ? ", target = $($_.Target)" : '')$($_.Age ? ", age = $($_.Age)" : '') }"
+    }) -join ",`n"
+
+    '    }'
+    '}'
+}
+
+# Returns What A Scene Does Not Restore, As Lines, Given The Text Of Its File, So That Nobody Takes It For More Than It Is
+function Get-SceneLimits {
+    param([string] $Text)
+
+    'What It Remembered: Whom It Had Seen Elsewhere, How The Others Had Moved, And When They Had Struck'
+    'The Plan It Was Following, Instead Of Which It Makes A New One'
+    'Cooldowns, Swings That Had Begun, And Shots That Were In The Air'
+    'The Mana, The Abilities, The Effects On Anybody Else, And What The Other Heroes Carried'
+
+    if ($Text -match 'botLevel = [1-4],') {
+        'The Errors Of Its Level, Which Are Drawn Anew'
+    }
+
+    foreach ($unit in [regex]::Matches($Text, "name = '(\w+)', side = '\w+', .*age = (\d+)")) {
+        "That It Had Not Seen The $(Split-Name $unit.Groups[1].Value) For $((Format-Seconds $unit.Groups[2].Value) -replace '^(\S+) s', '$1 S'), Which Now Stands Where It Was Seen Last"
+    }
+}
+
+# Returns The Settings Of A Match In Which A Scene Can Be Played, Given The Text Of Its File And The Folder With The Definitions Of The Checks' Bots
+# The Scene's Hero Needs Another Bot On Its Side, And One On The Other, To Which The Other Heroes Belong
+function Get-SceneSettings {
+    param([string] $Text, [string] $DefinitionsPath)
+
+    if ($Text -notmatch "(?s)map = '(?<map>\w+)',.*?team = (?<team>[12]),.*?botLevel = (?<level>[1-5]),.*?hero = \{ name = '(?<hero>\w+)'") {
+        throw 'This File Holds No Scene As "Explain-Bot-Match.ps1" Writes It With "-Scene"'
+    }
+
+    $scene = $Matches
+    $definition = Get-ChildItem -LiteralPath $DefinitionsPath -File -Filter '*.bot' | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match "heroname=""$($scene.hero)""" } | Select-Object -First 1
+
+    if (-not $definition) {
+        throw "No Bot In ""tests/bots/definitions"" Plays ""$($scene.hero)"", So The Scene Has Nobody To Decide In It"
+    }
+
+    $bot = [regex]::Match((Get-Content -LiteralPath $definition.FullName -Raw), '\sname="([^"]+)"').Groups[1].Value
+    $owner = 'BrainGlaciusBot@5'
+    $lineUps = @("$bot@$($scene.level)|$owner", $owner)
+
+    return "map:$($scene.map) mode:bm allowduplicate:true bots1:$($lineUps[[int] $scene.team - 1]) bots2:$($lineUps[2 - [int] $scene.team])"
+}
+
+# Returns The Lines That Compare What A Bot Decided In A Scene Then With What It Decides Now, Given The Text Of The Scene's File And The Match In Which It Was Played
+function Get-SceneComparison {
+    param([string] $Text, [object] $Match)
+
+    $names = @([regex]::Matches($Text, "\{ name = '(\w+)', side") | ForEach-Object { $_.Groups[1].Value })
+
+    # The Bots Name Only The Heroes Of The Match, And Not Those That Belong To The Scene
+    [regex]::Matches($Text, "(Hero_\w+) = '((?:[^'\\]|\\')*)'") | ForEach-Object { $Match.HeroNames[$_.Groups[1].Value] = $_.Groups[2].Value -replace "\\'", "'" }
+
+    $begin = $Match.Decisions | Where-Object { $_.Subject -eq 'scene' -and $_.Choice -eq 'begins' } | Select-Object -Last 1
+    $end = $Match.Decisions | Where-Object { $_.Subject -eq 'scene' -and $_.Choice -eq 'ends' } | Select-Object -Last 1
+    $player = $Match.Players[$end.Player]
+
+    [regex]::Matches($Text, '(?m)^-- (.*?)\r?$') | ForEach-Object { $_.Groups[1].Value }
+    'What It Decides Now, In The First Half Of A Second:'
+
+    foreach ($decision in $Match.Decisions.GetRange($Match.Decisions.IndexOf($begin), $Match.Decisions.IndexOf($end) - $Match.Decisions.IndexOf($begin))) {
+        if ($decision.Player -eq $player.Number -and $decision.Subject -in 'creep', 'place', 'health', 'way') {
+            "    It $((Get-DecisionSentence -Match $Match -Player $player -Decision $decision) ?? 'takes no creep.')"
+        }
+    }
+
+    'Compared With Then:'
+
+    foreach ($subject in 'creep', 'health') {
+        $phrases = (Get-Field -Text $end.Text -Name $subject) -split ';' | ForEach-Object {
+            $choice, $target = $_ -split ','
+            "$(Get-ChoicePhrase -Subject $subject -Choice $choice)$($target ? ", the $(Get-UnitName -Match $Match -Type $names[[int] $target - 1]) with the number $target" : '')"
+        }
+
+        "    $($subject -eq 'creep' ? 'The Creeps' : 'Its Health'): $($phrases[0] -eq $phrases[1] ? "The Same ($($phrases[0]))" : "Different (then $($phrases[0]), now $($phrases[1]))")"
+    }
+
+    $distance = Get-Field -Text $end.Text -Name 'distance'
+    "    Its Place: $($distance ? "$distance Units Away From Where It Wanted To Stand Then" : 'Not Known, Because It Has None Now Or Had None Then')"
+    'What This Scene Could Not Restore:'
+
+    foreach ($name in (Get-Field -Text $end.Text -Name 'missing') -split ';' | Where-Object { $_ }) {
+        "    The $(Get-UnitName -Match $Match -Type $name), Which Could Not Be Put There"
+    }
+
+    Get-SceneLimits -Text $Text | ForEach-Object { "    $_" }
 }

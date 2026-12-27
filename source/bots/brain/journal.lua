@@ -358,6 +358,9 @@ local function TakePicture(hero, scene, heroActor)
     picture.swing, picture.place = object.brain.plan ~= nil and object.brain.plan[1] or nil, object.brain.destination
     picture.states = hero:GetStates()
 
+    -- A Hero That Has No Creep To Hit Goes To Where The Creeps Of Its Lane Meet, Which The Team Can Remember From Long Ago
+    picture.meeting = object.brain.lane ~= nil and object.map.GetCreepMeeting(object.brain.lane) or nil
+
     for _, actor in ipairs(scene.actors) do
         local x, y = actor.startX - heroX, actor.startY - heroY
 
@@ -407,11 +410,12 @@ end
 -- Returns A Picture In Pieces: What It Begins With, Such As How The Hero Is And What It Is About To Do, And Each Unit With The Name Of Its Group, Where It Is From The Hero, Its Health, The Number Of Its Target, And How Many Milliseconds Ago It Was Seen, As Far As There Is Anything To Tell
 local function DescribePicture(picture)
     local groups, numbers = GroupUnits(picture)
-    local hurt, target, place = ListDamage(picture.wounds), picture.swing ~= nil and numbers[picture.swing.target] or nil, picture.place
+    local hurt, target, place, meeting = ListDamage(picture.wounds), picture.swing ~= nil and numbers[picture.swing.target] or nil, picture.place, picture.meeting
     local beginning = ' me:' .. concat({ Round(picture.x), Round(picture.y), Round(picture.health), Round(picture.maximum), picture.level }, ',')
         .. (hurt ~= nil and ' hurt:' .. hurt or '')
         .. (target ~= nil and ' plan:' .. (picture.swing.takes and 'take,' or 'prepare,') .. target or '')
         .. (place ~= nil and ' to:' .. Round(place.x - picture.x) .. ',' .. Round(place.y - picture.y) or '')
+        .. (meeting ~= nil and ' meeting:' .. Round(meeting.x - picture.x) .. ',' .. Round(meeting.y - picture.y) or '')
     local pieces, states = {}, {}
 
     -- What Works On The Hero For A While, Such As A Potion, Is Part Of What It Goes By

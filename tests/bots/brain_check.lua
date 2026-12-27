@@ -117,6 +117,8 @@ end
 
 object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, ReplaceSetting = ReplaceSetting, ClearMap = ClearMap, GetBots = GetBots, ReloadScripts = ReloadScripts }
 
+runfile '/bots/scene.lua'
+
 local checks = {}
 
 -- The Files Put Their Checks Into This Table, Which Refuses Whatever "Test-Bots.ps1" Has Missed Or Would Take For Another Check

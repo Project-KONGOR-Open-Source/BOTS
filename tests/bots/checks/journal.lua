@@ -268,13 +268,14 @@ function checks.Reasons_Are_Not_Worked_Out_Without_A_Log()
     ReplaceSetting('sv_botDecisionLog', 'false')
     Replace(object, 'LogDecision', function() error('the bot writes into a log that is closed') end)
 
+    -- No Other Check Has This Subject, Since The Changes Of A Decision That Has Changed A Lot Are Only Counted For A While
     for index = 1, 10 do
-        object.journal.Note('check', index, function() error('the bot works out reasons for a log that is closed') end)
-        object.journal.Tell('check', function() error('the bot works out what went wrong for a log that is closed') end)
+        object.journal.Note('closed', index, function() error('the bot works out reasons for a log that is closed') end)
+        object.journal.Tell('closed', function() error('the bot works out what went wrong for a log that is closed') end)
         coroutine.yield()
     end
 
-    Expect('the lines', #Read('check') + #Read('mistake'), 0)
+    Expect('the lines', #Read('closed') + #Read('mistake'), 0)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
@@ -675,11 +676,14 @@ function checks.Picture_Tells_What_The_Hero_Is_About_To_Do()
     Expect('the unit that it was about to do that to', typeNames[tonumber(number)], '-' .. creep:GetTypeName())
 
     local x, y = GetNumbers(picture, 'me')
-    local offsetX, offsetY = GetNumbers(picture, 'to')
-    local distance = Vector3.Distance2D(moment.place, Vector3.Create(x + offsetX, y + offsetY))
 
-    if distance > 2 then
-        error('the place where the hero wanted to stand is ' .. distance .. ' away from where it was')
+    for name, place in pairs { to = moment.place, meeting = object.map.GetCreepMeeting(object.brain.lane) } do
+        local offsetX, offsetY = GetNumbers(picture, name)
+        local distance = Vector3.Distance2D(place, Vector3.Create(x + offsetX, y + offsetY))
+
+        if distance > 2 then
+            error('the place behind "' .. name .. '" is ' .. distance .. ' away from where it was')
+        end
     end
 
     local state, remainingTime = GetValue(picture, 'states'):match('^([%w_]+),(%d+)$')

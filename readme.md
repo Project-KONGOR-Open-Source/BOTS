@@ -97,6 +97,7 @@ It copies the scripts and the checks to the match server, prints `PASS` or `FAIL
 - **`-Check`** runs a single check, by its name.
 - **`-Parallel`** and **`-StartPort`** work as in the tool above.
 - **`-TimeLimitSeconds`** ends a match that takes longer, by the clock of the computer. A check that has not reported by then has failed.
+- **`-ScenePath`** plays a scene of a match again instead of the checks. See [Finding Out Why A Bot Did Something](#finding-out-why-a-bot-did-something).
 
 The checks' bots can play whole matches too, but they cannot fight yet, so no release contains them. Add `-IncludeTests` when you copy the scripts, and name the bots in `tests/bots/definitions/` in a line-up.
 
@@ -158,6 +159,22 @@ The bots compare everything they could do by its worth in gold. A creep is worth
 # In The Context Of The Repository Root
 pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <folder> -Summary
 ```
+
+### Playing A Moment Again
+
+`-Scene` writes what a bot saw at a time into a file, and `Test-Bots.ps1` puts it on the map again, lets the bot look at it, and prints what it decides now beside what it decided in the match. So you can change the brain, and see whether it now does better at the very moment at which it made a mistake:
+
+```powershell
+# In The Context Of The Repository Root
+pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -Scene 3:39 -ScenePath scene.lua
+pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder> -ScenePath scene.lua
+```
+
+A bot shows only the seconds before a mistake, so a scene is possible only for those. If there is none for a time, the tool names the times for which there is one. The bot that decides has to be one of those in `tests/bots/definitions/`.
+
+A scene puts back the place, the health, the level, and the target of everybody near the hero, the hero's items and what works on it for a while, and where the creeps of its lane met. It cannot put back everything: the output says what is missing, such as what the bot remembered, what it was already doing, and cooldowns. So a bot can decide otherwise in a scene although nobody has changed the brain. Play a scene with the unchanged brain first.
+
+A scene can become a check. Put the file into `tests/bots/scenes/`, and write a check like `Scene_Is_Decided_As_In_Its_Match`, which says what the bot has to decide there.
 
 ## Adding Or Improving A Hero
 
