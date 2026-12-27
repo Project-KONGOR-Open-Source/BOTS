@@ -22,7 +22,7 @@ local function GetDistance(first, second)
 end
 
 -- The Brain May Have Changed On Purpose Since A Scene That "Test-Bots.ps1" Was Given, So Of Such A One This Only Tells What Is Different
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainWitchSlayerBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Scene_Is_Decided_As_In_Its_Match()
     local scene = givenScene or lostCreep
     local decided, missing, player = checking.PlayScene(scene)
