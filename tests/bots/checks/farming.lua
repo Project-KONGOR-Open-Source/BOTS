@@ -1367,6 +1367,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Swing_Is_Broken_Off_Once_A_Hit_Has_Not_Come_That_Was_Open()
     local hero = SendToArena(object)
+    local GetHealth = object.forecast.GetHealth
     local healths = {}
 
     ControlHealth(healths)
@@ -1380,6 +1381,9 @@ function checks.Swing_Is_Broken_Off_Once_A_Hit_Has_Not_Come_That_Was_Open()
 
     -- Until Then, The Bot Takes It For Possible That Somebody Hits The Creep Twice, Which Nobody Does
     healths[creep] = function(time, future)
+        -- The Hero Keeps A Plan Only If Its Forecast Knows The Creep, Which It Does Once Somebody Has Asked About It
+        GetHealth(creep, time, future)
+
         local isOpen = (future ~= nil and future.time or HoN.GetGameTime()) < hitTime
 
         if not isOpen or time < hitTime then
