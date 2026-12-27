@@ -184,11 +184,17 @@ function checks.Does_Not_Go_Behind_A_Tower_That_Creeps_Keep_Busy()
 
     -- Returns The Hero At This Place, And Two Creeps That The Tower Attacks First
     local function PutHeroAndGuards(place)
-        local hero, guards = PutHero(object, place, function() return Vector3.Create(meeting.x, meeting.y) end), {}
+        local hero, guards = PutHero(object, position + direction * 1400, function() return Vector3.Create(meeting.x, meeting.y) end), {}
 
         for index = 1, 2 do
             guards[index] = SpawnCreep(object:GetTeam(), 'Melee', position + direction * 450 + Vector3.Create(-direction.y, direction.x) * (index * 200 - 300))
         end
+
+        -- The Tower Goes On With Whom It Attacks First, And Would Take The Hero If It Looked Around Before The Creeps Are There
+        WaitFor('the tower to attack one of the creeps', 5, function() return tower:GetAttackTarget() == guards[1] or tower:GetAttackTarget() == guards[2] end)
+        Testing.SetPosition(GetHeroID(object), place.x, place.y)
+        coroutine.yield()
+        coroutine.yield()
 
         return hero, guards
     end
@@ -293,12 +299,67 @@ function checks.Place_Under_A_Tower_Is_Judged_For_The_Whole_Stay()
         WaitUntil(now + 300)
         now = HoN.GetGameTime()
         Expect('whether a stay of two seconds costs something, when the creep lives for ' .. case.life .. ' milliseconds', object.positioning.GetLoss(place.x, place.y, now, now + 2000) > 0, case.isHit)
+
+        -- The Hero Gets To The Tower As Late When The Way Has A Corner
+        local _, straight = object.positioning.GetDamageOnWay({ start, tower:GetPosition() + direction * 500 }, now)
+        local _, cornered = object.positioning.GetDamageOnWay({ start, tower:GetPosition() + direction * 900, tower:GetPosition() + direction * 500 }, now)
+
+        Expect('whether a corner on a straight way changes the damage, when the creep lives for ' .. case.life .. ' milliseconds', math.abs(straight - cornered) < 1, true)
+        Expect('whether the tower turns to the hero on its way', straight > 0, case.isHit)
+
+        -- A Tower Does Not Go Along With The Hero
+        local _, limited = object.positioning.GetDamageOnWay({ start, tower:GetPosition() + direction * 500 }, now, 0)
+
+        Expect('how much less damage the tower does when nobody goes along with the hero for long', straight - limited, 0)
         Expect('whether the tower hits the hero where it stands, far away', object.positioning.GetQuietTime(2000) < 2000, false)
     end
 
     -- A Place Out Of The Reach Of The Tower Costs Nothing
     Expect('what it costs to stand far away', object.positioning.GetLoss(start.x, start.y, HoN.GetGameTime(), HoN.GetGameTime() + 5000), 0)
     Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Tower_Counts_For_Every_Bot_Around_It()
+    local tower, direction = GetEnemyTower()
+    local position = tower:GetPosition()
+    local front = position + direction * 1000
+    local bots = GetBots(object:GetTeam())
+    local far
+
+    -- From Here, The Second Bot Sees The Tower Too, But Does Not Take The Two Others Into Account
+    for angle = 100, 170, 10 do
+        for _, turn in ipairs { math.rad(angle), math.rad(-angle) } do
+            local place = position + Vector3.Create(direction.x * math.cos(turn) - direction.y * math.sin(turn), direction.y * math.cos(turn) + direction.x * math.sin(turn)) * 2500
+
+            if HoN.IsWalkable(place) and Vector3.Distance2D(place, front) > 3000 and not object.map.IsUnderEnemyTower(place, object:GetHeroUnit()) then
+                far = far or place
+            end
+        end
+    end
+
+    PutHero(object, front, function() return Vector3.Create(front.x, front.y) end)
+    Testing.SetPosition(GetHeroID(bots[2]), far.x, far.y)
+    Testing.SetPosition(GetHeroID(bots[3]), front.x + direction.x * 150, front.y + direction.y * 150)
+
+    -- All Of Them Look In The Same Step, One After The Other, And The First And The Third One Share What They See
+    local start = HoN.GetGameTime() + 1000
+
+    for _, bot in ipairs(bots) do
+        local Update = bot.positioning.Update
+
+        Replace(bot.positioning, 'Update', function()
+            if HoN.GetGameTime() >= start then
+                Update()
+            end
+        end)
+    end
+
+    WaitUntil(start + 200)
+
+    for index, bot in ipairs(bots) do
+        Expect('whether it costs bot ' .. index .. ' something to stand at the tower', bot.positioning.GetLoss(position.x, position.y, start, start + 2000) > 0, true)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -317,8 +378,20 @@ function checks.Tower_That_Nobody_Sees_Counts_Too()
     local now = HoN.GetGameTime()
 
     Expect('what it costs to stand under the tower', object.positioning.GetLoss(place.x, place.y, now, now), math.huge)
-    Expect('what it costs to walk past the tower', object.health.GetCost(object.positioning.GetDamageOnWay(start, tower:GetPosition() - direction * 1500, now)), math.huge)
+    Expect('what it costs to walk past the tower', object.health.GetCost(object.positioning.GetDamageOnWay({ start, tower:GetPosition() - direction * 1500 }, now)), math.huge)
     Expect('what it costs to stand far away', object.positioning.GetLoss(start.x, start.y, now, now), 0)
+
+    -- How Long The Hero Is In The Reach Of The Tower Tells Two Deadly Ways Apart
+    local position = tower:GetPosition()
+    local _, across = object.positioning.GetDamageOnWay({ start, position - direction * 1500 }, now)
+    local _, cornered = object.positioning.GetDamageOnWay({ start, position + direction * 300, position - direction * 1500 }, now)
+    local highest, out = object.positioning.GetDamageOnWay({ place, start }, now)
+    local _, onwards = object.positioning.GetDamageOnWay({ place, position - direction * 1500 }, now)
+
+    Expect('whether it takes time to walk past the tower', across > 0, true)
+    Expect('whether a corner on a straight way changes that', math.abs(across - cornered) < 1, true)
+    Expect('what it costs to walk away from under the tower', highest, math.huge)
+    Expect('whether the hero is out of its reach sooner on the short way', out < onwards / 2, true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -370,7 +443,8 @@ function checks.Creep_That_Attacks_The_Hero_Goes_Along_With_It()
     object:Order(hero, 'Hold')
     place = hero:GetPosition()
 
-    Expect('whether somebody chases the hero while it is alone', object.positioning.IsChased(), false)
+    -- An Earlier Check Can Have Ended In The Middle Of A Chase
+    WaitFor('nobody to chase the hero any more while it is alone', 5, function() return not object.positioning.IsChased() end)
 
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Melee', place + north * 150)
 
@@ -385,10 +459,21 @@ function checks.Creep_That_Attacks_The_Hero_Goes_Along_With_It()
     WaitUntil(HoN.GetGameTime() + 300)
 
     local now = HoN.GetGameTime()
-    local _, near = object.positioning.GetDamageOnWay(place, place + north * 900, now)
-    local _, away = object.positioning.GetDamageOnWay(place, place - north * 900, now)
+    local _, near = object.positioning.GetDamageOnWay({ place, place + north * 900 }, now)
+    local _, away = object.positioning.GetDamageOnWay({ place, place - north * 900 }, now)
+
+    local straight = object.positioning.GetDamageOnWay({ place, place + north * 900 }, now)
+    local cornered = object.positioning.GetDamageOnWay({ place, place + north * 200, place + north * 400, place + north * 900 }, now)
+
+    -- The Creep Can Count For Less Time Than The Whole Way Takes, But Not For More
+    local duration = 900 / hero:GetMoveSpeed() * 1000
+    local _, limited = object.positioning.GetDamageOnWay({ place, place + north * 900 }, now, duration / 2)
+    local _, unlimited = object.positioning.GetDamageOnWay({ place, place + north * 900 }, now, duration * 2)
 
     Expect('how much less damage the hero takes when it runs away from the creep', near - away, 0)
+    Expect('whether it takes half the damage when the creep counts for half the time', math.abs(limited / near - 0.5) < 0.01, true)
+    Expect('how much more damage it takes when the creep counts for twice the time', unlimited - near, 0)
+    Expect('how much more damage it takes at most when a straight way has corners', cornered - straight, 0)
     Expect('whether it takes any', away > 0, true)
     Expect('whether the creep chases the hero', object.positioning.IsChased(), true)
     Testing.Delete(creepID)

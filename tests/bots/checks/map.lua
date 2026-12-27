@@ -199,6 +199,41 @@ local function WaitForWaveToLeave()
     end)
 end
 
+-- Lets The Creeps Of The Enemy Come Into The Bot's Own Base By A Lane, With All Heroes At Home, And Returns A Place In It Of Which The Team Sees No More Than The Edge
+local function OpenOwnBase(lane)
+    local map, enemyMap = object.map, GetBots(GetEnemyTeam())[1].map
+    local place = enemyMap.GetLanePosition(lane, enemyMap.GetLaneDistance(lane, map.GetLanePosition(lane, 0)) + 200)
+
+    KeepHeroesAtHome()
+
+    -- Creeps Come Into The Base Only By A Lane On Which No Tower Is Left, And Nothing In It Goes Out Of Sight As Long As The Buildings Around Stand
+    for _, building in pairs(GetEverything(buildings)) do
+        local position = building:GetPosition()
+        local isOnLane = building:IsTower() and Vector3.Distance2D(map.GetLanePosition(lane, map.GetLaneDistance(lane, position)), position) < 500
+
+        if building:GetTeam() == object:GetTeam() and not building:IsBase() and (isOnLane or Vector3.Distance2D(position, place) < 2500) then
+            Testing.Kill(FindEntityID(position))
+        end
+    end
+
+    return place
+end
+
+-- Puts A Creep Of The Enemy Somewhere, And Returns It Once The Bot Sees It, With The Number By Which "Testing" Knows It
+local function SpawnEnemyCreep(position)
+    local creepID = Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), position.x, position.y)
+
+    local creep = WaitFor('the creep to come into sight', 5, function()
+        for _, unit in pairs(HoN.GetUnitsInRadius(position, 100, units + alive)) do
+            if unit:GetTeam() == GetEnemyTeam() then
+                return unit
+            end
+        end
+    end)
+
+    return creep, creepID
+end
+
 local function ExpectNoEnemyCreepInSight(lane)
     local map = object.map
 
@@ -798,30 +833,17 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_In_The_Own_Base_Is_Remembered()
-    local map, enemyMap = object.map, GetBots(GetEnemyTeam())[1].map
+    local map = object.map
     local lane = 'middle'
-    local spawner = map.GetLanePosition(lane, 0)
-    local place = enemyMap.GetLanePosition(lane, enemyMap.GetLaneDistance(lane, spawner) + 200)
+    local place = OpenOwnBase(lane)
     local outpost = map.GetLanePosition(lane, map.GetLaneDistance(lane, map.GetLanePosition(lane, math.huge)) * 0.3)
-
-    KeepHeroesAtHome()
-
-    -- Creeps Come Into The Base Only By A Lane On Which No Tower Is Left, And Nothing In It Goes Out Of Sight As Long As The Buildings Around Stand
-    for _, building in pairs(GetEverything(buildings)) do
-        local position = building:GetPosition()
-        local isOnLane = building:IsTower() and Vector3.Distance2D(map.GetLanePosition(lane, map.GetLaneDistance(lane, position)), position) < 500
-
-        if building:GetTeam() == object:GetTeam() and not building:IsBase() and (isOnLane or Vector3.Distance2D(position, place) < 2500) then
-            Testing.Kill(FindEntityID(position))
-        end
-    end
 
     -- Each Wave Of The Own Team Shows The Base For A While
     WaitForWaveToLeave()
     Testing.KillCreeps()
 
-    local creepID = Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), place.x, place.y)
     local scoutID = Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), place.x, place.y)
+    local creep, creepID = SpawnEnemyCreep(place)
 
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), outpost.x, outpost.y)
     Testing.Stun(creepID, 60000)
@@ -829,7 +851,9 @@ function checks.Creep_In_The_Own_Base_Is_Remembered()
     ExpectWithin('how far the meeting is from the creep in the base', Vector3.Distance2D(map.GetCreepMeeting(lane), place), tolerance / 3)
 
     Testing.Delete(scoutID)
-    WaitFor('the base to go out of sight', 10, function() return not HoN.CanSeePosition(place) end)
+
+    -- The Creep Stands Beside The Place, And What The Scout Saw Does Not Go Out Of Sight Everywhere At Once
+    WaitFor('the creep to go out of sight', 10, function() return creep:GetPosition() == nil end)
 
     for _ = 1, 10 do
         WaitForNextLook()
@@ -843,6 +867,62 @@ function checks.Creep_In_The_Own_Base_Is_Remembered()
     WaitForNextLook()
     Expect('whether the creep is forgotten once its place is empty', Vector3.Distance2D(map.GetCreepMeeting(lane), place) > tolerance, true)
     Testing.KillCreeps()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_That_Walks_Out_Of_Sight_In_The_Own_Base_Is_Remembered()
+    local map = object.map
+    local place = OpenOwnBase('middle')
+    local edge
+
+    -- From Where The Last Building Sees It To Where Nobody Does
+    local function SendCreep()
+        local creep, creepID = SpawnEnemyCreep(place + Vector3.Create(-150, -1220))
+
+        Testing.OrderMove(creepID, place.x + 1400, place.y - 1220)
+
+        return creep, creepID
+    end
+
+    -- For Which Lane The Creep Counts Depends On Which Of Them Have No Tower Left
+    local function GetDistanceFromMeeting()
+        local nearest = math.huge
+
+        for _, eachLane in ipairs(map.GetLanes()) do
+            nearest = math.min(nearest, Vector3.Distance2D(map.GetCreepMeeting(eachLane), edge))
+        end
+
+        return nearest
+    end
+
+    WaitForWaveToLeave()
+    Testing.KillCreeps()
+
+    -- Units See Less Far At Night
+    Testing.SetTimeOfDawn(HoN.GetMatchTime())
+
+    local creep, creepID = SendCreep()
+
+    WaitFor('the creep to walk out of sight', 10, function()
+        local position = creep:GetPosition()
+
+        edge = position or edge
+
+        return position == nil
+    end)
+
+    for _ = 1, 4 do
+        WaitForNextLook()
+        ExpectWithin('how far the meeting is from where the creep has walked out of sight', GetDistanceFromMeeting(), tolerance)
+    end
+
+    -- Where It Was Going Does Not Matter Any More Once The Bot Has Seen It Die
+    Testing.Delete(creepID)
+    creep, creepID = SendCreep()
+    WaitFor('the creep to come to the edge of what the team sees', 10, function() return Vector3.Distance2D(creep:GetPosition(), edge) < 60 end)
+    Testing.Kill(creepID)
+    WaitForNextLook()
+    Expect('whether a creep that has died is forgotten', GetDistanceFromMeeting() > tolerance, true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
@@ -956,7 +1036,9 @@ function checks.Enemy_Tower_Reaches_As_Far_As_It_Attacks()
 
     -- At Night, A Tower Does Not See As Far As It Attacks, So A New Day Begins With This Check
     Testing.SetTimeOfDawn(math.max(0, HoN.GetMatchTime()))
-    Replace(object.brain, 'Act', function() end)
+
+    -- An Earlier Check Can Have Stunned The Hero For Longer Than It Lasted
+    KeepHeroesAtHome()
     Expect('whether the own tower counts', map.IsUnderEnemyTower(FindOutermostTower(object:GetTeam(), 'middle'):GetPosition(), hero), false)
 
     -- Walks The Hero Towards The Tower Until The Brain Says That It Reaches A Place This Far Ahead, And Returns Whether The Tower Attacks The Hero There

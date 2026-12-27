@@ -23,6 +23,9 @@ local abilitySlots = { 3, 0, 1, 2, 4 }
 local walkingInterval = 500
 local nextWalkingTime = 0
 
+-- Where The Hero Went To Get Home In The Last Frame
+local lastWayHome
+
 -- Looking Through What The Hero Carries In Every Frame At Its Base Would Only Take Time
 local buyingInterval = 500
 local nextBuyingTime = 0
@@ -125,6 +128,11 @@ function brain.Act()
     BuyStartingItems(hero)
 
     local wayHome = object.health.IsGoingHome() and object.health.GetWayHome() or nil
+
+    -- A Hero That Is Chased Must Not Go On In The Old Direction For A While
+    if wayHome ~= lastWayHome then
+        lastWayHome, nextWalkingTime = wayHome, 0
+    end
 
     if wayHome ~= nil then
         Walk(hero, wayHome)
