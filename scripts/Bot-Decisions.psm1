@@ -111,6 +111,16 @@ function Get-UnitName {
     }
 }
 
+# Returns The Name Of An Enemy Of A Player, With Its Team If The Own Team Has Such A Hero As Well
+function Get-EnemyName {
+    param([object] $Match, [object] $Player, [string] $Type)
+
+    $name = Get-UnitName -Match $Match -Type $Type
+    $isShared = $Match.Players.Values | Where-Object { $_.Team -eq $Player.Team -and $_.Hero -eq $Type }
+
+    return $isShared ? "$name ($($teamNames[3 - $Player.Team]))" : $name
+}
+
 # Returns The Name Of A Unit With "the" In Front Of It, Unless It Is A Hero
 function Get-UnitPhrase {
     param([object] $Match, [string] $Type)
@@ -313,11 +323,14 @@ function Format-Worth {
     return [double]::IsInfinity($Worth) ? 'its life' : [Math]::Round($Worth) -eq 0 ? 'nothing' : "$([Math]::Round($Worth)) gold"
 }
 
-# Returns Who Does How Much Damage, Where All Creeps Of A Kind Are Counted Together
+# Returns Who Does How Much Damage To The Hero Of A Player, Where All Creeps Of A Kind Are Counted Together
 function Format-Damage {
-    param([object] $Match, [object] $Damages)
+    param([object] $Match, [object] $Player, [object] $Damages)
 
-    return Join-Words -Words @($Damages.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, Name | ForEach-Object { "$([Math]::Round($_.Value)) by $((Get-UnitPhrase -Match $Match -Type $_.Name) -replace ' creep$', ' creeps')" })
+    return Join-Words -Words @($Damages.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, Name | ForEach-Object {
+        $name = $_.Name -match '^Hero_' ? (Get-EnemyName -Match $Match -Player $Player -Type $_.Name) : (Get-UnitPhrase -Match $Match -Type $_.Name) -replace ' creep$', ' creeps'
+        "$([Math]::Round($_.Value)) by $name"
+    })
 }
 
 # Returns Who Did How Much Damage, By The Names In The Game's Files, As It Stands Behind A Name In The Text Of A Decision
@@ -335,7 +348,7 @@ function Get-Damage {
 
 # Returns The Health Of The Hero And The Enemies That It Knew Of, As The Bot Wrote It Behind Its Reasons
 function Get-Knowledge {
-    param([object] $Match, [string] $Text)
+    param([object] $Match, [object] $Player, [string] $Text)
 
     $health, $maximum = (Get-Field -Text $Text -Name 'health') -split '/'
 
@@ -344,7 +357,7 @@ function Get-Knowledge {
     }
 
     $enemies = foreach ($row in Get-Rows -Text $Text -Name 'enemies') {
-        "$(Get-UnitName -Match $Match -Type $row[0]) with $($row[2]) health $($row[3] ? "seen $(Format-Seconds $row[3]) ago, " : '')$($row[1]) away"
+        "$(Get-EnemyName -Match $Match -Player $Player -Type $row[0]) with $($row[2]) health $($row[3] ? "seen $(Format-Seconds $row[3]) ago, " : '')$($row[1]) units away"
     }
 
     return " [It has $health of $maximum health$($enemies ? ", and knows of $(Join-Words -Words $enemies)" : '')]"
@@ -391,9 +404,9 @@ function Get-CreepPhrase {
     param([object] $Match, [object[]] $Creep)
 
     $loss = ConvertTo-Number $Creep[4]
-    $cost = [double]::IsInfinity($loss) ? 'its life' : "health that is worth $(Format-Worth $loss)"
+    $cost = [double]::IsInfinity($loss) ? 'its life' : "health that is worth up to $(Format-Worth $loss)"
 
-    return "the $(Get-UnitName -Match $Match -Type $Creep[0]) with $($Creep[1]) health (worth $(Format-Worth (ConvertTo-Number $Creep[3]))$($loss -gt 0 ? ", at the cost of up to $cost" : ''))"
+    return "the $(Get-UnitName -Match $Match -Type $Creep[0]) with $($Creep[1]) health (worth $(Format-Worth (ConvertTo-Number $Creep[3]))$($loss -gt 0 ? ", at the cost of $cost" : ''))"
 }
 
 # Returns Why A Bot Takes No Creep
@@ -460,12 +473,12 @@ function Get-CreepSentence {
 
 # Returns What A Place Brings, And What It Can Cost, And Because Of Whom
 function Get-PlacePhrase {
-    param([object] $Match, [string] $Text, [string] $Name)
+    param([object] $Match, [object] $Player, [string] $Text, [string] $Name)
 
     $gain, $loss, $kept, $blockingCost = (Get-Field -Text $Text -Name $Name) -split ','
     $gain = ConvertTo-Number $gain
     $damages = Get-Damage -Text $Text -Name "$Name-damage"
-    $damage = $damages.Count -gt 0 ? " (damage: up to $(Format-Damage -Match $Match -Damages $damages))" : ''
+    $damage = $damages.Count -gt 0 ? " (damage: up to $(Format-Damage -Match $Match -Player $Player -Damages $damages))" : ''
 
     $phrases = @(
         $gain -gt 0 ? "brings $(Format-Worth $gain)" : 'brings nothing'
@@ -480,10 +493,10 @@ function Get-PlacePhrase {
 
 # Returns What A Decision About The Place Of The Hero Says
 function Get-PlaceSentence {
-    param([object] $Match, [object] $Decision)
+    param([object] $Match, [object] $Player, [object] $Decision)
 
-    $here = (Get-Field -Text $Decision.Text -Name 'here') ? (Get-PlacePhrase -Match $Match -Text $Decision.Text -Name 'here') : $null
-    $there = (Get-Field -Text $Decision.Text -Name 'there') ? (Get-PlacePhrase -Match $Match -Text $Decision.Text -Name 'there') : $null
+    $here = (Get-Field -Text $Decision.Text -Name 'here') ? (Get-PlacePhrase -Match $Match -Player $Player -Text $Decision.Text -Name 'here') : $null
+    $there = (Get-Field -Text $Decision.Text -Name 'there') ? (Get-PlacePhrase -Match $Match -Player $Player -Text $Decision.Text -Name 'there') : $null
 
     $isKept = ((Get-Field -Text $Decision.Text -Name 'here') -split ',')[2] -eq 'kept'
 
@@ -660,7 +673,7 @@ function Get-MistakeSentence {
         'death' {
             $damages = Get-LastDamage -Match $Match -Decision $Decision
 
-            return $damages.Count -gt 0 ? "has died of this damage in the last $lastSeconds seconds: $(Format-Damage -Match $Match -Damages $damages)." : 'has died, and did not notice who hurt it.'
+            return $damages.Count -gt 0 ? "has died of this damage in the last $lastSeconds seconds: $(Format-Damage -Match $Match -Player $Player -Damages $damages)." : 'has died, and did not notice who hurt it.'
         }
 
         'way' {
@@ -740,7 +753,7 @@ function Get-DecisionSentence {
         'heroes'   { return }
         'pictures' { return }
         'creep'    { (Get-CreepSentence -Match $Match -Player $Player -Decision $Decision | Where-Object { $_ }) -join ' ' }
-        'place'    { Get-PlaceSentence -Match $Match -Decision $Decision }
+        'place'    { Get-PlaceSentence -Match $Match -Player $Player -Decision $Decision }
         'health'   { Get-HealthSentence -Decision $Decision }
         'way'      { "takes the way home $($Decision.Choice -eq 'around' ? 'around the danger' : 'straight ahead'), and expects it to cost $(Format-Worth (ConvertTo-Number (Get-Field -Text $Decision.Text -Name 'cost')))." }
         'lane'     { "goes to the $($Decision.Choice) lane." }
@@ -752,7 +765,7 @@ function Get-DecisionSentence {
     }
 
     if ($sentence) {
-        return $sentence + (Get-ChangePhrase -Decision $Decision) + (Get-Knowledge -Match $Match -Text $Decision.Text)
+        return $sentence + (Get-ChangePhrase -Decision $Decision) + (Get-Knowledge -Match $Match -Player $Player -Text $Decision.Text)
     }
 }
 
@@ -768,7 +781,7 @@ function Get-KillSentence {
     }
 
     if ($Kill.Target -match '^Building_') {
-        return "$target falls to $attacker.".Substring(0, 1).ToUpperInvariant() + "$target falls to $attacker.".Substring(1)
+        return "T$($target.Substring(1)) falls to $attacker."
     }
 
     if ($null -ne $Kill.Player -and $Kill.Player -in $PlayerNumbers) {
