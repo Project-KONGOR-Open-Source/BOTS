@@ -524,19 +524,24 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
 function checks.Projectile_That_Is_Seen_Late_Is_Dated_Back()
-    local own, enemy = BeginDuel(7)
+    local _, enemy = BeginDuel(7)
     local name = enemy.abilities[3]
     local reading = object.knowledge.Read(name)
     local creepID = Testing.SpawnUnit('Neutral_AntloreKing', -1, HoN.GetNeutralTeam(), beside.x + 1600, beside.y)
 
     Testing.Stun(creepID, 60000)
-    LeaveAlone(own, enemy)
+
+    -- Whoever Arrives Sees Something At Another Moment Each Time, So The Projectile Is Kept From The Team Instead
+    local GetProjectiles = HoN.GetProjectiles
+    local isInSight = false
+
+    Replace(HoN, 'GetProjectiles', function(...) return isInSight and GetProjectiles(...) or {} end)
 
     local start = Use(enemy, 3, name, { entityID = creepID })
 
     -- The Cooldown Begins When It Leaves The Hero, And It Is On Its Way For More Than Half A Second
     WaitUntil(start + 300)
-    Put(own, arena)
+    isInSight = true
     WaitFor(name .. ' to be used up', 1, function() return not Remember(enemy).IsReady(name) end)
     ExpectNoFalseAlarm(enemy, name, start, start + reading.cooldown[1] + 2000)
     Testing.KillNeutrals()
