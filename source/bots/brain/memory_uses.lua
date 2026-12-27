@@ -237,9 +237,7 @@ end
 
 -- Returns Whether The Match Gives A Modifier To Everybody, Which The Team Can Tell From Its Own Heroes
 local function IsForEverybody(key)
-    local ownHeroes = HoN.GetHeroes(object:GetTeam())
-
-    for _, hero in pairs(ownHeroes) do
+    for _, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
         local ability = hero:GetAbility(0)
 
         if ability == nil or not ability:HasModifierKey(key) then
@@ -247,7 +245,7 @@ local function IsForEverybody(key)
         end
     end
 
-    return next(ownHeroes) ~= nil
+    return true
 end
 
 -- Gets The Readings Of An Ability Or An Item: The First With All Modifiers That Hold, And One More For Each That A State Has Brought, If It Makes The Cooldown Shorter
@@ -304,6 +302,11 @@ end
 
 -- Prepares One Ability Or Item At A Time, Because A Reading With Other Modifiers Has To Be Made First; What Nobody Has Read Ahead Yet Can Wait
 local function PrepareNext()
+    -- Without Its Own Heroes, The Team Cannot Tell What Holds For Everybody
+    if next(HoN.GetHeroes(object:GetTeam())) == nil then
+        return
+    end
+
     for _, user in pairs(users) do
         if not user.isCurrent then
             user.isCurrent = true

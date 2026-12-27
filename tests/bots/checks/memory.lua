@@ -465,6 +465,14 @@ function checks.Map_Can_Change_The_Cooldowns_Of_Everybody()
 
     Echo(('Memory: a potion has %d ms of its cooldown left on this map'):format(enemy.GetRemaining(name)))
     Expect('whether it is ready as far as the team knows', Remember(enemy).IsReady(name), isOver)
+
+    -- Only Its Own Heroes Can Tell A Team What Holds For Everybody, So It Has To Wait Until It Has Any
+    local GetHeroes = HoN.GetHeroes
+
+    Replace(HoN, 'GetHeroes', function(team) return team == GetEnemyTeam() and GetHeroes(team) or {} end)
+    RaiseTo(enemy, 7)
+    WaitUntil(HoN.GetGameTime() + 2000)
+    Expect('whether it is ready as far as the team knows while it has no heroes', Remember(enemy).IsReady(name), isOver)
 end
 
 function checks.Ability_That_The_Hero_Is_Too_Low_For_Is_Not_Ready()
