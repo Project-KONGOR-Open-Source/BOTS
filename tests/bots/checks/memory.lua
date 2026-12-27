@@ -238,6 +238,19 @@ local function BeginDuel(level, place)
     return own, enemy
 end
 
+-- Gives The Enemy's Bot Another Hero First, In The Place Of The One That It Has
+local function BeginDuelWith(heroName, level)
+    local playerID = GetBots(GetEnemyTeam())[1]:GetPlayerID()
+    local formerID = Testing.GetPlayerHeroIndex(playerID)
+
+    ClearMap()
+    Testing.SetPlayerHero(playerID, Testing.SpawnUnit(heroName, playerID, GetEnemyTeam(), beside.x, beside.y))
+    coroutine.yield()
+    Testing.Delete(formerID)
+
+    return BeginDuel(level)
+end
+
 -- Gives A Hero An Item, And Returns The Number By Which "Testing" Knows Its Place, Once The Team Has Had The Time To See It
 local function Give(side, itemName)
     Testing.GiveItem(side.entityID, itemName)
@@ -277,6 +290,31 @@ local function WaitUntilReady(side, typeName, seconds)
         end
 
         return isReady and HoN.GetGameTime()
+    end)
+end
+
+-- Watches Until This Time That The Team Never Takes An Ability For Used Up That Is Ready
+local function ExpectNoFalseAlarm(side, typeName, start, time)
+    while HoN.GetGameTime() < time do
+        coroutine.yield()
+        Expect('whether ' .. typeName .. ' counts as used up ' .. HoN.GetGameTime() - start .. ' ms after its use, although it is ready', side.GetRemaining(typeName) == 0 and not Remember(side).IsReady(typeName), false)
+    end
+end
+
+-- Has A Hero Near The Arena Use The Item In This Place, And Returns The Two Copies That It Makes Of The Hero
+local function MakeCopies(side, place)
+    Use(side, place, 'Item_ManaBurn2')
+
+    return WaitFor('the copies', 5, function()
+        local copies = {}
+
+        for _, unit in pairs(HoN.GetUnitsInRadius(beside, 1000, heroes + alive)) do
+            if unit:GetTeam() == side.team and unit ~= side.hero then
+                table.insert(copies, unit)
+            end
+        end
+
+        return #copies == 2 and IsInSight(side) and copies
     end)
 end
 
@@ -389,6 +427,47 @@ function checks.Used_Ability_Is_Not_Ready()
     Expect('whether an ability is ready of which nobody knows', Remember(enemy).IsReady('Ability_Nobody'), true)
 end
 
+function checks.Channelled_Ability_That_Is_Seen_Late_Is_Dated_Back()
+    local own, enemy = BeginDuel(6)
+    local name = enemy.abilities[3]
+    local reading = object.knowledge.Read(name)
+
+    LeaveAlone(own, enemy)
+
+    local start = Use(enemy, 3, name)
+
+    -- New Areas Go On Coming As Long As The Hero Channels
+    WaitUntil(start + reading.channelTime[1] / 2)
+    Put(own, arena)
+    WaitFor(name .. ' to be used up', 2, function() return not Remember(enemy).IsReady(name) end)
+    ExpectNoFalseAlarm(enemy, name, start, start + reading.cooldown[1] + 2000)
+
+    -- The Hero's Own State Can Tell The Time As Well, So That The Areas Do Not Always Decide
+    for _, areaName in ipairs(reading.areas) do
+        Expect('whether ' .. areaName .. ' can be that late', HoN.GetTeamBotBrain().memory.GetTraces(reading)[areaName].lateness >= reading.channelTime[1], true)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
+function checks.Projectile_That_Is_Seen_Late_Is_Dated_Back()
+    local own, enemy = BeginDuel(7)
+    local name = enemy.abilities[3]
+    local reading = object.knowledge.Read(name)
+    local creepID = Testing.SpawnUnit('Neutral_AntloreKing', -1, HoN.GetNeutralTeam(), beside.x + 1600, beside.y)
+
+    Testing.Stun(creepID, 60000)
+    LeaveAlone(own, enemy)
+
+    local start = Use(enemy, 3, name, { entityID = creepID })
+
+    -- The Cooldown Begins When It Leaves The Hero, And It Is On Its Way For More Than Half A Second
+    WaitUntil(start + 300)
+    Put(own, arena)
+    WaitFor(name .. ' to be used up', 1, function() return not Remember(enemy).IsReady(name) end)
+    ExpectNoFalseAlarm(enemy, name, start, start + reading.cooldown[1] + 2000)
+    Testing.KillNeutrals()
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
 function checks.Items_Count_As_Well()
     local _, enemy = BeginDuel(7)
@@ -446,6 +525,92 @@ function checks.Cooldowns_Are_Shortened_And_Set_Back()
     Expect('whether it can be ready without the item', Remember(enemy).IsReady(name), true)
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Ready_Ability_Never_Counts_As_Used_Up()
+    -- The Area Of The First Comes When Its Pet Has Arrived, The Second Is Ready Earlier Once It Was Caught, And The Third Brings A New Area Again And Again
+    for heroName, slot in pairs({ Hero_Hellbringer = 2, Hero_Skrap = 1, Hero_Xalynx = 3 }) do
+        local own, enemy = BeginDuelWith(heroName, 7)
+        local name = enemy.abilities[slot]
+        local start = Use(enemy, slot, name, own)
+
+        ExpectNoFalseAlarm(enemy, name, start, start + 20000)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.State_That_A_Copy_Lacks_Can_Be_Old_On_The_Hero()
+    local own, enemy = BeginDuelWith('Hero_Klanx', 7)
+    local name = enemy.abilities[1]
+    local cooldown = object.knowledge.Read(name).cooldown[4]
+    local place = Give(enemy, 'Item_PushStaff')
+
+    MakeCopies(enemy, Give(enemy, 'Item_ManaBurn2'))
+
+    -- The Team Follows A Copy, While The Hero Uses What Nobody Can Tell The Age Of
+    Testing.SetPosition(enemy.entityID, farther.x + 2000, farther.y)
+    WaitFor('the hero to go out of sight', 5, function() return not IsInSight(enemy) end)
+
+    local start = Use(enemy, 1, name)
+
+    WaitUntil(start + 5000)
+    Put(enemy, Vector3.Create(beside.x, beside.y + 300))
+    WaitFor('the hero to come back into sight', 5, function() return IsInSight(enemy) end)
+    Expect('whether the team still takes a copy for the hero', Remember(enemy).unit ~= nil and Remember(enemy).unit ~= enemy.hero, true)
+
+    -- No Copy Can Use An Item, Not Even One That Takes No Time
+    Use(enemy, place, 'Item_PushStaff', own)
+    WaitFor('the team to know the hero', 5, function() return Remember(enemy).unit == enemy.hero end)
+    ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 5000)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Trace_Of_Several_Uses_Proves_None()
+    -- Each Ability Of The First Can Bring This State To Its Target, And The Second Gets Its Own Whenever Somebody Hits It
+    for heroName, stateName in pairs({ Hero_Ellonia = 'State_Ellonia_Ability3', Hero_Moraxus = 'State_Moraxus_Ability2_Buff' }) do
+        local own, enemy = BeginDuelWith(heroName, 7)
+
+        Testing.ApplyState(own.entityID, stateName, 1000)
+        Testing.ApplyState(enemy.entityID, stateName, 1000)
+
+        for _ = 1, 10 do
+            coroutine.yield()
+
+            for _, name in pairs(enemy.abilities) do
+                Expect('whether ' .. name .. ' is ready after ' .. stateName, Remember(enemy).IsReady(name), true)
+            end
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Second_Use_Is_Possible_And_Begins_No_New_Cooldown()
+    -- At The First Level Of The Hero, The Team Knows The Level Of The Ability, And So Its Whole Cooldown
+    local own, enemy = BeginDuelWith('Hero_Lodestone', 1)
+    local name = enemy.abilities[0]
+    local cooldown = object.knowledge.Read(name).cooldown[1]
+    local start = Use(enemy, 0, name, own)
+    local place = FindTruth(enemy)
+
+    WaitUntil(start + 2000)
+    Expect('whether the first cooldown still runs', enemy.GetRemaining(name) > 0, true)
+    Expect('whether it can be used a second time', Remember(enemy).IsReady(name), true)
+
+    Testing.OrderTool(enemy.entityID, 0, enemy.entityID, place.x, place.y)
+    WaitFor(name .. ' to be used up', 5, function() return not Remember(enemy).IsReady(name) end)
+    ExpectWithin('how long it was used up', WaitUntilReady(enemy, name, 60) - start, cooldown - longestDoubt, cooldown + 2 * stepLength)
+    WaitFor(name .. ' to be over', 60, function() return enemy.GetRemaining(name) == 0 end)
+
+    -- Whoever Only Sees The Second Use Cannot Know When The First One Was
+    Testing.Refresh(enemy.entityID)
+    LeaveAlone(own, enemy)
+    start = Use(enemy, 0, name)
+    WaitUntil(start + 1000)
+    ComeBack(own, enemy)
+    WaitUntil(start + 4000)
+    Testing.OrderTool(enemy.entityID, 0, enemy.entityID, place.x, place.y)
+    ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 5000)
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 -- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Map_Can_Change_The_Cooldowns_Of_Everybody()
@@ -485,6 +650,8 @@ function checks.Ability_That_The_Hero_Is_Too_Low_For_Is_Not_Ready()
     Expect('whether the last ability is ready at the sixth level', Remember(enemy).IsReady('Ability_Frosty4'), true)
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5 bots2:BrainFlintBeastwoodBot@5
 function checks.Nobody_Is_Blamed_For_What_Somebody_Else_Did()
     local own, enemy = BeginDuel(7)
 
@@ -698,23 +865,27 @@ function checks.Enemy_Begins_At_Its_Well()
     ExpectWithin('how far it really is from there', Vector3.Distance2D(FindTruth(enemy), well), rounding, memory.GetReach(HoN.GetGameTime()))
 end
 
+-- Match: map:devowars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+function checks.Enemy_Can_Come_Back_Anywhere_On_A_Map_Without_Wells()
+    ClearMap()
+
+    local enemy = TakeOver(GetEnemyTeam())
+
+    Expect('whether there is a well', FindWell(enemy.team), nil)
+    Testing.Kill(enemy.entityID)
+    coroutine.yield()
+    coroutine.yield()
+
+    local memory = Remember(enemy)
+
+    Expect('how far it can have come while it is dead', memory.GetReach(memory.time), 0)
+    Expect('how far it can have come after its return', memory.GetReach(memory.time + 1), math.huge)
+end
+
 function checks.Copy_Of_A_Hero_Does_Not_Pull_The_Memory_Away()
     local own, enemy = BeginDuel(6)
     local place = Give(enemy, 'Item_ManaBurn2')
-    local copies
-
-    Use(enemy, place, 'Item_ManaBurn2')
-    WaitFor('the copies', 5, function()
-        copies = {}
-
-        for _, unit in pairs(HoN.GetUnitsInRadius(beside, 1000, heroes + alive)) do
-            if unit:GetTeam() == enemy.team and unit ~= enemy.hero then
-                table.insert(copies, unit)
-            end
-        end
-
-        return #copies == 2 and IsInSight(enemy)
-    end)
+    local copies = MakeCopies(enemy, place)
 
     local function GetDistanceFromCopies()
         local position = Remember(enemy).position
@@ -768,7 +939,12 @@ function checks.Copy_Of_A_Hero_Does_Not_Pull_The_Memory_Away()
     Expect('whether a copy is still in sight', (copies[1]:GetPosition() or copies[2]:GetPosition()) ~= nil, true)
     ExpectWithin('how far from where it was seen the hero is remembered', Vector3.Distance2D(Remember(enemy).position, last), 0, rounding)
 
-    -- The Scoreboard Tells That The Hero Died, Although Somebody Who Looks Like It Is Still There
+    -- The Scoreboard Tells That The Hero Died, Although Somebody Is Still There Whom Nobody Knows For A Copy
+    WaitFor('the copies to be over', 60, function() return copies[1]:GetPosition() == nil and copies[2]:GetPosition() == nil end)
+    ComeBack(own, enemy)
+    Testing.Refresh(enemy.entityID)
+    copies = MakeCopies(enemy, place)
+    coroutine.yield()
     Testing.Kill(enemy.entityID)
     coroutine.yield()
     coroutine.yield()

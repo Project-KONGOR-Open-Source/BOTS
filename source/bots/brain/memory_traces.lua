@@ -44,7 +44,10 @@ local function GetLateness(effect, reach)
         return huge
     end
 
-    return GetHighest(effect.delay) + (effect.speed ~= nil and max(reach, GetHighest(effect.length)) / min(unpack(effect.speed)) * 1000 or 0)
+    -- What Comes Once Something Has Died Can Come As Long As That Counts
+    local within = effect.trigger == nil and GetHighest(effect.within) or 0
+
+    return GetHighest(effect.delay) + within + (effect.speed ~= nil and max(reach, GetHighest(effect.length)) / min(unpack(effect.speed)) * 1000 or 0)
 end
 
 function memory.GetTraces(reading)
@@ -58,8 +61,8 @@ function memory.GetTraces(reading)
     local isTriggered, isShot = false, false
 
     for _, effect in ipairs(reading.effects) do
-        -- What Is Passive Is Used Whenever Something Sets It Off
-        local isByUse = effect.trigger == nil or reading.use == 'passive' and effect.trigger ~= 'always'
+        -- What Is Passive Is Used Whenever Something Sets It Off, And What Is Switched On Leaves Its Traces As Long As It Is On
+        local isByUse = reading.use ~= 'toggle' and (effect.trigger == nil or reading.use == 'passive' and effect.trigger ~= 'always')
         local lateness = GetLateness(effect, reach)
 
         isTriggered = isTriggered or not isByUse and effect.trigger ~= 'always'

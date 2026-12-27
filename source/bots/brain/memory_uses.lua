@@ -147,15 +147,18 @@ local function NoteUse(use, time)
         return
     end
 
+    local isAgain = false
+
     for _, version in ipairs(thing.versions) do
         local state = version.state
 
         if state ~= nil and time < state.ending and GetShortestCooldown(user, version.reading) == 0 then
-            time = min(time, state.beginning)
+            time, isAgain = min(time, state.beginning), true
         end
     end
 
-    if time >= thing.useTime + GetCooldown(user, thing, time) then
+    -- A Second Use Only Tells That There Was A First One, Which Can Be Known Already
+    if time >= thing.useTime + GetCooldown(user, thing, isAgain and huge or time) then
         thing.useTime = time
         thing.reduction = user.reductions[thing.isItem]
     end
