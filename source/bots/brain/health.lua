@@ -448,14 +448,16 @@ local function GetCostOfWay(way, now, distance)
         end
     end
 
-    -- Behind The End Of A Detour The Way Is A Straight Line, So The Walk Home Must Count As One Too, Or A Detour Would Look Shorter
+    -- What Belongs To A Place, Like The Shots Of A Tower, Is Judged On The Walk Itself, But What Grows With Time, Like The Hits Of Whoever Goes Along With The Hero, Is Compared By Straight Lines
+    -- The Way Is One Behind The End Of A Detour, So The Walk Home Must Count As One Too, Or Every Bend In It Would Speak For A Detour
     if way == homeWalk then
         length = distance
     end
 
-    local damage, average = object.positioning.GetDamageOnWay(judged, now)
+    local speed = hero:GetMoveSpeed()
+    local damage, average = object.positioning.GetDamageOnWay(judged, now, (length - nextLeft) / speed * 1000)
 
-    return health.secondWorth * (length - distance) / hero:GetMoveSpeed() + health.GetCost(damage), average
+    return health.secondWorth * (length - distance) / speed + health.GetCost(damage), average
 end
 
 -- Returns Whether A Way Turns Away From A Direction By More Than A Hero That Is Chased Would

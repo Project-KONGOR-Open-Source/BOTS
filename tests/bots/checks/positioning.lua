@@ -300,6 +300,11 @@ function checks.Place_Under_A_Tower_Is_Judged_For_The_Whole_Stay()
 
         Expect('whether a corner on a straight way changes the damage, when the creep lives for ' .. case.life .. ' milliseconds', math.abs(straight - cornered) < 1, true)
         Expect('whether the tower turns to the hero on its way', straight > 0, case.isHit)
+
+        -- A Tower Does Not Go Along With The Hero
+        local _, limited = object.positioning.GetDamageOnWay({ start, tower:GetPosition() + direction * 500 }, now, 0)
+
+        Expect('how much less damage the tower does when nobody goes along with the hero for long', straight - limited, 0)
         Expect('whether the tower hits the hero where it stands, far away', object.positioning.GetQuietTime(2000) < 2000, false)
     end
 
@@ -410,7 +415,14 @@ function checks.Creep_That_Attacks_The_Hero_Goes_Along_With_It()
     local straight = object.positioning.GetDamageOnWay({ place, place + north * 900 }, now)
     local cornered = object.positioning.GetDamageOnWay({ place, place + north * 200, place + north * 400, place + north * 900 }, now)
 
+    -- The Creep Can Count For Less Time Than The Whole Way Takes, But Not For More
+    local duration = 900 / hero:GetMoveSpeed() * 1000
+    local _, limited = object.positioning.GetDamageOnWay({ place, place + north * 900 }, now, duration / 2)
+    local _, unlimited = object.positioning.GetDamageOnWay({ place, place + north * 900 }, now, duration * 2)
+
     Expect('how much less damage the hero takes when it runs away from the creep', near - away, 0)
+    Expect('whether it takes half the damage when the creep counts for half the time', math.abs(limited / near - 0.5) < 0.01, true)
+    Expect('how much more damage it takes when the creep counts for twice the time', unlimited - near, 0)
     Expect('how much more damage it takes at most when a straight way has corners', cornered - straight, 0)
     Expect('whether it takes any', away > 0, true)
     Expect('whether the creep chases the hero', object.positioning.IsChased(), true)

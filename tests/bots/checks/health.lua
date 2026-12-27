@@ -838,6 +838,58 @@ function checks.Goes_Straight_Home_When_Every_Way_Is_As_Dangerous()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Chased_Hero_Goes_Straight_Home_Where_The_Walk_Bends()
+    local well = GetWell():GetPosition()
+    local place = Vector3.Create(12000, 8000)
+    local hero, heroID = PutHero(place, {})
+    local chaserID = Testing.GetPlayerHeroIndex(GetBots(GetEnemyTeam())[1]:GetPlayerID())
+    local Act, frameCount = object.brain.Act, 0
+
+    -- Puts The Enemy Hero Behind The Hero Again, So That It Keeps Up With It, While Neither Of Them Dies
+    local function KeepUp()
+        local position = hero:GetPosition()
+        local behind = position + Vector3.Normalize(position - well) * 300
+
+        Testing.Refresh(heroID)
+        Testing.Refresh(chaserID)
+
+        if HoN.IsWalkable(behind) then
+            Testing.SetPosition(chaserID, behind.x, behind.y)
+        end
+
+        Testing.OrderAttack(chaserID, heroID)
+    end
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+    KeepUp()
+    WaitFor('the enemy hero to chase the hero', 8, function() return object.positioning.IsChased() end)
+    Replace(object.positioning, 'IsDeadly', function() return true end)
+    object.brain.Act = Act
+    WaitFor('the hero to go home', 2, function() return object.health.IsGoingHome() end)
+
+    -- The Enemy Hero Goes Along On Every Way, And Nobody Else Is Near Any Of Them
+    WaitFor('the hero to come nearer to its home', 30, function()
+        local position = hero:GetPosition()
+
+        frameCount = frameCount + 1
+        Expect('how far from its home the way leads from ' .. position.x .. ', ' .. position.y, Vector3.Distance2D(object.health.GetWayHome(), well), 0)
+
+        if frameCount % 20 == 0 then
+            KeepUp()
+        end
+
+        return Vector3.Distance2D(position, well) < Vector3.Distance2D(place, well) - 2000
+    end)
+
+    Expect('whether the enemy hero still chases the hero', object.positioning.IsChased(), true)
+
+    -- The Next Check Must Not Begin With A Hero That Is Chased
+    Testing.Kill(chaserID)
+    WaitFor('the end of the chase', 10, function() return not object.positioning.IsChased() end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Looks_For_Its_Goal_Until_It_Finds_One()
     local GetPath, GetPathLength = HoN.GetPath, HoN.GetPathLength
     local hero, heroID = PutHero(arena, {})

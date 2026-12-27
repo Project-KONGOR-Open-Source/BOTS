@@ -395,8 +395,9 @@ local function GetTimeUnderUnseenTowers(fromX, fromY, toX, toY)
 end
 
 -- Returns How Much Damage The Hero Takes At Most On A Way That It Begins At This Time, From Corner To Corner, And How Much It Takes On Average, Which Tells Two Ways Apart That Are Both Deadly
+-- Whoever Goes Along With The Hero Counts For No Longer Than "chasingDuration", In Milliseconds, If It Is Given, Wherever The Way Leads
 -- Nobody Knows How Much A Tower Does That Nobody Sees, So The Way Is Deadly Then, And Every Millisecond In The Reach Of The Tower Counts For A Point Of Damage On Average
-function positioning.GetDamageOnWay(way, startTime)
+function positioning.GetDamageOnWay(way, startTime, chasingDuration)
     local highest, average = 0, 0
     local unseenTime, count, time = 0, 0, startTime
 
@@ -420,7 +421,9 @@ function positioning.GetDamageOnWay(way, startTime)
         local noticedTime = 0
 
         -- Whoever Attacks The Hero Already Goes Along With It, Wherever It Turns
-        local nearestGap = danger.isAttacking and not danger.actor.isBuilding and max(0, sqrt((heroX - danger.x) ^ 2 + (heroY - danger.y) ^ 2) - danger.corner) or huge
+        local isFollowing = danger.isAttacking and not danger.actor.isBuilding
+        local nearestGap = isFollowing and max(0, sqrt((heroX - danger.x) ^ 2 + (heroY - danger.y) ^ 2) - danger.corner) or huge
+        local endingTime = isFollowing and chasingDuration ~= nil and startTime + chasingDuration or huge
 
         for index = 1, count do
             local pieceTime = pieceTimes[index]
@@ -429,7 +432,7 @@ function positioning.GetDamageOnWay(way, startTime)
             gap = min(gap, nearestGap)
 
             if gap <= danger.limit and FindTurningTime(danger, gap) <= pieceTime then
-                noticedTime = noticedTime + pieceDurations[index]
+                noticedTime = noticedTime + max(0, min(pieceDurations[index], pieceDurations[index] + endingTime - pieceTime))
             end
         end
 
