@@ -264,10 +264,19 @@ function memory.Update()
     end
 
     for typeName, enemy in pairs(enemies) do
-        -- Whoever Looks Like A Dead Hero Is A Copy, And In The Moment Of Its Return The Game Shows A Hero To Everybody, Although No Player Could Look
-        local canBeSeen = not enemy.isDead and enemy.returnTime ~= time
+        local units = inSight[typeName] or {}
 
-        enemy.unit = ChooseUnit(enemy, canBeSeen and inSight[typeName] or {})
+        if enemy.isDead then
+            enemy.unit, enemy.isCopy = nil, {}
+
+            -- Whoever Looks Like A Dead Hero Is A Copy, And Still Is One When The Hero Is Back
+            for _, unit in ipairs(units) do
+                enemy.isCopy[unit] = true
+            end
+        elseif enemy.returnTime ~= time then
+            -- In The Moment Of Its Return, The Game Shows A Hero To Everybody, Although No Player Could Look
+            enemy.unit = ChooseUnit(enemy, units)
+        end
 
         if enemy.unit ~= nil then
             LookAtEnemy(enemy, time)

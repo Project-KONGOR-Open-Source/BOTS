@@ -1179,6 +1179,29 @@ function checks.Known_Copy_That_Comes_Back_Is_Not_Taken_For_The_Hero()
     end
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
+function checks.Copy_Of_A_Dead_Hero_Is_Not_Taken_For_It_Later()
+    local own, enemy = BeginDuel(6)
+    local place = Give(enemy, 'Item_ManaBurn2')
+
+    for round = 1, 5 do
+        Give(enemy, 'Item_Revive')
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+        ComeBack(own, enemy)
+        MakeCopies(enemy, place)
+
+        -- The Item Brings It Back Among Its Copies, Which The Team Saw While The Hero Was Dead
+        Testing.Kill(enemy.entityID)
+        coroutine.yield()
+        WaitFor('its return', 10, function() return enemy.hero:IsAlive() end)
+        PutCopies(enemy, {}, beside, 3)
+        coroutine.yield()
+        Expect('whether the team takes the right one for the hero in round ' .. round, Remember(enemy).unit == enemy.hero, true)
+        DeleteCopies(enemy)
+    end
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainPredatorBot@5
 function checks.Ally_Can_Shorten_The_Cooldowns_Of_An_Enemy()
     local own, enemy = BeginDuel(1)
