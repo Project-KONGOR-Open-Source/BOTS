@@ -194,11 +194,18 @@ local function DescribeCreep(creep)
     return unit:GetTypeName() .. ',' .. Round(unit:GetHealth()) .. ',' .. Round(unit:GetMaxHealth()) .. ',' .. Round(creep.judgedWorth) .. ',' .. Round(creep.loss)
 end
 
+-- Returns Whether A Shot Of The Hero That Is To Take A Creep Is On Its Way; Once It Is, The Bot Plans For The Next Creep
+local function HasShotAt(unit, now)
+    local want, timing = wanted[unit], object:GetHeroUnit():GetAttackTiming()
+
+    return want ~= nil and (want.launchedTime ~= nil and now - want.launchedTime <= flyingTime or want.isSwungAt == true and timing.impactTime == nil and timing.readyTime ~= nil)
+end
+
 local function IsBetterCreep(first, second)
     return first.judgedWorth - first.loss > second.judgedWorth - second.loss
 end
 
--- Returns The Creeps That The Hero Thinks Of: Those Of Its Plan In Their Order, Each With In How Many Milliseconds The First Hit Lands, Or The One That Takes It If It Comes Later, And Then The Most Valuable Ones That The Plan Leaves Out, And When An Enemy Hero Could Take The First Of Them
+-- Returns The Creeps That The Hero Thinks Of: Those Of Its Plan In Their Order, Each With In How Many Milliseconds The First Hit Lands, Or The One That Takes It If It Comes Later, And Then The Most Valuable Ones That The Plan Leaves Out, With "flying" Behind Those That A Shot Is On Its Way To, And When An Enemy Hero Could Take The First Of Them
 local function DescribeCreeps(plan, creeps)
     local now = HoN.GetGameTime()
     local planned, others, landingTimes, byUnit, parts = {}, {}, {}, {}, {}
@@ -228,7 +235,7 @@ local function DescribeCreeps(plan, creeps)
         local creep = planned[index] or others[index - #planned]
         local landingTime = landingTimes[creep.unit]
 
-        insert(parts, DescribeCreep(creep) .. (landingTime ~= nil and ',' .. landingTime - now or ''))
+        insert(parts, DescribeCreep(creep) .. (landingTime ~= nil and ',' .. landingTime - now or HasShotAt(creep.unit, now) and ',flying' or ''))
     end
 
     local rivalTime = object.farming.GetRivalTime(planned[1])
@@ -236,9 +243,9 @@ local function DescribeCreeps(plan, creeps)
     return 'creeps:' .. concat(parts, ';') .. (rivalTime ~= nil and ' rival:' .. rivalTime or '') .. DescribeErrors(planned[1].unit)
 end
 
--- Returns The Best Creep That Costs More Than It Brings, And The Best One That Does Not, But That No Hit Of The Hero Takes, Each With What Speaks Against It, Or Nothing If No Creep Gets Weak Enough
+-- Returns The Best Creep That Costs More Than It Brings, One That A Shot Of The Hero Is On Its Way To, And The Best One That No Hit Of The Hero Takes, Each With What Speaks Against Another Hit, Or Nothing If No Creep Gets Weak Enough
 local function DescribeRefused(creeps, refused)
-    local dangerous, others, parts = {}, {}, {}
+    local now, dangerous, others, parts = HoN.GetGameTime(), {}, {}, {}
 
     for _, creep in ipairs(refused) do
         if creep.judgedWorth > 0 then
@@ -247,7 +254,11 @@ local function DescribeRefused(creeps, refused)
     end
 
     for _, creep in ipairs(creeps) do
-        insert(others, creep)
+        if HasShotAt(creep.unit, now) then
+            insert(parts, DescribeCreep(creep) .. ',flying')
+        else
+            insert(others, creep)
+        end
     end
 
     table.sort(dangerous, IsBetterCreep)

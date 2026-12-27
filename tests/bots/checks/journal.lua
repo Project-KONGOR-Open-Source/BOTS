@@ -439,6 +439,53 @@ function checks.Creeps_That_Come_Later_Are_Told_Apart_From_Those_Left_Out()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Creep_With_A_Shot_On_Its_Way_Is_Not_Told_As_Left_Out()
+    local hero = SendToArena(object)
+
+    -- Returns What The Bot Writes About The Creeps Once It Has Shot At The First One That It Meant To Take
+    local function Shoot(descriptions, shares)
+        local LookAround = object.farming.Plan
+
+        object.farming.Plan = function() return {} end
+
+        local creeps, creepIDs = SpawnCreeps(descriptions)
+
+        for index, creep in ipairs(creeps) do
+            LowerHealth(creep, creepIDs[index], object.attack.GetDamage(hero, creep) * shares[index])
+        end
+
+        object.farming.Plan = LookAround
+        WaitFor('the swing', 5, function() return hero:GetAttackTiming().impactTime ~= nil end)
+
+        local target, Read = hero:GetAttackTarget(), FollowLog(object)
+
+        WaitFor('the shot', 5, function() return hero:GetAttackTiming().impactTime == nil and hero:GetAttackTiming().readyTime ~= nil end)
+
+        local text = WaitFor('the next line about the creeps', 5, function() return Read('creep')[1] end)
+
+        for _, creepID in ipairs(creepIDs) do
+            Testing.Delete(creepID)
+        end
+
+        WaitFor('the hero to be ready', 5, function() return hero:IsAttackReady() end)
+
+        return text, target:GetTypeName()
+    end
+
+    local far = { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 550 }
+    local text = Shoot({ far }, { 0.7 })
+
+    Expect('why the hero takes no creep', text:match('^creep none.* refused:[%w_]+,%d+,%d+,%d+,%d+,(%a+) '), 'flying')
+
+    text = Shoot({ far, { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 550 + north * 100 } }, { 0.7, 0.8 })
+
+    local first, second = GetValue(text, 'creeps'):match('^([^;]+);([^;]+)$')
+
+    Expect('the creep that comes next', first:match(',%d+,%d+,%d+,%d+,(%w+)$') ~= 'flying', true)
+    Expect('the creep that the shot is for', second:match(',%d+,%d+,%d+,%d+,(%w+)$'), 'flying')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Enemy_Hero_That_Could_Take_The_Creep_Is_Told_With_When()
     local rival = GetBots(GetEnemyTeam())[1]
     local rivalID = Testing.GetPlayerHeroIndex(rival:GetPlayerID())

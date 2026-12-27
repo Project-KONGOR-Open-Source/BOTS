@@ -455,6 +455,7 @@ function Get-RefusalSentence {
         $phrase = Get-CreepPhrase -Match $Match -Creep $creep
 
         switch ($creep[5]) {
+            'flying' { "its shot at $phrase is in the air already" }
             'danger' { "$phrase costs more than it brings" }
             'late'   { "$phrase is dead before a hit of its own can land" }
             'strong' { "$phrase does not get weak enough to be taken soon" }
@@ -495,8 +496,9 @@ function Get-CreepSentence {
         "$((Test-OwnUnit -Player $Player -Type $creeps[0][0]) ? 'wants to deny' : 'wants the last hit on') $creep.$($rival ? " An enemy hero could take it $order, in $(Format-Seconds $rival)." : '')"
     }
 
-    $later = @($creeps | Select-Object -Skip 1 | Where-Object { $_.Count -gt 5 } | ForEach-Object { "$(Get-CreepPhrase -Match $Match -Creep $_) in $(Format-Seconds $_[5])" })
-    $leftOut = @($creeps | Where-Object { $_.Count -eq 5 } | ForEach-Object { Get-CreepPhrase -Match $Match -Creep $_ })
+    $later = @($creeps | Select-Object -Skip 1 | Where-Object { $_[5] -and $_[5] -ne 'flying' } | ForEach-Object { "$(Get-CreepPhrase -Match $Match -Creep $_) in $(Format-Seconds $_[5])" })
+    $leftOut = @($creeps | Where-Object { -not $_[5] } | ForEach-Object { Get-CreepPhrase -Match $Match -Creep $_ })
+    $creeps | Where-Object { $_[5] -eq 'flying' } | ForEach-Object { "Its shot at $(Get-CreepPhrase -Match $Match -Creep $_) is in the air already." }
 
     if ($later) {
         "After that, it wants $(Join-Words -Words $later): it expects the most in all from this order."
