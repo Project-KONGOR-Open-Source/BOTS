@@ -57,9 +57,14 @@ local function PutHero(position, itemNames)
         WaitFor(itemName, 5, function() return hero:FindItemInInventory(itemName)[1] ~= nil end)
     end
 
+    -- An Earlier Check Can Have Used An Item Of This Kind
+    Testing.Refresh(heroID)
     Testing.SetPosition(heroID, position.x, position.y)
     Replace(object.map, 'GetCreepMeeting', function() return Vector3.Create(position.x, position.y) end)
     coroutine.yield()
+
+    -- The Well Would Still Heal The Hero For A While
+    Testing.ClearStates(heroID)
     coroutine.yield()
 
     return hero, heroID
@@ -187,7 +192,6 @@ function checks.Uses_An_Item_At_A_Tree_In_Time()
     Replace(object.farming, 'Act', function() return false end)
     Replace(object.health, 'IsGoingHome', function() return false end)
 
-    -- The Well Still Heals The Hero For A Moment, And More At A Higher Level
     LowerHealth(hero, heroID, hero:GetMaxHealth() / 2)
 
     for _ = 1, 100 do
@@ -197,6 +201,72 @@ function checks.Uses_An_Item_At_A_Tree_In_Time()
 
     swingDelay = 20000
     WaitFor('the item', 5, function() return hero:HasState('State_RunesOfTheBlight') end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hits_That_Land_Together_Count_As_One()
+    local hero, heroID = PutHero(arena, { 'Item_HealthPotion' })
+    local quietTime = 0
+
+    Replace(object.brain, 'Act', object.health.UseItem)
+    Replace(object.positioning, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
+    Replace(object.health, 'IsGoingHome', function() return false end)
+    object:Order(hero, 'Hold')
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+
+    -- Nobody Knows Of The Hits Before Any More
+    for _ = 1, 120 do
+        coroutine.yield()
+    end
+
+    for _ = 1, 2 do
+        Testing.DamageEntity(heroID, 10)
+        coroutine.yield()
+    end
+
+    quietTime = math.huge
+    WaitFor('the hero to drink', 0.6, function() return hero:HasState('State_HealthPotion') end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Does_Not_Use_An_Item_Again_While_It_Works()
+    local UseItem = object.health.UseItem
+    local tree = GetNearestTree(arena)
+    local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 300
+
+    for _, case in ipairs { { itemName = 'Item_RunesOfTheBlight', stateName = 'State_RunesOfTheBlight' }, { itemName = 'Item_HealthPotion', stateName = 'State_HealthPotion' } } do
+        local hero, heroID = PutHero(place, { case.itemName })
+        local charges, isWorking = 0, false
+
+        -- The Hero Stays Beside The Tree
+        Replace(object.positioning, 'GetPlace', function() return place end)
+        Replace(object.farming, 'Plan', function() return {} end)
+        Replace(object.farming, 'Act', function() return false end)
+        Replace(object.health, 'IsGoingHome', function() return false end)
+        Replace(object.positioning, 'GetQuietTime', function(duration) return duration end)
+        Replace(object.health, 'UseItem', function() return false end)
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+
+        -- Most Of The Health Is Still Missing Once This Has Worked
+        Testing.ApplyState(heroID, case.stateName, 4000)
+        Testing.SetToolCharges(heroID, 2)
+        coroutine.yield()
+        object.health.UseItem = UseItem
+
+        WaitFor('the hero to use ' .. case.itemName, 30, function()
+            local item = hero:FindItemInInventory(case.itemName)[1]
+            local left = item ~= nil and item:GetCharges() or 0
+            local isUsed = left < charges
+
+            if isUsed and isWorking then
+                error('the hero uses ' .. case.itemName .. ' while an earlier one still works')
+            end
+
+            charges, isWorking = left, hero:HasState(case.stateName)
+
+            return isUsed
+        end)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -245,7 +315,7 @@ function checks.Leaves_A_Tree_Alone_Where_It_Would_Die()
             end)
         end
 
-        -- The Well Still Heals The Hero For A Moment, But It Stays Weak
+        -- The Hero Stays Weak, However Much It Heals
         local function KeepWeak()
             if hero:GetHealth() > 61 then
                 Testing.DamageEntity(heroID, hero:GetHealth() - 60)
@@ -319,41 +389,54 @@ function checks.Tree_Can_Disappear_On_The_Way()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
-function checks.Tree_Can_Disappear_Before_The_Hero_Is_Free()
+function checks.Choice_Of_An_Item_Can_Come_To_Nothing()
+    local OrderItemEntity = object.OrderItemEntity
     local tree = GetNearestTree(arena)
-    local isGone = false
-
-    -- A Tree That Somebody Fells Has No Position Any More
+    local isGone, isChosen, isBusy = false, false, true
     local fellableTree = { GetPosition = function() return not isGone and tree:GetPosition() or nil end, IsValid = function() return true end }
+    local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 450
 
-    local hero, heroID = PutHero(tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 550, { 'Item_RunesOfTheBlight' })
-    local mistakes, orderCount = {}, 0
+    -- Whatever Happens Between The Choice And The Order, While The Hero Is Busy With A Swing
+    for _, case in ipairs {
+        { name = 'nothing happens', Happen = function() end, orderCount = 1 },
+        { name = 'its tree is gone', Happen = function() isGone = true end },
+        { name = 'it is used up', Happen = function(heroID) Testing.ClearToolCharges(heroID) end },
+        { name = 'it works already', Happen = function(heroID) Testing.ApplyState(heroID, 'State_RunesOfTheBlight', 5000) end }
+    } do
+        local hero, heroID = PutHero(place, { 'Item_RunesOfTheBlight' })
+        local orderCount, mistakes = 0, {}
 
-    Replace(HoN, 'GetTreesInRadius', function() return isGone and {} or { fellableTree } end)
-    Replace(object, 'OrderItemEntity', function() orderCount = orderCount + 1 end)
-    Replace(object.farming, 'Plan', function() return {} end)
-    Replace(object.farming, 'Act', function() return not isGone end)
-    Replace(object.health, 'IsGoingHome', function() return false end)
-    Replace(_G, 'Echo', function(text) table.insert(mistakes, text) end)
-    LowerHealth(hero, heroID, 60)
+        isGone, isBusy = false, true
 
-    -- The Hero Chooses The Tree While It Is Busy With Creeps, And Looks For Another One Only Now And Then
-    for waitingFrames = 10, 14 do
-        isGone = false
+        Replace(HoN, 'GetTreesInRadius', function()
+            isChosen = true
 
-        for _ = 1, waitingFrames do
-            coroutine.yield()
-        end
+            return isGone and {} or { fellableTree }
+        end)
 
-        isGone = true
+        Replace(object, 'OrderItemEntity', function(bot, item, target)
+            orderCount = orderCount + 1
+
+            return OrderItemEntity(bot, item, target == fellableTree and tree or target)
+        end)
+
+        Replace(object.farming, 'Plan', function() return {} end)
+        Replace(object.farming, 'Act', function() return isBusy end)
+        Replace(object.health, 'IsGoingHome', function() return false end)
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+        isChosen = false
+        WaitFor('the choice', 5, function() return isChosen end)
+        Replace(_G, 'Echo', function(text) table.insert(mistakes, text) end)
+        case.Happen(heroID)
+        isBusy = false
 
         for _ = 1, 10 do
             coroutine.yield()
         end
-    end
 
-    Expect('what was logged', table.concat(mistakes, ' '), '')
-    Expect('how often the hero was sent to a tree that is gone', orderCount, 0)
+        Expect('what was logged when ' .. case.name, table.concat(mistakes, ' '), '')
+        Expect('how often the hero uses the item when ' .. case.name, orderCount, case.orderCount or 0)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -378,6 +461,39 @@ function checks.Tree_Out_Of_Reach_Is_Given_Up()
     for _ = 1, 40 do
         coroutine.yield()
         Expect('whether the hero tries it again', IsUsingItem(), false)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Goes_On_Once_Its_Place_Is_Not_Deadly_Any_More()
+    -- Only The Second Hero Has So Little Health That It Goes Home In Any Case
+    for _, case in ipairs { { share = 0.8, isGoingHome = false }, { share = 0.1, isGoingHome = true } } do
+        local hero, heroID = PutHero(arena, {})
+        local isDeadly = false
+
+        Replace(object.brain, 'Act', function() end)
+        Replace(object.positioning, 'IsDeadly', function() return isDeadly end)
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * case.share)
+        isDeadly = true
+        WaitFor('the hero to go home', 2, function() return object.health.IsGoingHome() end)
+        isDeadly = false
+
+        for _ = 1, 10 do
+            coroutine.yield()
+        end
+
+        Expect('whether a hero with a share of its health of ' .. case.share .. ' still goes home', object.health.IsGoingHome(), case.isGoingHome)
+
+        -- This Would Not Be Enough To Set Out
+        Testing.Refresh(heroID)
+        Testing.DamageEntity(heroID, hero:GetMaxHealth() * 0.4)
+
+        for _ = 1, 10 do
+            coroutine.yield()
+        end
+
+        Expect('whether it does so with ' .. hero:GetHealth() .. ' health', object.health.IsGoingHome(), case.isGoingHome)
     end
 end
 
@@ -460,31 +576,184 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Does_Not_Run_Away_From_Its_Home()
     local well = GetWell():GetPosition()
-    local hero, heroID = PutHero(arena, {})
-    local health = hero:GetMaxHealth() * 0.3
-    local homeward = Vector3.Normalize(well - arena)
 
-    -- Somebody Chases The Hero, And Somebody Else Hits It Once Unless It Goes Back
-    Replace(object.brain, 'Act', function() end)
-    Replace(object.positioning, 'IsDeadly', function() return true end)
-    Replace(HoN, 'GetPathLength', function(from, to) return Vector3.Distance2D(from, to) end)
+    -- While Somebody Chases The Hero, It Would Die On Every Way
+    for _, case in ipairs { { isChased = false, hitShare = 0.2 }, { isChased = true, hitShare = 0.5 } } do
+        local hero, heroID = PutHero(arena, {})
+        local health = hero:GetMaxHealth() * 0.3
+        local homeward = Vector3.Normalize(well - arena)
 
-    Replace(object.positioning, 'GetDamageOnWay', function(from, to)
-        local way = Vector3.Normalize(to - from)
-        local isStart = Vector3.Distance2D(from, hero:GetPosition()) < 1
-        local damage = health * (Vector3.Distance2D(from, to) / 3600 + (isStart and way.x * homeward.x + way.y * homeward.y > -0.1 and 0.2 or 0))
+        -- The Longer The Way, The More The Hero Is Hit, And Once More Unless It Goes Back
+        Replace(object.brain, 'Act', function() end)
+        Replace(object.positioning, 'IsDeadly', function() return true end)
+        Replace(object.positioning, 'IsChased', function() return case.isChased end)
+        Replace(HoN, 'GetPathLength', function(from, to) return Vector3.Distance2D(from, to) end)
 
-        return damage, damage
-    end)
+        Replace(object.positioning, 'GetDamageOnWay', function(from, to)
+            local way = Vector3.Normalize(to - from)
+            local isStart = Vector3.Distance2D(from, hero:GetPosition()) < 1
+            local damage = health * (Vector3.Distance2D(from, to) / 3600 + (isStart and way.x * homeward.x + way.y * homeward.y > -0.1 and case.hitShare or 0))
 
-    object:Order(hero, 'Hold')
-    LowerHealth(hero, heroID, health)
-    WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+            return case.isChased and math.huge or damage, damage
+        end)
 
-    local wayPoint = object.health.GetWayHome()
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, health)
+        WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
 
-    if Vector3.Distance2D(wayPoint, well) > Vector3.Distance2D(hero:GetPosition(), well) then
-        error('the hero runs to a place that is ' .. Vector3.Distance2D(wayPoint, well) - Vector3.Distance2D(hero:GetPosition(), well) .. ' farther away from its home')
+        local added = Vector3.Distance2D(object.health.GetWayHome(), well) - Vector3.Distance2D(hero:GetPosition(), well)
+
+        if added > 0 then
+            error('the hero runs to a place that is ' .. added .. ' farther away from its home' .. (case.isChased and ' while somebody chases it' or ''))
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Chased_Hero_Does_Not_Turn_Back()
+    local well = GetWell():GetPosition()
+
+    -- Somebody Begins To Chase The Hero In The Middle Of A Detour, Or At The End Of One
+    for _, share in ipairs { 0.5, 1 } do
+        local hero, heroID = PutHero(arena, {})
+        local isChased = false
+
+        Replace(object.brain, 'Act', function() end)
+        Replace(object.positioning, 'IsDeadly', function() return true end)
+        Replace(object.positioning, 'IsChased', function() return isChased end)
+        Replace(HoN, 'GetPathLength', function(from, to) return Vector3.Distance2D(from, to) end)
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+
+        local start = hero:GetPosition()
+        local homeward = Vector3.Normalize(well - start)
+
+        -- At First, The Hero Can Only Get Away If It Goes Back, And Then It Would Die On Every Way
+        Replace(object.positioning, 'GetDamageOnWay', function(from, to)
+            local way = Vector3.Normalize(to - from)
+            local isBlocked = Vector3.Distance2D(from, start) < 1 and way.x * homeward.x + way.y * homeward.y > -0.5
+
+            return (isChased or isBlocked) and math.huge or 0, isChased and 100 or 0
+        end)
+
+        WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+
+        local detour = object.health.GetWayHome() - start
+
+        Expect('whether the hero goes back at first', detour.x * homeward.x + detour.y * homeward.y < 0, true)
+        Testing.SetPosition(heroID, start.x + detour.x * share, start.y + detour.y * share)
+        isChased = true
+
+        for _ = 1, 15 do
+            coroutine.yield()
+            object.health.GetWayHome()
+        end
+
+        local position = hero:GetPosition()
+        local wayPoint = object.health.GetWayHome()
+        local came, way = Vector3.Normalize(detour), Vector3.Normalize(wayPoint - position)
+
+        if Vector3.Distance2D(wayPoint, well) > Vector3.Distance2D(position, well) then
+            error('the hero goes on to a place that is farther away from its home after a share of its detour of ' .. share)
+        elseif came.x * way.x + came.y * way.y < -0.5 then
+            error('the hero turns back by ' .. math.deg(math.acos(came.x * way.x + came.y * way.y)) .. ' degrees after a share of its detour of ' .. share)
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Chased_Hero_Can_Go_Aside()
+    local well = GetWell():GetPosition()
+    local away = Vector3.Normalize(arena - well)
+
+    -- A Step To The Side Leads Farther Away From Its Home, The Nearer The Hero Is To That
+    for _, distance in ipairs { Vector3.Distance2D(arena, well), 4000, 2000 } do
+        local place = well + away * distance
+        local hero, heroID = PutHero(place, {})
+
+        Replace(object.brain, 'Act', function() end)
+        Replace(object.positioning, 'IsDeadly', function() return true end)
+        Replace(object.positioning, 'IsChased', function() return true end)
+        Replace(HoN, 'GetPathLength', function(from, to) return Vector3.Distance2D(from, to) end)
+
+        -- The Hero Would Die On Every Way That Leads Nearer To Its Home
+        Replace(object.positioning, 'GetDamageOnWay', function(from, to)
+            local isBlocked = Vector3.Distance2D(from, hero:GetPosition()) < 1 and Vector3.Dot(Vector3.Normalize(to - from), away) < -0.5
+
+            return isBlocked and math.huge or 0, isBlocked and 100 or 0
+        end)
+
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+        WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+
+        local start = hero:GetPosition()
+        local wayPoint = object.health.GetWayHome()
+
+        Expect('whether the hero goes aside instead of dying ' .. distance .. ' away from its home', Vector3.Dot(Vector3.Normalize(wayPoint - start), away) > -0.1, true)
+
+        -- The Hero Still Does So On Its Way There
+        Testing.SetPosition(heroID, start.x + (wayPoint.x - start.x) * 0.5, start.y + (wayPoint.y - start.y) * 0.5)
+
+        for _ = 1, 15 do
+            coroutine.yield()
+            object.health.GetWayHome()
+        end
+
+        Expect('how far from the end of its detour the hero turns, ' .. distance .. ' away from its home', Vector3.Distance2D(object.health.GetWayHome(), wayPoint), 0)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Chased_Hero_Walks_Around_A_Tower()
+    local well = GetWell():GetPosition()
+    local typeName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee'
+    local tower
+
+    -- The Tower Of The Enemy On The Middle Lane That Is The Nearest To The Hero's Home
+    for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, buildings + alive)) do
+        local position = building:GetPosition()
+
+        if building:IsTower() and building:GetTeam() == GetEnemyTeam() and Vector3.Distance2D(object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', position)), position) < 700 and (tower == nil or Vector3.Distance2D(position, well) < Vector3.Distance2D(tower, well)) then
+            tower = position
+        end
+    end
+
+    local away = Vector3.Normalize(tower - well)
+    local place = tower + away * 900
+
+    for _, health in ipairs { 120, 240 } do
+        local hero, heroID = PutHero(place, {})
+        local Act = object.brain.Act
+
+        -- The Tower Stands Between The Hero And Its Home, And A Creep Attacks The Hero From Behind
+        Replace(object.brain, 'Act', function() end)
+        object:Order(hero, 'Hold')
+
+        local creepID = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), place.x + away.x * 150, place.y + away.y * 150)
+
+        WaitFor('the creep to chase the hero', 8, function()
+            Testing.OrderAttack(creepID, heroID)
+
+            return object.positioning.IsChased()
+        end)
+
+        LowerHealth(hero, heroID, health)
+        object.brain.Act = Act
+
+        for index = 1, 200 do
+            if index % 10 == 1 then
+                Testing.OrderAttack(creepID, heroID)
+            end
+
+            coroutine.yield()
+
+            if not hero:IsAlive() then
+                error('the hero with ' .. health .. ' health has died ' .. Vector3.Distance2D(hero:GetPosition(), tower) .. ' away from the tower')
+            end
+        end
+
+        Testing.Delete(creepID)
     end
 end
 

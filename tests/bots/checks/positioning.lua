@@ -370,6 +370,8 @@ function checks.Creep_That_Attacks_The_Hero_Goes_Along_With_It()
     object:Order(hero, 'Hold')
     place = hero:GetPosition()
 
+    Expect('whether somebody chases the hero while it is alone', object.positioning.IsChased(), false)
+
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Melee', place + north * 150)
 
     WaitFor('the creep to attack the hero', 5, function()
@@ -388,7 +390,12 @@ function checks.Creep_That_Attacks_The_Hero_Goes_Along_With_It()
 
     Expect('how much less damage the hero takes when it runs away from the creep', near - away, 0)
     Expect('whether it takes any', away > 0, true)
+    Expect('whether the creep chases the hero', object.positioning.IsChased(), true)
     Testing.Delete(creepID)
+    WaitUntil(HoN.GetGameTime() + 1000)
+    Expect('whether somebody still does so a moment later', object.positioning.IsChased(), true)
+    WaitUntil(HoN.GetGameTime() + 2000)
+    Expect('whether somebody still does so in the end', object.positioning.IsChased(), false)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -407,6 +414,9 @@ function checks.Shot_In_The_Air_Counts_As_A_Hit()
             end
         end
     end)
+
+    -- A Tower Hits The Hero Only As Long As That Stays
+    Expect('whether the tower chases the hero', object.positioning.IsChased(), false)
 
     local _, damage = object.attack.GetDamage(tower, hero)
 
