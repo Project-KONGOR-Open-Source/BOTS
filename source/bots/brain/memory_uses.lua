@@ -3,7 +3,7 @@
 -- Gives Each Enemy That "memory.lua" Knows The Function "IsReady(typeName)", Which Returns Whether The Hero Can Use This Ability Or This Item, As Far As The Team Knows
 -- It Is FALSE If The Hero Is Too Low For The Ability, Or If A Use Was Seen And Even The Shortest Cooldown That It Can Have Had Is Not Over; Whoever Saw Nothing Knows Nothing, So It Is TRUE Then
 --
--- From "memory.lua", This File Takes "enemies" With The Fields "unit", "level", And "items" Of Each Enemy
+-- From "memory.lua", This File Takes "enemies" With The Fields "unit", "level", "abilities", And "items" Of Each Enemy
 -- From "memory_traces.lua", It Takes "GetTraces", Which Tells What A Use Leaves Behind, And From "memory_cooldowns.lua" How Soon Something Can Be Used Again
 -- "UpdateUses" Looks At Everything Again, And The Team's Brain Calls It In Every Frame After "Update"
 --
@@ -27,9 +27,6 @@ local enemyTeam = object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneT
 -- Projectiles Can Be Gone After A Few Frames, But States Stay Longer
 local stateInterval = 100
 local nextStateTime, lastStateTime = 0, 0
-
--- The Places Of A Hero's Abilities In Its Definition
-local lastAbilitySlot = 8
 
 -- What Only This File Knows Of Each Enemy, By The Name Of The Hero
 local users = {}
@@ -143,16 +140,13 @@ local function AddThing(user, typeName, isItem)
 end
 
 local function AddUser(typeName, enemy)
-    local attributes = HoN.GetDefinition(typeName).attributes
     local user = { enemy = enemy, items = {}, level = 0, things = {}, scene = { entries = {}, time = 0 } }
 
     -- The Last State That Has Brought Each Modifier, Also After Its End
     user.states = {}
 
-    for slot = 0, lastAbilitySlot do
-        if (attributes['inventory' .. slot] or '') ~= '' then
-            AddThing(user, attributes['inventory' .. slot], false)
-        end
+    for _, name in ipairs(enemy.abilities) do
+        AddThing(user, name, false)
     end
 
     function enemy.IsReady(thingName)

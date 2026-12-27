@@ -3,12 +3,14 @@
 -- "GetEnemy" Returns What The Team Knows Of The Hero With This Name On The Other Team, Or Nothing If There Is None; The Table Stays The Same And Changes In Every Frame, And Nobody Else May Change It:
 --     position        Where It Was Last Seen, Or Its Well, Where It Begins And Where It Comes Back To Life
 --     time            When That Was, On The Clock Of "HoN.GetGameTime"; For A Dead Hero, When It Will Be Back, Which Is Still To Come
+--                     So A Dead Hero Is Already Told To Be At Its Well, And Whoever Asks Where An Enemy Is Has To Ask "isDead" First
+--     placeOfDeath    Where It Was Last Before It Died, If Something Can Have Brought It Back There Instead Of At Its Well, Or Nothing; Is There Until It Is Seen
 --     health, mana    What It Had Then, Or Nothing Before It Was Seen For The First Time; A Dead Hero Comes Back With The Most That It Can Have
 --     level           Its Level At The Moment, Which The Scoreboard Shows To Everybody
 --     items           The Names Of The Items That It Was Last Seen With, In A New Table Whenever They Are Others
 --     isDead          Whether It Is Dead, Which The Scoreboard Shows As Well
 --     unit            The Unit That The Team Takes For The Hero, Or Nothing While None Is In Sight
---     GetReach(time)  How Far From "position" It Can Be At That Time, In Game Units; "math.huge" On A Map Without Wells, Where Nobody Knows Where A Hero Begins Or Comes Back, Until It Is Seen
+--     GetReach(time)  How Far From "position" It Can Be At That Time, In Game Units, With "placeOfDeath" Within It; "math.huge" On A Map Without Wells, Where Nobody Knows Where A Hero Begins Or Comes Back, Until It Is Seen
 --     IsReady(typeName)
 --                     Whether It Can Use This Ability Or This Item, As "memory_uses.lua" Tells
 --
@@ -16,13 +18,15 @@
 -- "Update" Looks At Everything Again, And The Team's Brain Calls It In Every Frame
 --
 -- All Of This Is What The Team Sees, Or What The Scoreboard Shows To Everybody; Nobody May Learn Here What No Player Of The Team Could Know
--- This File Takes Nothing From "memory_uses.lua", Which Is Built On It
+-- From "knowledge.lua", This File Takes Whom An Ability Or An Item Can Bring Back To Life, And From Which Level On; It Takes Nothing From "memory_uses.lua", Which Is Built On It
 --
 -- The Reach Counts The Highest Speed That The Hero Had Shortly Before It Went Out Of Sight, And Neither A Blink, Nor A Sprint That It Begins Later, Nor The Way Home With An Item
 -- Nobody Can Tell A Hero From Its Copies By Looking, So The Team Takes Any Of Them For The Hero, And Follows It Until Another One Appears Or Does What No Copy Can
 -- A Hero That Plays Twice On The Same Team Is Remembered Like One
+-- An Item That Nobody Saw Can Bring A Hero Back Where It Died, And Then It Is Told To Be At Its Well Until It Is Seen
 
 local object = getfenv(0).object
+local knowledge = object.knowledge
 
 object.memory = { enemies = {} }
 
@@ -30,12 +34,16 @@ local memory = object.memory
 local enemies = memory.enemies
 
 local huge, max, min = math.huge, math.max, math.min
+local Distance2D = Vector3.Distance2D
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local buildings, heroes, alive = 0x02, 0x04, 0x20
 
 local everywhere = Vector3.Create()
 local enemyTeam = object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
+
+-- The Places Of A Hero's Abilities In Its Definition
+local lastAbilitySlot = 8
 
 -- Items Seldom Change
 local itemInterval = 500
@@ -54,7 +62,8 @@ local function FindWell()
 end
 
 local function AddEnemy(typeName, time)
-    local usualSpeed = tonumber(HoN.GetDefinition(typeName).attributes.movespeed) or 0
+    local attributes = HoN.GetDefinition(typeName).attributes
+    local usualSpeed = tonumber(attributes.movespeed) or 0
 
     -- Where A Hero Went Before Anybody Looked Is Unknown, But When The Clock Began It Was At Its Well
     local enemy = { position = well or everywhere, isAnywhere = well == nil, time = HoN.GetMatchTime() > 0 and 0 or time, items = {}, isDead = false }
@@ -66,17 +75,60 @@ local function AddEnemy(typeName, time)
     -- The Units That Look Like The Hero And Were In Sight In The Last Frame, Each With Whether It Has Turned Out To Be A Copy
     enemy.isCopy = {}
 
+    -- What It Can Do, Which Everybody Can Look Up
+    enemy.abilities = {}
+
+    for slot = 0, lastAbilitySlot do
+        if (attributes['inventory' .. slot] or '') ~= '' then
+            table.insert(enemy.abilities, attributes['inventory' .. slot])
+        end
+    end
+
     function enemy.GetReach(reachTime)
-        if reachTime <= enemy.time then
-            return 0
+        local way = max(0, reachTime - enemy.time) / 1000 * max(enemy.formerSpeed, enemy.speed)
+
+        if enemy.isAnywhere and reachTime > enemy.time then
+            return huge
+        elseif enemy.placeOfDeath ~= nil then
+            return Distance2D(enemy.position, enemy.placeOfDeath) + enemy.reachAtDeath + way
         end
 
-        return enemy.isAnywhere and huge or (reachTime - enemy.time) / 1000 * max(enemy.formerSpeed, enemy.speed)
+        return way
     end
 
     enemies[typeName] = enemy
 
     return enemy
+end
+
+-- Returns Whether One Of These Abilities Or Items Of A Hero Can Bring Another One, Or The Hero Itself, Back To Life Where It Died
+local function CanBringBack(names, owner, enemy)
+    for _, name in ipairs(names) do
+        -- Nobody Can Say What This One Does Yet
+        if not knowledge.IsRead(name) then
+            return true
+        end
+
+        local reading = knowledge.Read(name)
+        local isHighEnough = reading and (reading.requiredLevel == nil or owner.level >= reading.requiredLevel[1])
+
+        if isHighEnough and (reading.bringsBack == 'allies' or reading.bringsBack == 'self' and owner == enemy) then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Returns Whether A Hero Can Come Back Where It Died, By Something That It Has Or That An Ally Of It Has, As Far As The Team Knows
+local function CanReturnOnTheSpot(enemy)
+    for _, other in pairs(enemies) do
+        if CanBringBack(other.abilities, other, enemy) or CanBringBack(other.items, other, enemy) then
+            return true
+        end
+    end
+
+    return false
 end
 
 -- Takes From The Heroes Themselves Only What The Scoreboard Shows, Because Their Other Answers Would Tell Them From Their Copies
@@ -97,6 +149,11 @@ local function ReadScoreboard(time)
         enemy.level = hero:GetLevel()
 
         if not hero:IsAlive() then
+            if not enemy.isDead then
+                enemy.lastPosition, enemy.reachAtDeath = enemy.position, enemy.GetReach(time)
+                enemy.placeOfDeath = CanReturnOnTheSpot(enemy) and enemy.lastPosition or nil
+            end
+
             enemy.isDead = true
             enemy.position, enemy.isAnywhere, enemy.time = well or enemy.position, well == nil, time + hero:GetRemainingRespawnTime()
             enemy.health, enemy.mana = enemy.maxHealth, enemy.maxMana
@@ -105,6 +162,9 @@ local function ReadScoreboard(time)
             enemy.isDead = false
             enemy.time = min(enemy.time, time)
             enemy.returnTime = time
+
+            -- An Ally Can Have Learned Something Meanwhile
+            enemy.placeOfDeath = enemy.placeOfDeath or CanReturnOnTheSpot(enemy) and enemy.lastPosition or nil
         end
     end
 end
@@ -149,7 +209,7 @@ end
 local function LookAtEnemy(enemy, time)
     local unit = enemy.unit
 
-    enemy.position, enemy.isAnywhere, enemy.time = unit:GetPosition(), false, time
+    enemy.position, enemy.isAnywhere, enemy.time, enemy.placeOfDeath = unit:GetPosition(), false, time, nil
     enemy.health, enemy.mana = unit:GetHealth(), unit:GetMana()
 
     if time >= enemy.nextSpeedTime then

@@ -173,6 +173,23 @@ local function RunUse(changed, this, reading, start, levels)
     end
 end
 
+-- Returns Whom A Script Brings Back To Life Where They Died: The Hero Itself, Or Others
+local function FindReturn(children)
+    local found
+
+    for _, node in ipairs(children) do
+        local returning = FindReturn(node.children)
+
+        if node.name:lower() == 'setrespawnposition' then
+            returning = (node.attributes.target or ''):lower() == 'source_entity' and 'self' or 'allies'
+        end
+
+        found = found == 'allies' and found or returning or found
+    end
+
+    return found
+end
+
 -- Returns The Abilities Whose Cooldowns A State Can Shorten Or End For The Unit That Has It, Like The Field "shortens" Of A Reading
 local function ReadShortened(typeName)
     local definition = GetDefinition(typeName)
@@ -265,6 +282,10 @@ local function ReadAbility(typeName, keys, proxies, given)
                 return ReadAbility(typeName, keys, proxies, walk.gives)
             end
         end
+    end
+
+    for _, event in pairs(changed.events) do
+        reading.bringsBack = reading.bringsBack == 'allies' and reading.bringsBack or FindReturn(event.children) or reading.bringsBack
     end
 
     MarkRemovals(walk)

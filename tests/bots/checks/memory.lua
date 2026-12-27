@@ -1227,3 +1227,35 @@ function checks.Projectile_That_Carries_Its_Hero_Is_Dated_Back()
     ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 4000)
     Testing.KillNeutrals()
 end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Enemy_Can_Come_Back_Where_It_Died()
+    local own, enemy = BeginDuel(6)
+
+    -- Nothing That It Has Brings It Back On The Spot
+    Testing.Kill(enemy.entityID)
+    LeaveAlone(own, enemy)
+    ExpectWithin('how far from its well it can be when it comes back', Remember(enemy).GetReach(Remember(enemy).time), 0, rounding)
+    ComeBack(own, enemy)
+
+    Give(enemy, 'Item_Revive')
+
+    local place = FindTruth(enemy)
+
+    Testing.Kill(enemy.entityID)
+    LeaveAlone(own, enemy)
+    WaitFor('its return', 10, function() return enemy.hero:IsAlive() end)
+
+    for _ = 1, 40 do
+        coroutine.yield()
+
+        local memory, truth = Remember(enemy), FindTruth(enemy)
+
+        ExpectWithin('how far from the place of its death it is', Vector3.Distance2D(truth, place), 0, 100)
+        ExpectWithin('how far from its remembered place it is', Vector3.Distance2D(truth, memory.position), 0, memory.GetReach(HoN.GetGameTime()) + rounding)
+    end
+
+    -- Whoever Sees It Knows Where It Is
+    ComeBack(own, enemy, Vector3.Create(place.x, place.y))
+    ExpectWithin('how far it can be from where it is seen', Remember(enemy).GetReach(HoN.GetGameTime()), 0, rounding)
+end

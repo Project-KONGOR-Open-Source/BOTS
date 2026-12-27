@@ -15,6 +15,7 @@
 --     ignoresCooldown TRUE If It Can Be Used Although Its Cooldown Runs, As Many Can That Are Used A Second Time
 --     shortens        A Set Of The Abilities Whose Cooldowns It Can Shorten Or End, With "any" In It Where That Can Be All That The Hero Has
 --     brings          The Modifiers That It Lets Hold Without Anybody Seeing It, By A Hidden State Or By A Script, Each With How Long After The Use That Can Be, Which Is "math.huge" If Nobody Knows
+--     bringsBack      Whom It Can Bring Back To Life Where They Died, "self" Or "allies", Or Nothing
 --     modifiers       A Set Of The Modifiers That Would Change Any Of This, Which "Read" Takes As Its Second Parameter To Tell What It Does With Them
 --                     With One That Brings A Second Use, "target" Still Means The Unit That The First Use Was On
 --                     One That Has No Effect But Makes Such A Modifier Hold For Others Has "modifierkey" In "unread"
