@@ -59,6 +59,7 @@
 --     removes         The Type Of States That Are Dispelled
 --     unit            The Name Of The Definition Of A Summoned Unit, Whose Own Attacks And Abilities Are Not Told; "count" Is How Many Come
 --     isIllusion      TRUE For A Summoned Copy Of A Hero
+--     canAct          TRUE If Such A Copy Can Use Abilities, Or Goes On With What The Hero Was About To Do
 --     trigger         What Sets It Off If It Does Not Come From The Use: "always", "attack", "attacked", "hitting" With An Attack Or A Spell, "hit" By One, "damage", "damaged", "kill", "death", Or The Name Of Another Event Without Its "on"
 --     within          For How Long After The Use The Trigger Counts
 --     isByDeath       TRUE If It Only Comes When Something Has Died, Such As A Trap That Somebody Has Stepped On, Of Which Nobody Knows The Time Without "within"

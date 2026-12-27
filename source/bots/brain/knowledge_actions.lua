@@ -249,7 +249,8 @@ end
 
 local function SummonCopies(node, environment)
     local place = GetTarget(node, environment)
-    local effect = { isIllusion = true }
+    local canAct = node.name:lower() == 'spawnmimic' or node.attributes.inheritactions == 'true'
+    local effect = { isIllusion = true, canAct = canAct or nil }
 
     Put(effect, 'count', ReadValue(node.attributes.count, node, environment) or MakeValue(1))
     Put(effect, 'duration', ReadLifetime(node, environment, ReadValue(node.attributes.lifetime, node, environment)) or { known = MakeList(0), unknown = { removal = false } })

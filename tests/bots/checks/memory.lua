@@ -1186,6 +1186,82 @@ function checks.Known_Copy_That_Comes_Back_Is_Not_Taken_For_The_Hero()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
+function checks.Known_Hero_That_Hides_Leaves_Nobody_Else_To_Follow()
+    local own, enemy = BeginDuel(6)
+    local place = Give(enemy, 'Item_ManaBurn2')
+    local outOfSight = Vector3.Create(farther.x + 2000, farther.y)
+
+    for round = 1, 6 do
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+        ComeBack(own, enemy)
+        MakeCopies(enemy, place)
+
+        local copyIDs = FindCopies(enemy)
+
+        -- It Gives Itself Away Beside Its Copies, Or Alone Before They Come Into Sight
+        PutCopies(enemy, copyIDs, round % 2 == 0 and Vector3.Create(beside.x + 700, beside.y) or outOfSight, round % 2 == 0 and 3 or 1)
+        Use(enemy, 0, enemy.abilities[0], own)
+        coroutine.yield()
+        PutCopies(enemy, copyIDs, outOfSight, 1)
+        WaitFor('the use to be over', 5, function() return enemy.hero:GetActionState() ~= 'Casting' end)
+        coroutine.yield()
+        PutCopies(enemy, copyIDs, Vector3.Create(beside.x + 700, beside.y), 3)
+        Expect('whether the team follows the hero in round ' .. round, Remember(enemy).unit == enemy.hero, true)
+
+        local last = FindTruth(enemy)
+
+        Testing.ApplyState(enemy.entityID, 'State_Pet_Stealth', 60000)
+        WaitFor('the hero to hide', 5, function() return not IsInSight(enemy) end)
+        coroutine.yield()
+        Expect('whether the team takes a copy for the hero in round ' .. round, Remember(enemy).unit ~= nil, false)
+        ExpectWithin('how far from where it hid the hero is remembered in round ' .. round, Vector3.Distance2D(Remember(enemy).position, last), 0, rounding)
+
+        -- Whoever Comes Into Sight Later Can Be The Hero Again, Because Nobody Has Watched It
+        PutCopies(enemy, copyIDs, outOfSight, 0)
+        PutCopies(enemy, copyIDs, Vector3.Create(beside.x + 700, beside.y), 2)
+        Expect('whether the team takes one of them for the hero in round ' .. round, Remember(enemy).unit ~= nil, true)
+        DeleteCopies(enemy)
+        Testing.ClearStates(enemy.entityID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Copy_That_Can_Act_Does_Not_Pass_For_The_Hero()
+    local own, enemy = BeginDuelWith('Hero_Circe', 6)
+
+    for round = 1, 3 do
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+        ComeBack(own, enemy)
+
+        -- The Hero Hides, And Its Copy Goes On With What It Was About To Do
+        local place = FindTruth(own)
+
+        Testing.OrderTool(enemy.entityID, 2, enemy.entityID, beside.x, beside.y)
+        Testing.OrderTool(enemy.entityID, 0, own.entityID, place.x, place.y)
+
+        local copy = WaitFor('a copy that acts', 5, function()
+            local unit = Remember(enemy).unit
+
+            return unit ~= nil and unit ~= enemy.hero and unit:GetActionState() == 'Casting' and unit
+        end)
+
+        Testing.ApplyState(enemy.entityID, 'State_Pet_Stealth', 60000)
+        coroutine.yield()
+        Testing.SetPosition(enemy.entityID, beside.x + 700, beside.y)
+        WaitUntil(HoN.GetGameTime() + 1500)
+        Expect('whether the copy is still in sight in round ' .. round, copy:GetPosition() ~= nil, true)
+        Testing.ClearStates(enemy.entityID)
+        WaitFor('the hero to come into sight', 5, function() return IsInSight(enemy) end)
+        WaitUntil(HoN.GetGameTime() + 200)
+        DeleteCopies(enemy)
+        coroutine.yield()
+        Expect('whether the team follows the hero once the copy is gone in round ' .. round, Remember(enemy).unit == enemy.hero, true)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
 function checks.Copy_Of_A_Dead_Hero_Is_Not_Taken_For_It_Later()
     local own, enemy = BeginDuel(6)
     local place = Give(enemy, 'Item_ManaBurn2')

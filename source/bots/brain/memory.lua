@@ -11,6 +11,7 @@
 --     isDead          Whether It Is Dead, Which The Scoreboard Shows As Well
 --     unit            The Unit That The Team Takes For The Hero, Or Nothing While None Is In Sight
 --     guessTime       When The Team Last Had To Guess Which Of Several Units Is The Hero
+--     isKnown         Whether "unit" Has Given Itself Away As The Hero, By Something That No Copy Can Do, And The Team Has Not Lost Sight Of It Since
 --     GetReach(time)  How Far From "position" It Can Be At That Time, In Game Units, With "placeOfDeath" Within It; "math.huge" On A Map Without Wells, Where Nobody Knows Where A Hero Begins Or Comes Back, Until It Is Seen
 --     IsReady(typeName)
 --                     Whether It Can Use This Ability Or This Item, As "memory_uses.lua" Tells
@@ -19,10 +20,11 @@
 -- "Update" Looks At Everything Again, And The Team's Brain Calls It In Every Frame
 --
 -- All Of This Is What The Team Sees, Or What The Scoreboard Shows To Everybody; Nobody May Learn Here What No Player Of The Team Could Know
--- From "knowledge.lua", This File Takes Whom An Ability Or An Item Can Bring Back To Life, How Soon, And From Which Level On; It Takes Nothing From "memory_uses.lua", Which Is Built On It
+-- From "knowledge.lua", This File Takes Whom An Ability Or An Item Can Bring Back To Life, How Soon, From Which Level On, And Whether It Makes Copies That Can Act; It Takes Nothing From "memory_uses.lua", Which Is Built On It
 --
 -- The Reach Counts The Highest Speed That The Hero Had Shortly Before It Went Out Of Sight, And Neither A Blink, Nor A Sprint That It Begins Later, Nor The Way Home With An Item
 -- Nobody Can Tell A Hero From Its Copies By Looking, So The Team Takes Any Of Them For The Hero, And Follows It Until Another One Appears Close To It Or Does What No Copy Can
+-- A Hero That Can Make Copies Of Itself Which Can Act Never Gives Itself Away
 -- A Hero That Plays Twice On The Same Team Is Remembered Like One
 -- An Item That Nobody Saw Can Bring A Hero Back Where It Died, And Then It Is Told To Be At Its Well Until It Is Seen
 
@@ -79,6 +81,7 @@ local function AddEnemy(typeName, time)
     -- The Units That Look Like The Hero And Were In Sight In The Last Frame, Each With Whether It Has Turned Out To Be A Copy
     enemy.isCopy = {}
     enemy.guessTime = 0
+    enemy.isKnown = false
 
     -- What It Can Do, Which Everybody Can Look Up
     enemy.abilities = {}
@@ -133,6 +136,27 @@ local function CanReturnOnTheSpot(enemy)
     end
 
     return canReturn
+end
+
+-- Returns Whether A Copy Of A Hero Can Act Like The Hero, As Far As The Team Knows, Which Is Possible As Long As Something Was Not Read
+local function CanCopyAct(enemy)
+    for _, names in ipairs({ enemy.abilities, enemy.items }) do
+        for _, name in ipairs(names) do
+            if not knowledge.IsRead(name) then
+                return true
+            end
+
+            local reading = knowledge.Read(name)
+
+            for _, effect in ipairs(reading and reading.effects or {}) do
+                if effect.canAct then
+                    return true
+                end
+            end
+        end
+    end
+
+    return false
 end
 
 -- Takes From The Heroes Themselves Only What The Scoreboard Shows, Because Their Other Answers Would Tell Them From Their Copies
@@ -196,12 +220,17 @@ local function ChooseUnit(enemy, units, time)
         end
     end
 
-    for _, unit in ipairs(#units > 1 and units or {}) do
-        if unit:GetActionState() == 'Casting' or unit:IsChanneling() then
-            for _, other in ipairs(units) do
-                isCopy[other] = other ~= unit
-            end
+    enemy.isKnown = enemy.isKnown and chosen ~= nil
+
+    for _, unit in ipairs(units) do
+        if (unit:GetActionState() == 'Casting' or unit:IsChanneling()) and not CanCopyAct(enemy) then
+            chosen, enemy.isKnown = unit, true
         end
+    end
+
+    -- As Long As The Team Sees The Hero, Whatever Else Looks Like It Is A Copy
+    for _, unit in ipairs(enemy.isKnown and units or {}) do
+        isCopy[unit] = unit ~= chosen
     end
 
     for _, unit in ipairs(units) do
@@ -271,7 +300,7 @@ function memory.Update()
         local units = inSight[typeName] or {}
 
         if enemy.isDead then
-            enemy.unit, enemy.isCopy = nil, {}
+            enemy.unit, enemy.isCopy, enemy.isKnown = nil, {}, false
 
             -- Whoever Looks Like A Dead Hero Is A Copy, And Still Is One When The Hero Is Back
             for _, unit in ipairs(units) do

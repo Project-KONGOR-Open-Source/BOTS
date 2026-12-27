@@ -2001,6 +2001,30 @@ function checks.Reading_Tells_Which_Levels_The_Hero_Needs()
     Expect('the levels for an item', object.knowledge.Read('Item_PostHaste').requiredLevel, nil)
 end
 
+function checks.Reading_Tells_Which_Copies_Can_Act()
+    local function CanAct(typeName)
+        local canAct = false
+
+        for _, effect in ipairs(object.knowledge.Read(typeName).effects) do
+            canAct = canAct or effect.isIllusion and effect.canAct or false
+        end
+
+        return canAct
+    end
+
+    -- Used In The Place Of The Hero, Or By A Hero That Has Died
+    Expect('whether a copy of "Ability_Moira3" can act', CanAct('Ability_Moira3'), true)
+    Expect('whether a copy of "Ability_Deadlift4" can act', CanAct('Ability_Deadlift4'), true)
+
+    -- Goes On With What The Hero Was About To Do
+    Expect('whether a copy of "Ability_Circe3" can act', CanAct('Ability_Circe3'), true)
+    Expect('whether a copy of "Ability_Nomad2b" can act', CanAct('Ability_Nomad2b'), true)
+
+    -- Only Walks And Attacks
+    Expect('whether a copy of "Ability_Silhouette4" can act', CanAct('Ability_Silhouette4'), false)
+    Expect('whether a copy of "Item_ManaBurn2" can act', CanAct('Item_ManaBurn2'), false)
+end
+
 function checks.Nobody_Has_To_Ask_For_What_Was_Not_Read_Yet()
     Replace(HoN.GetTeamBotBrain(), 'readings', {})
 
