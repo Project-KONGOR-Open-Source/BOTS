@@ -163,6 +163,19 @@ local function TellSettled(now, isEnd)
     end
 end
 
+-- Ends What Was Decided About A Subject, After Which The Same Choice Is Told Again
+local function EndDecision(subject)
+    local decision = decisions[subject]
+
+    if decision ~= nil and decision.choice ~= nil then
+        if decision.changeCount > 0 then
+            TellCounted(subject, decision, HoN.GetGameTime())
+        end
+
+        decision.choice = nil
+    end
+end
+
 -- Returns Which Errors The Level Of The Bot Makes It Commit At A Creep, If Any: How Many Milliseconds Late Its Swing Begins, By How Many Percent Its Damage Is Higher Than It Takes It To Be, And By How Many Percent It Takes The Worth Of The Creep For Too High
 local function DescribeErrors(unit)
     local delay, damageError, judgementError = object.levels.GetErrors(unit)
@@ -386,6 +399,10 @@ function journal.NoteHealth(isGoingHome, isFleeing, item, expected, pending, Get
         return
     end
 
+    if not isGoingHome then
+        EndDecision('way')
+    end
+
     local choice = isFleeing and 'flee' or isGoingHome and 'home' or item ~= nil and 'use#' .. item.item:GetTypeName() or expected == nil and 'healthy' or 'stay'
 
     if expected == nil then
@@ -395,13 +412,16 @@ function journal.NoteHealth(isGoingHome, isFleeing, item, expected, pending, Get
     end
 end
 
--- Takes In Which Way Home The Hero Has Chosen, And What It Expects That To Cost
-function journal.NoteWay(isStraight, cost)
-    if not isOpen then
-        return
-    end
+local function DescribeWay(cost, damage)
+    -- A Hero That Is Chased Does Not Weigh The Ways That Lead Back, And Goes Straight Home If All Of Them Do
+    return 'cost:' .. (damage == huge and 'unknown' or Round(cost))
+end
 
-    journal.Note('way', isStraight and 'straight' or 'around', function() return 'cost:' .. Round(cost) end)
+-- Takes In Which Way Home The Hero Has Chosen, And What It Can Cost Until The Hero Is Some Way Nearer To Its Home, With How Much Damage It Takes On Average Until Then, Which Is Endless If Nobody Has Weighed That
+function journal.NoteWay(isStraight, cost, damage)
+    if isOpen then
+        journal.Note('way', isStraight and 'straight' or 'around', DescribeWay, cost, damage)
+    end
 end
 
 -----------------------------------------------------------------------------
@@ -765,6 +785,7 @@ local function TellDeath(now)
 
     -- What Led To The Death Comes Before It
     TellSettled(now, true)
+    EndDecision('way')
     wanted, wounds, formerKills = {}, {}, nil
     journal.Tell('death', function() return hurt ~= nil and 'hurt:' .. hurt or '' end)
 end
@@ -783,6 +804,11 @@ function journal.Update()
     end
 
     isOpen, lookedTime = object:IsDecisionLogOpen(), scene ~= nil and scene.time or nil
+
+    -- What Changes While Nobody Reads Is Not Noted
+    if not isOpen and next(decisions) ~= nil then
+        decisions = {}
+    end
 
     if hero == nil or not isOpen then
         wasAlive = false

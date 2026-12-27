@@ -560,14 +560,14 @@ function health.GetWayHome()
     end
 
     if formerCost == math.huge and wayCost == math.huge and leastAverage > formerAverage * turningShare then
-        wayPoint = formerPoint
+        wayPoint, leastAverage = formerPoint, formerAverage
     end
 
     if wayPoint ~= formerPoint then
         wayStart, detourWalk = position, bestWalk
     end
 
-    object.journal.NoteWay(wayPoint == well.position, wayCost)
+    object.journal.NoteWay(wayPoint == well.position, wayCost, leastAverage)
 
     return wayPoint
 end

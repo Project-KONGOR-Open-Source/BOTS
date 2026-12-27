@@ -984,6 +984,44 @@ function checks.Lost_Creep_Is_Not_Told_With_A_Hit_That_Only_Wounds_It()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Every_Way_Home_Is_Told_With_What_It_Can_Cost()
+    local hero, heroID = SendToArena(object)
+
+    -- Has The Hero Set Out For Its Home, And Returns What The Bot Writes About The Way
+    local function SetOut()
+        local Read = FollowLog(object)
+
+        PutBeforeHome(heroID)
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+
+        local text = WaitFor('the line about the way home', 5, function() return Read('way')[1] end)
+
+        Testing.Refresh(heroID)
+        WaitFor('the end of the way home', 5, function() return not object.health.IsGoingHome() end)
+
+        return text
+    end
+
+    local text = SetOut()
+
+    Expect('the way home', text:match('^way (%S+)'), 'straight')
+    Expect('what a quiet way home costs', GetValue(text, 'cost'), '0')
+    Expect('the same way home on the next journey', SetOut():match('^way (%S+)'), 'straight')
+
+    -- The Hero Dies On Every Way
+    Replace(object.positioning, 'GetDamageOnWay', function() return hero:GetMaxHealth() * 2, 10 end)
+    Expect('what a deadly way home costs', GetValue(SetOut(), 'cost'), 'death')
+
+    -- Whoever Is Chased Takes No Way That Leads Back, And Weighs None If All Of Them Do
+    Replace(object.health, 'GetWayHome', function()
+        object.journal.NoteWay(true, math.huge, math.huge)
+
+        return hero:GetPosition()
+    end)
+    Expect('what a way home costs that was not weighed', GetValue(SetOut(), 'cost'), 'unknown')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Two_Mistakes_Close_Together_Share_Their_Pictures()
     SendToArena(object)
     Replace(object.brain, 'Act', DoNothing)

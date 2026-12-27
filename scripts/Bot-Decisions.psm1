@@ -569,6 +569,20 @@ function Get-LevelSentence {
     if ($late + $damage + $distance + $judgement -eq 0) {
         return "plays at level $($Decision.Choice), without errors made on purpose."
     }
+# Returns What A Decision About The Way Home Says, Of Which The Bot Weighs Only The First Part, Where Whoever Is Near Can Still Reach The Hero
+function Get-WaySentence {
+    param([object] $Decision)
+
+    $way = $Decision.Choice -eq 'around' ? 'goes home around the danger' : 'goes straight home'
+
+    switch (Get-Field -Text $Decision.Text -Name 'cost') {
+        'unknown' { return "$way, because it is chased, and every other way leads back." }
+        'death'   { return "$way, and expects to die on the first part of the way." }
+        '0'       { return "$way, and expects to lose nothing on the first part of the way." }
+        default   { return "$way, which can cost it up to $(Format-Worth (ConvertTo-Number $_)) on the first part of the way." }
+    }
+}
+
 
     return "plays at level $($Decision.Choice), which makes it up to $(Format-Seconds $late) late, and wrong by up to $damage% about damage, $distance units about distances, and $judgement% about what something is worth."
 }
@@ -788,7 +802,7 @@ function Get-DecisionSentence {
         'creep'    { (Get-CreepSentence -Match $Match -Player $Player -Decision $Decision | Where-Object { $_ }) -join ' ' }
         'place'    { Get-PlaceSentence -Match $Match -Player $Player -Decision $Decision }
         'health'   { Get-HealthSentence -Decision $Decision }
-        'way'      { "takes the way home $($Decision.Choice -eq 'around' ? 'around the danger' : 'straight ahead'), and expects it to cost $(Format-Worth (ConvertTo-Number (Get-Field -Text $Decision.Text -Name 'cost')))." }
+        'way'      { Get-WaySentence -Decision $Decision }
         'lane'     { "goes to the $($Decision.Choice) lane." }
         'level'    { Get-LevelSentence -Decision $Decision }
         'items'    { "carries $($Decision.Choice -eq 'nothing' ? 'nothing' : (Join-Words -Words @($Decision.Choice -split ';' | ForEach-Object { $name, $charges = $_ -split ','; "$(Split-Name $name)$($charges ? " ($charges)" : '')" })))." }
