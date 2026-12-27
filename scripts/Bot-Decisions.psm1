@@ -415,7 +415,8 @@ function Get-ErrorPhrase {
     $misjudged = [int] [Math]::Round(100 - 10000 / (100 + [int] $damage))
 
     $parts = @(
-        [int] $delay -ne 0 ? "swing $(Format-Seconds $delay -Exact) late" : $null
+        # Less Than This Would Be Told As No Time At All
+        [int] $delay -ge 5 ? "swing $(Format-Seconds $delay -Exact) late" : $null
         $misjudged -ne 0 ? "judge its damage $([Math]::Abs($misjudged))% too $($misjudged -gt 0 ? 'low' : 'high')" : $null
         [int] $worth -ne 0 ? "judge the worth of the creep $([Math]::Abs([int] $worth))% too $([int] $worth -gt 0 ? 'high' : 'low')" : $null
     ) | Where-Object { $_ }
@@ -557,9 +558,15 @@ function Get-HealthSentence {
     $expected = Get-Field -Text $Decision.Text -Name 'expected'
     $itemWorth, $healed = (Get-Field -Text $Decision.Text -Name 'item') -split ','
 
-    # What Its Items Still Give It Is Part Of The Health That The Bot Goes By
+    # The Bot Goes By The Health That It Has Once Everything Has Landed That Is In The Air, And Once Its Items Have Worked
     $pending = Get-Field -Text $Decision.Text -Name 'pending'
-    $health = "$expected health$($pending ? " ($pending of it still to come from what it has used)" : '')"
+    $current = ((Get-Field -Text $Decision.Text -Name 'health') -split '/')[0]
+    $coming = $expected -and $current ? [int] $current - ([int] $expected - [int] $pending) : 0
+    $notes = @(
+        $coming -gt 1 ? "$coming damage by shots in the air is taken off" : $null
+        $pending ? "$pending of it is still to come from what it has used" : $null
+    ) | Where-Object { $_ }
+    $health = "$expected health$($notes ? " ($(Join-Words -Words $notes))" : '')"
 
     switch -Regex ($Decision.Choice) {
         '^healthy$' { return 'has nearly all of its health, and thinks neither of an item nor of the way home.' }
