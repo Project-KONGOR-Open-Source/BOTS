@@ -883,10 +883,6 @@ function checks.Chased_Hero_Goes_Straight_Home_Where_The_Walk_Bends()
     end)
 
     Expect('whether the enemy hero still chases the hero', object.positioning.IsChased(), true)
-
-    -- The Next Check Must Not Begin With A Hero That Is Chased
-    Testing.Kill(chaserID)
-    WaitFor('the end of the chase', 10, function() return not object.positioning.IsChased() end)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

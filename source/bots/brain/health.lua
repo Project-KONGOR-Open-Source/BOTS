@@ -449,7 +449,7 @@ local function GetCostOfWay(way, now, distance)
     end
 
     -- What Belongs To A Place, Like The Shots Of A Tower, Is Judged On The Walk Itself, But What Grows With Time, Like The Hits Of Whoever Goes Along With The Hero, Is Compared By Straight Lines
-    -- The Way Is One Behind The End Of A Detour, So The Walk Home Must Count As One Too, Or Every Bend In It Would Speak For A Detour
+    -- Behind The End Of A Detour The Way Is A Straight Line, So The Walk Home Must Count As A Straight Line Too, Or Every Bend In It Would Speak For A Detour
     if way == homeWalk then
         length = distance
     end

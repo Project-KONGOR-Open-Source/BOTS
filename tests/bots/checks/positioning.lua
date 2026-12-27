@@ -394,7 +394,8 @@ function checks.Creep_That_Attacks_The_Hero_Goes_Along_With_It()
     object:Order(hero, 'Hold')
     place = hero:GetPosition()
 
-    Expect('whether somebody chases the hero while it is alone', object.positioning.IsChased(), false)
+    -- An Earlier Check Can Have Ended In The Middle Of A Chase
+    WaitFor('nobody to chase the hero any more while it is alone', 5, function() return not object.positioning.IsChased() end)
 
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Melee', place + north * 150)
 
