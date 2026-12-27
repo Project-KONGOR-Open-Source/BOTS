@@ -114,6 +114,24 @@ function Get-JournalProblem {
     }
 }
 
+# Returns Where "Explain-Bot-Match.ps1" Tells A Part Of A Match Otherwise Than The Sentences And Counts Beside Its Logs, Which Were Written By Hand From What The Brain Weighs
+function Get-ExplanationProblem {
+    $matchPath = Join-Path $explanationsFolder 'match'
+
+    foreach ($kind in 'story', 'summary') {
+        $expected = @(Get-Content -LiteralPath "$matchPath.$kind.txt")
+        $told = @(& (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath "$matchPath.log" -Summary:($kind -eq 'summary'))
+
+        # After A Line That Is Missing Or Too Many, All Others Would Differ As Well
+        for ($index = 0; $index -lt [Math]::Max($expected.Count, $told.Count); $index++) {
+            if ($told[$index] -cne $expected[$index]) {
+                "match.$kind.txt:$($index + 1): expected ""$($expected[$index])"", got ""$($told[$index])"""
+                break
+            }
+        }
+    }
+}
+
 # Returns What The Checks Of A Match Reported, And What Else Went Wrong In It, Or Nothing While The Match Has To Go On
 function Get-MatchResult {
     param([object] $Server)
@@ -159,6 +177,7 @@ $executablePath = Find-MatchServer -MatchServerPath $MatchServerPath
 $checksFolder = Join-Path $PSScriptRoot '..' 'tests' 'bots' 'checks'
 $checkFiles = Get-ChildItem -LiteralPath $checksFolder -File -Recurse -Filter '*.lua'
 $brainFolder = Join-Path $PSScriptRoot '..' 'source' 'bots' 'brain'
+$explanationsFolder = Join-Path $PSScriptRoot '..' 'tests' 'bots' 'explanations'
 $checks = @(Get-Check)
 $chosenChecks = @($Check ? ($checks | Where-Object Name -eq $Check) : $checks)
 
@@ -169,7 +188,11 @@ if ($ScenePath) {
 }
 
 # These Checks Read Files Instead Of Playing A Match, Since A Script In A Match Cannot List A Folder
-$fileChecks = [ordered] @{ No_Other_File_Knows_A_Level = 'Get-LevelProblem'; No_Other_File_Reads_The_Journal = 'Get-JournalProblem' }
+$fileChecks = [ordered] @{
+    No_Other_File_Knows_A_Level                     = 'Get-LevelProblem'
+    No_Other_File_Reads_The_Journal                 = 'Get-JournalProblem'
+    Match_Is_Explained_With_The_Reasons_Of_The_Bots = 'Get-ExplanationProblem'
+}
 $chosenFileChecks = @($fileChecks.Keys | Where-Object { -not $Check -or $_ -eq $Check })
 
 if (-not $chosenChecks -and -not $chosenFileChecks) {
@@ -192,7 +215,7 @@ $nextMatch = 1
 $failures = 0
 
 if ($chosenFileChecks) {
-    Write-Output 'The Files Of The Brain'
+    Write-Output 'The Files'
 }
 
 foreach ($name in $chosenFileChecks) {
