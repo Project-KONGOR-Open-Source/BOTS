@@ -589,8 +589,6 @@ function Get-ChoicePhrase {
         'health home'    { return 'going home' }
         'health flee'    { return 'running home' }
         'health use'     { return "using its $(Split-Name ($Choice -split '#')[1])" }
-        'way straight'   { return 'going straight home' }
-        'way around'     { return 'going home around the danger' }
         default          { return """$Choice""" }
     }
 }
@@ -705,12 +703,6 @@ function Get-MistakeSentence {
             $damages = Get-LastDamage -Match $Match -Decision $Decision
 
             return $damages.Count -gt 0 ? "has died of this damage in the last $lastSeconds seconds: $(Format-Damage -Match $Match -Player $Player -Damages $damages)." : 'has died, and did not notice who hurt it.'
-        }
-
-        'way' {
-            $judged, $paid, $lost = 'judged', 'paid', 'lost' | ForEach-Object { ConvertTo-Number (Get-Field -Text $Decision.Text -Name $_) }
-
-            return "is home, and has lost $lost health on the way. That cost it $(Format-Worth $paid), where it had expected $(Format-Worth $judged)."
         }
 
         default {
@@ -960,11 +952,6 @@ function Get-Mistakes {
                 $row.Before = "$(Get-ChoicePhrase -Subject 'health' -Choice ($before.Choice ?? 'stay')) with $($share -lt 0.25 ? 'less than a quarter' : $share -lt 0.5 ? 'a quarter to a half' : 'more than half') of its health left"
             }
 
-            'way' {
-                $row.Cause = 'the way home cost more than the bot expected'
-                $row.Before = Get-ChoicePhrase -Subject 'way' -Choice (& $GetDecisionBefore 'way' $decision.Time).Choice
-            }
-
             default {
                 $row.Cause = $kind
                 $row.Before = 'something that this tool does not know'
@@ -980,7 +967,7 @@ function Get-MistakeSummary {
     param([object[]] $Mistakes, [int] $CauseLimit = [int]::MaxValue, [int] $TimeLimit = 12, [switch] $Short)
 
     $matchCount = @($Mistakes.Match.Name | Select-Object -Unique).Count
-    $headings = [ordered] @{ death = 'Deaths'; creep = 'Creeps That The Bots Meant To Take And Lost'; way = 'Ways Home That Cost More Than Expected'; other = 'Other Mistakes' }
+    $headings = [ordered] @{ death = 'Deaths'; creep = 'Creeps That The Bots Meant To Take And Lost'; other = 'Other Mistakes' }
 
     foreach ($kind in $headings.Keys) {
         $rows = @($Mistakes | Where-Object { $_ -and ($headings.Contains($_.Kind) ? $_.Kind -eq $kind : $kind -eq 'other' -and $_.Kind -ne 'teammate') })

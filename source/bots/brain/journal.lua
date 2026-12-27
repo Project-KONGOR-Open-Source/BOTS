@@ -29,8 +29,6 @@ local wantedTime, flyingTime = 1000, 1500
 -- How Soon After A Hit Of The Hero A Creep Has To Be Dead, And Counted For The Hero, To Have Died Of That Hit, In Milliseconds
 local resultTime = 250
 
--- How Much More A Way Home Has To Cost Than The Hero Expected Until The Journal Tells So, In The Worth Of Creeps
-local noticeableCost = 20
 
 -- How Much More Another Place Has To Bring Until Danger Is What Keeps The Hero Away From It, In The Worth Of Creeps
 local temptingWorth = 10
@@ -49,8 +47,6 @@ local wounds = {}
 local wanted = {}
 local formerKills, takenTime
 
--- What The Hero Expected Of Its Way Home When It Set Out, And How Much Health It Had Then
-local journey
 
 local wasAlive, hasNamedHeroes = false, false
 
@@ -405,7 +401,6 @@ function journal.NoteWay(isStraight, cost)
         return
     end
 
-    journey = journey or { cost = cost, health = object:GetHeroUnit():GetHealth() }
     journal.Note('way', isStraight and 'straight' or 'around', function() return 'cost:' .. Round(cost) end)
 end
 
@@ -714,25 +709,6 @@ local function FollowCreeps(hero, heroActor, now)
     end
 end
 
--- Compares What The Way Home Has Cost With What The Hero Expected, Once It Is Over
-local function FollowJourney(hero)
-    local well = object.health.GetWell()
-
-    if not object.health.IsGoingHome() then
-        journey = nil
-    elseif journey ~= nil and journey.cost ~= nil and Vector3.Distance2D(hero:GetPosition(), well.position) < well.radius then
-        -- What Losing This Much Health Costs Is What It Would Be Worth To Have It Back
-        local judged, lost = journey.cost, journey.health - hero:GetHealth()
-        local paid = lost > 0 and -object.health.GetCost(-lost) or 0
-
-        journey.cost = nil
-
-        if paid > judged + noticeableCost then
-            journal.Tell('way', function() return 'judged:' .. Round(judged) .. ' paid:' .. Round(paid) .. ' lost:' .. Round(lost) end)
-        end
-    end
-end
-
 -- Returns The Name Of Each Hero Of The Match As Players Know It, Behind Its Name In The Game's Files
 local function NameHeroes()
     local parts, isNamed = {}, {}
@@ -789,7 +765,7 @@ local function TellDeath(now)
 
     -- What Led To The Death Comes Before It
     TellSettled(now, true)
-    wanted, wounds, formerKills, journey = {}, {}, nil, nil
+    wanted, wounds, formerKills = {}, {}, nil
     journal.Tell('death', function() return hurt ~= nil and 'hurt:' .. hurt or '' end)
 end
 
@@ -830,7 +806,6 @@ function journal.Update()
 
     wasAlive = true
     FollowCreeps(hero, heroActor, now)
-    FollowJourney(hero)
 
     if now < nextPictureTime then
         return

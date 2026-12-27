@@ -984,40 +984,6 @@ function checks.Lost_Creep_Is_Not_Told_With_A_Hit_That_Only_Wounds_It()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
-function checks.Way_Home_That_Costs_More_Is_Told()
-    local hero, heroID = SendToArena(object)
-
-    -- Walks Home From Not Far Away, And Returns What The Bot Writes If Something Hits It There
-    local function WalkHome(share)
-        local Read = FollowLog(object)
-
-        PutBeforeHome(heroID)
-        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
-        WaitFor('the hero to go home', 5, object.health.IsGoingHome)
-        coroutine.yield()
-
-        if share > 0 then
-            Testing.DamageEntity(heroID, hero:GetHealth() * share)
-        end
-
-        WaitFor('the hero to come back from its home', 60, function() return not object.health.IsGoingHome() end)
-
-        return Read('mistake')
-    end
-
-    Expect('the mistakes on a quiet way home', #WalkHome(0), 0)
-
-    local mistakes = WalkHome(0.5)
-
-    Expect('the mistakes on a way home with a hit', #mistakes, 1)
-    Expect('what went wrong', mistakes[1]:match('^mistake (%a+)'), 'way')
-
-    if GetNumbers(mistakes[1], 'paid') < GetNumbers(mistakes[1], 'judged') + 100 then
-        error('half of the health counts for no more than ' .. GetValue(mistakes[1], 'paid') .. ', where the bot expected ' .. GetValue(mistakes[1], 'judged'))
-    end
-end
-
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Two_Mistakes_Close_Together_Share_Their_Pictures()
     SendToArena(object)
     Replace(object.brain, 'Act', DoNothing)
