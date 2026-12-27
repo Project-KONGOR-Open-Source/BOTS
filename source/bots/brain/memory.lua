@@ -106,6 +106,7 @@ local function ReadScoreboard(time)
             -- It Can Have Been Bought Back
             enemy.isDead = false
             enemy.time = min(enemy.time, time)
+            enemy.returnTime = time
         end
     end
 end
@@ -188,8 +189,10 @@ function memory.Update()
     end
 
     for typeName, enemy in pairs(enemies) do
-        -- Whoever Looks Like A Dead Hero Is A Copy
-        enemy.unit = not enemy.isDead and inSight[typeName] ~= nil and ChooseUnit(enemy, inSight[typeName]) or nil
+        -- Whoever Looks Like A Dead Hero Is A Copy, And In The Moment Of Its Return The Game Shows A Hero To Everybody, Although No Player Could Look
+        local canBeSeen = not enemy.isDead and enemy.returnTime ~= time
+
+        enemy.unit = canBeSeen and inSight[typeName] ~= nil and ChooseUnit(enemy, inSight[typeName]) or nil
         enemy.recognised = nil
 
         if enemy.unit ~= nil then

@@ -687,12 +687,18 @@ function checks.Dead_Enemy_Comes_Back_At_Its_Well()
     Expect('whether the enemy is alive', enemy.hero:IsAlive(), false)
     ExpectWithin('how far from its well it is remembered', Vector3.Distance2D(Remember(enemy).position, well), 0, rounding)
     Expect('how far it can have come while it is dead', Remember(enemy).GetReach(HoN.GetGameTime()), 0)
+
+    -- The Game Shows A Hero To Everybody In The Moment Of Its Return, But What It Bought Meanwhile Is Nothing That A Player Could Know
+    local items = table.concat(Remember(enemy).items, ' ')
+
+    Testing.GiveItem(enemy.entityID, 'Item_PostHaste')
     Expect('whether it can have come somewhere after its return', Remember(enemy).GetReach(forecastTime + 1000) > 0, true)
     WaitFor('the enemy to be back', 200, function() return enemy.hero:IsAlive() end)
 
     Echo(('Memory: the enemy was back %d ms after the team had expected it'):format(HoN.GetGameTime() - forecastTime))
     ExpectWithin('when it is back', HoN.GetGameTime(), forecastTime, forecastTime + 2 * stepLength)
     coroutine.yield()
+    Expect('the items with which it is back', table.concat(Remember(enemy).items, ' '), items)
 
     -- On Some Maps, It Can Have Risen In The Meantime
     ExpectWithin('the health with which it is back', Remember(enemy).health, maxHealth - rounding, maxHealth + rounding)
