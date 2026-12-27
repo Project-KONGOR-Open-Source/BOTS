@@ -1262,6 +1262,45 @@ function checks.Copy_That_Can_Act_Does_Not_Pass_For_The_Hero()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
+function checks.Hero_Gives_Itself_Away_Only_If_No_Copy_Can_Act()
+    local own, enemy = BeginDuel(6)
+    local knowledge = HoN.GetTeamBotBrain().knowledge
+    local IsRead, Read = knowledge.IsRead, knowledge.Read
+
+    Give(enemy, 'Item_ManaBurn2')
+
+    local function IsKnownAfterUse()
+        LeaveAlone(own, enemy)
+        ComeBack(own, enemy)
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+        Expect('whether the hero is known before it uses anything', Remember(enemy).isKnown, false)
+        Use(enemy, 0, enemy.abilities[0], own)
+        coroutine.yield()
+
+        return Remember(enemy).isKnown
+    end
+
+    Expect('whether a hero without such copies gives itself away', IsKnownAfterUse(), true)
+
+    Testing.Kill(enemy.entityID)
+    coroutine.yield()
+    coroutine.yield()
+    Expect('whether it is known when it is dead', Remember(enemy).isKnown, false)
+
+    Replace(knowledge, 'IsRead', function(typeName, keys)
+        return typeName ~= enemy.abilities[0] and IsRead(typeName, keys)
+    end)
+    Expect('whether it gives itself away as long as something was not read', IsKnownAfterUse(), false)
+
+    Replace(knowledge, 'IsRead', IsRead)
+    Replace(knowledge, 'Read', function(typeName, keys)
+        return typeName == 'Item_ManaBurn2' and { effects = { { isIllusion = true, canAct = true } }, shortens = {}, modifiers = {}, projectiles = {}, areas = {}, unread = {}, levels = 1 } or Read(typeName, keys)
+    end)
+    Expect('whether it gives itself away with an item whose copies can act', IsKnownAfterUse(), false)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
 function checks.Copy_Of_A_Dead_Hero_Is_Not_Taken_For_It_Later()
     local own, enemy = BeginDuel(6)
     local place = Give(enemy, 'Item_ManaBurn2')
