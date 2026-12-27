@@ -1099,3 +1099,23 @@ function checks.Shuffle_In_Sight_Leaves_The_Team_Guessing()
 
     ExpectWithin('how often the team took the right one of three for the hero', rightCount, 1, rounds - 1)
 end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Use_That_Can_Be_Set_Back_Counts_For_Nothing()
+    -- Andromeda Carries What Sets It Back, And Ichor Sets It Back By Itself
+    for heroName, slot in pairs({ Hero_Andromeda = 1, Hero_Ichor = 1 }) do
+        local own, enemy = BeginDuelWith(heroName, 7)
+        local name = enemy.abilities[slot]
+
+        if heroName == 'Hero_Andromeda' then
+            Give(enemy, 'Item_RestorationStone')
+        end
+
+        local start = Use(enemy, slot, name, own)
+
+        while HoN.GetGameTime() < start + 10000 do
+            coroutine.yield()
+            Expect('whether ' .. name .. ' can be ready again ' .. HoN.GetGameTime() - start .. ' ms after its use', Remember(enemy).IsReady(name), true)
+        end
+    end
+end

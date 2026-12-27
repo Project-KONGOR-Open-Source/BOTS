@@ -106,12 +106,12 @@ end
 local function NoteUse(use, time)
     local user, thing = use.user, use.thing
 
-    -- Whatever Has Left This Trace Can Have Been Set Back Since, Also When The Trace Is Still There Later And What Could Do So Is Gone
+    -- Whatever Has Left This Trace Can Be Set Back At Any Moment, And Can Have Been By The Time When The Trace Is Still There But What Could Do So Is Gone
     if user.setBack.any or user.setBack[thing.typeName] then
         thing.earliestTime = HoN.GetGameTime()
-    end
 
-    if time < thing.earliestTime then
+        return
+    elseif time < thing.earliestTime then
         return
     end
 
