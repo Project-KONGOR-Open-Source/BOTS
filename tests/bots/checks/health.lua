@@ -740,18 +740,28 @@ function checks.Chased_Hero_Walks_Around_A_Tower()
 
         LowerHealth(hero, heroID, health)
         object.brain.Act = Act
+        WaitFor('the hero to go home', 2, function() return object.health.IsGoingHome() end)
 
-        for index = 1, 200 do
-            if index % 10 == 1 then
+        local wayPoint, frameCount = object.health.GetWayHome(), 0
+
+        -- What The Hero Does Once Nobody Chases It Any More, Or After Its First Way, Is Not Judged Here
+        WaitFor('the end of the chase or of the first way', 10, function()
+            if frameCount % 10 == 0 then
                 Testing.OrderAttack(creepID, heroID)
             end
 
-            coroutine.yield()
+            frameCount = frameCount + 1
+
+            local distance = Vector3.Distance2D(hero:GetPosition(), tower)
 
             if not hero:IsAlive() then
-                error('the hero with ' .. health .. ' health has died ' .. Vector3.Distance2D(hero:GetPosition(), tower) .. ' away from the tower')
+                error('the hero with ' .. health .. ' health has died ' .. distance .. ' away from the tower')
+            elseif distance < 700 then
+                error('the hero with ' .. health .. ' health has gone under the tower')
             end
-        end
+
+            return not object.positioning.IsChased() or Vector3.Distance2D(hero:GetPosition(), wayPoint) < 100
+        end)
 
         Testing.Delete(creepID)
     end
