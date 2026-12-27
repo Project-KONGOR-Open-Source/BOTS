@@ -173,21 +173,29 @@ local function RunUse(changed, this, reading, start, levels)
     end
 end
 
--- Returns Whom A Script Brings Back To Life Where They Died: The Hero Itself, Or Others
+-- Returns Whom A Script Brings Back To Life Where They Died, The Hero Itself Or Others, And How Long That Takes At Most
 local function FindReturn(children)
     local found
+    local longest, returnDelay = 0, math.huge
 
     for _, node in ipairs(children) do
-        local returning = FindReturn(node.children)
+        if node.name:lower() == 'setrespawntime' then
+            returnDelay = tonumber(node.attributes.a) or math.huge
+        end
+    end
+
+    for _, node in ipairs(children) do
+        local returning, time = FindReturn(node.children)
 
         if node.name:lower() == 'setrespawnposition' then
-            returning = (node.attributes.target or ''):lower() == 'source_entity' and 'self' or 'allies'
+            returning, time = (node.attributes.target or ''):lower() == 'source_entity' and 'self' or 'allies', returnDelay
         end
 
         found = found == 'allies' and found or returning or found
+        longest = math.max(longest, time)
     end
 
-    return found
+    return found, longest
 end
 
 -- Returns The Abilities Whose Cooldowns A State Can Shorten Or End For The Unit That Has It, Like The Field "shortens" Of A Reading
@@ -285,7 +293,12 @@ local function ReadAbility(typeName, keys, proxies, given)
     end
 
     for _, event in pairs(changed.events) do
-        reading.bringsBack = reading.bringsBack == 'allies' and reading.bringsBack or FindReturn(event.children) or reading.bringsBack
+        local returning, time = FindReturn(event.children)
+
+        if returning ~= nil then
+            reading.bringsBack = reading.bringsBack == 'allies' and reading.bringsBack or returning
+            reading.returnDelay = math.max(reading.returnDelay or 0, time)
+        end
     end
 
     MarkRemovals(walk)

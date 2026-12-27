@@ -1278,3 +1278,64 @@ function checks.Enemy_Can_Come_Back_Where_It_Died()
     ComeBack(own, enemy, Vector3.Create(place.x, place.y))
     ExpectWithin('how far it can be from where it is seen', Remember(enemy).GetReach(HoN.GetGameTime()), 0, rounding)
 end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainPredatorBot@5
+function checks.Ordinary_Death_Rules_Out_That_A_Hero_Brings_Itself_Back()
+    local own, enemy = BeginDuelWith('Hero_Ra', 6)
+
+    -- What Could Bring It Back Is Not Learned, And The Scoreboard Shows A Longer Time Than That Would Take
+    Testing.Kill(enemy.entityID)
+    LeaveAlone(own, enemy)
+    Expect('whether it can come back where it died, for all that the team knows at first', Remember(enemy).placeOfDeath ~= nil, true)
+    WaitUntil(HoN.GetGameTime() + 5000)
+    Expect('whether it can come back where it died', Remember(enemy).placeOfDeath, nil)
+    WaitFor('its return', 200, function() return enemy.hero:IsAlive() end)
+    coroutine.yield()
+    ExpectWithin('how far from its well it can be when it comes back', Remember(enemy).GetReach(Remember(enemy).time), 0, rounding)
+    ExpectWithin('how far from its well it is', Vector3.Distance2D(FindTruth(enemy), FindWell(enemy.team)), 0, 1500)
+
+    -- An Ally Can Bring It Back At Any Time
+    ReplaceHero(GetBots(enemy.team)[2], 'Hero_Deadlift')
+
+    local ally = TakeOver(enemy.team, 2)
+
+    RaiseTo(ally, 6)
+    WaitFor('what the ally can do to be read', 60, function() return HoN.GetTeamBotBrain().knowledge.IsRead('Ability_Deadlift4') end)
+    ComeBack(own, enemy)
+    Testing.Kill(enemy.entityID)
+    LeaveAlone(own, enemy)
+    WaitUntil(HoN.GetGameTime() + 5000)
+    Expect('whether an ally can bring it back where it died', Remember(enemy).placeOfDeath ~= nil, true)
+end
+
+function checks.Place_Of_A_Death_Counts_Until_It_Was_Read_That_Nothing_Brings_The_Hero_Back()
+    local own, enemy = BeginDuel(6)
+    local name = enemy.abilities[0]
+    local knowledge = HoN.GetTeamBotBrain().knowledge
+    local IsRead = knowledge.IsRead
+    local isKnown
+
+    Replace(knowledge, 'IsRead', function(typeName, modifiers)
+        return (isKnown or typeName ~= name) and IsRead(typeName, modifiers)
+    end)
+
+    -- It Is Read While The Hero Is Dead, Or Only After Its Return
+    for _, isLate in ipairs({ false, true }) do
+        isKnown = false
+        ComeBack(own, enemy)
+        Testing.Kill(enemy.entityID)
+        LeaveAlone(own, enemy)
+        WaitUntil(HoN.GetGameTime() + 1000)
+
+        if isLate then
+            WaitFor('its return', 200, function() return enemy.hero:IsAlive() end)
+            coroutine.yield()
+        end
+
+        Expect('whether it can come back where it died, as long as nobody has read ' .. name, Remember(enemy).placeOfDeath ~= nil, true)
+        isKnown = true
+        coroutine.yield()
+        coroutine.yield()
+        Expect('whether it can come back where it died, once somebody has read ' .. name, Remember(enemy).placeOfDeath, nil)
+    end
+end

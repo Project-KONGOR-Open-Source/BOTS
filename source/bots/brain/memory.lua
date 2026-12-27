@@ -4,7 +4,7 @@
 --     position        Where It Was Last Seen, Or Its Well, Where It Begins And Where It Comes Back To Life
 --     time            When That Was, On The Clock Of "HoN.GetGameTime"; For A Dead Hero, When It Will Be Back, Which Is Still To Come
 --                     So A Dead Hero Is Already Told To Be At Its Well, And Whoever Asks Where An Enemy Is Has To Ask "isDead" First
---     placeOfDeath    Where It Was Last Before It Died, If Something Can Have Brought It Back There Instead Of At Its Well, Or Nothing; Is There Until It Is Seen
+--     placeOfDeath    Where It Was Last Before It Died, If Something Can Bring It Back There Instead Of At Its Well, Or Nothing; Is There Until It Is Seen, Or Until The Team Knows Better
 --     health, mana    What It Had Then, Or Nothing Before It Was Seen For The First Time; A Dead Hero Comes Back With The Most That It Can Have
 --     level           Its Level At The Moment, Which The Scoreboard Shows To Everybody
 --     items           The Names Of The Items That It Was Last Seen With, In A New Table Whenever They Are Others
@@ -18,7 +18,7 @@
 -- "Update" Looks At Everything Again, And The Team's Brain Calls It In Every Frame
 --
 -- All Of This Is What The Team Sees, Or What The Scoreboard Shows To Everybody; Nobody May Learn Here What No Player Of The Team Could Know
--- From "knowledge.lua", This File Takes Whom An Ability Or An Item Can Bring Back To Life, And From Which Level On; It Takes Nothing From "memory_uses.lua", Which Is Built On It
+-- From "knowledge.lua", This File Takes Whom An Ability Or An Item Can Bring Back To Life, How Soon, And From Which Level On; It Takes Nothing From "memory_uses.lua", Which Is Built On It
 --
 -- The Reach Counts The Highest Speed That The Hero Had Shortly Before It Went Out Of Sight, And Neither A Blink, Nor A Sprint That It Begins Later, Nor The Way Home With An Item
 -- Nobody Can Tell A Hero From Its Copies By Looking, So The Team Takes Any Of Them For The Hero, And Follows It Until Another One Appears Or Does What No Copy Can
@@ -101,34 +101,33 @@ local function AddEnemy(typeName, time)
     return enemy
 end
 
--- Returns Whether One Of These Abilities Or Items Of A Hero Can Bring Another One, Or The Hero Itself, Back To Life Where It Died
-local function CanBringBack(names, owner, enemy)
-    for _, name in ipairs(names) do
-        -- Nobody Can Say What This One Does Yet
-        if not knowledge.IsRead(name) then
-            return true
-        end
-
-        local reading = knowledge.Read(name)
-        local isHighEnough = reading and (reading.requiredLevel == nil or owner.level >= reading.requiredLevel[1])
-
-        if isHighEnough and (reading.bringsBack == 'allies' or reading.bringsBack == 'self' and owner == enemy) then
-            return true
-        end
+-- Returns Whether An Ability Or An Item Of A Hero Can Bring Another One, Or The Hero Itself, Back To Life Where It Died
+-- What A Hero Has For Itself Sets A Time Of Its Own, So A Longer One On The Scoreboard Rules It Out, But An Ally Can Still Come
+local function CanBringBack(reading, owner, enemy)
+    if not reading or reading.requiredLevel ~= nil and owner.level < reading.requiredLevel[1] then
+        return false
     end
 
-    return false
+    return reading.bringsBack == 'allies' or reading.bringsBack == 'self' and owner == enemy and enemy.longestAbsence <= reading.returnDelay
 end
 
--- Returns Whether A Hero Can Come Back Where It Died, By Something That It Has Or That An Ally Of It Has, As Far As The Team Knows
+-- Returns Whether A Hero Can Come Back Where It Died, By Something That It Has Or That An Ally Of It Has, As Far As The Team Knows, Or Nothing As Long As Something Was Not Read That Could Do So
 local function CanReturnOnTheSpot(enemy)
+    local canReturn = false
+
     for _, other in pairs(enemies) do
-        if CanBringBack(other.abilities, other, enemy) or CanBringBack(other.items, other, enemy) then
-            return true
+        for _, names in ipairs({ other.abilities, other.items }) do
+            for _, name in ipairs(names) do
+                if not knowledge.IsRead(name) then
+                    canReturn = nil
+                elseif CanBringBack(knowledge.Read(name), other, enemy) then
+                    return true
+                end
+            end
         end
     end
 
-    return false
+    return canReturn
 end
 
 -- Takes From The Heroes Themselves Only What The Scoreboard Shows, Because Their Other Answers Would Tell Them From Their Copies
@@ -145,26 +144,30 @@ local function ReadScoreboard(time)
 
     for typeName, hero in pairs(shown) do
         local enemy = enemies[typeName] or AddEnemy(typeName, time)
+        local wasDead = enemy.isDead
 
         enemy.level = hero:GetLevel()
+        enemy.isDead = not hero:IsAlive()
 
-        if not hero:IsAlive() then
-            if not enemy.isDead then
-                enemy.lastPosition, enemy.reachAtDeath = enemy.position, enemy.GetReach(time)
-                enemy.placeOfDeath = CanReturnOnTheSpot(enemy) and enemy.lastPosition or nil
+        if enemy.isDead then
+            if not wasDead then
+                enemy.lastPosition, enemy.reachAtDeath, enemy.longestAbsence = enemy.position, enemy.GetReach(time), 0
             end
 
-            enemy.isDead = true
+            enemy.longestAbsence = max(enemy.longestAbsence, hero:GetRemainingRespawnTime())
             enemy.position, enemy.isAnywhere, enemy.time = well or enemy.position, well == nil, time + hero:GetRemainingRespawnTime()
             enemy.health, enemy.mana = enemy.maxHealth, enemy.maxMana
-        elseif enemy.isDead then
+        elseif wasDead then
             -- It Can Have Been Bought Back
-            enemy.isDead = false
             enemy.time = min(enemy.time, time)
             enemy.returnTime = time
+        end
 
-            -- An Ally Can Have Learned Something Meanwhile
-            enemy.placeOfDeath = enemy.placeOfDeath or CanReturnOnTheSpot(enemy) and enemy.lastPosition or nil
+        -- An Ally Can Have Learned Something By The Time Of The Return
+        -- What Seemed Possible Can Be Ruled Out Later, By The Scoreboard As Long As The Hero Is Dead, And At Any Time By A Reading That Was Missing
+        if enemy.isDead ~= wasDead or enemy.placeOfDeath ~= nil and (enemy.isDead or enemy.canReturn == nil) then
+            enemy.canReturn = CanReturnOnTheSpot(enemy)
+            enemy.placeOfDeath = enemy.canReturn ~= false and enemy.lastPosition or nil
         end
     end
 end
