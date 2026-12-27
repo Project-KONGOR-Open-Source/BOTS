@@ -768,6 +768,32 @@ function checks.Chased_Hero_Walks_Around_A_Tower()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Turns_At_Once_When_The_Way_Home_Changes()
+    local hero = PutHero(arena, {})
+    local goal = arena
+
+    Replace(object.health, 'IsGoingHome', function() return true end)
+    Replace(object.health, 'GetWayHome', function() return goal end)
+
+    -- The Way Can Change At Any Time After The Last Order
+    for frameCount = 1, 12 do
+        goal = arena + Vector3.Create(0, frameCount % 2 == 0 and 800 or -800)
+
+        for _ = 1, 3 do
+            coroutine.yield()
+        end
+
+        local behaviour = hero:GetBehavior()
+
+        Expect('whether the hero goes to its new goal, ' .. frameCount .. ' frames after the last one', behaviour ~= nil and behaviour:GetType() == 'Move' and Vector3.Distance2D(behaviour:GetGoalPosition(), goal) < 100, true)
+
+        for _ = 1, frameCount do
+            coroutine.yield()
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Does_Not_Turn_Around_Between_Deadly_Ways()
     local hero, heroID = PutHero(arena, {})
     local best, share = Vector3.Create(1, 0), 0.9
