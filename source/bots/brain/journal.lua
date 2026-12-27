@@ -107,28 +107,13 @@ end
 -- Decisions
 -----------------------------------------------------------------------------
 
--- Writes What Was Decided, With How Often That Has Changed Since The Last Line, If Not All Of It Was Told, And Between Which Two Choices
-local function Write(subject, decision, now, GetReasons, ...)
-    local counted = ''
-
-    if decision.changeCount > 0 then
-        counted = ' changes:' .. decision.changeCount .. ' within:' .. now - decision.countingStart .. ' between:' .. tostring(decision.choice) .. ',' .. tostring(decision.formerChoice)
-        decision.changeCount, decision.allowance, decision.allowanceTime = 0, 0, now
-    end
-
-    local reasons = GetReasons ~= nil and GetReasons(...) or ''
-
-    -- What The Bot Knows Belongs To Its Reasons, And A Choice Without Any Says Everything By Itself
-    object:LogDecision(subject .. ' ' .. tostring(decision.choice) .. counted .. (reasons ~= '' and ' ' .. reasons .. GetKnowledge() or ''))
-end
-
 -- Tells What The Bot Has Decided About A Subject, Once For Each Time That The Choice Changes; "GetReasons" Gets The Arguments Behind It, And Is Asked Only Then
 -- A Choice That Goes To And Fro All The Time Is Counted Instead Of Told, Since The Reader Needs To Know That It Does, And Not Each Time Anew Why
 function journal.Note(subject, choice, GetReasons, ...)
     local decision = decisions[subject]
 
     -- Most Calls End Here, So This Comes Before The Match Server Is Asked For Anything
-    if choice == nil or decision ~= nil and decision.choice == choice and decision.changeCount == 0 or not object:IsDecisionLogOpen() then
+    if choice == nil or decision ~= nil and decision.choice == choice or not object:IsDecisionLogOpen() then
         return
     end
 
@@ -139,27 +124,46 @@ function journal.Note(subject, choice, GetReasons, ...)
         decisions[subject] = decision
     end
 
-    if choice ~= decision.choice then
-        decision.choice, decision.formerChoice, decision.changedTime = choice, decision.choice, now
+    local reasons = GetReasons ~= nil and GetReasons(...) or ''
 
-        if decision.changeCount == 0 then
-            decision.allowance = min(changeLimit, decision.allowance + (now - decision.allowanceTime) / changeInterval)
-            decision.allowanceTime = now
+    -- What The Bot Knows Belongs To Its Reasons, And A Choice Without Any Says Everything By Itself
+    decision.choice, decision.reasons = choice, reasons ~= '' and ' ' .. reasons .. GetKnowledge() or ''
 
-            if decision.allowance >= 1 then
-                decision.allowance = decision.allowance - 1
-                Write(subject, decision, now, GetReasons, ...)
+    if decision.changeCount == 0 then
+        decision.allowance = min(changeLimit, decision.allowance + (now - decision.allowanceTime) / changeInterval)
+        decision.allowanceTime = now
 
-                return
-            end
+        if decision.allowance >= 1 then
+            decision.allowance = decision.allowance - 1
+            object:LogDecision(subject .. ' ' .. tostring(choice) .. decision.reasons)
+
+            return
         end
 
-        decision.countingStart = decision.changeCount == 0 and now or decision.countingStart
-        decision.changeCount = decision.changeCount + 1
+        decision.countingStart = now
     end
 
-    if decision.changeCount > 0 and (now - decision.changedTime >= settlingTime or now - decision.countingStart >= countingTime) then
-        Write(subject, decision, now, GetReasons, ...)
+    decision.changeCount, decision.changedTime = decision.changeCount + 1, now
+end
+
+-- Tells The Last Of The Changes That Were Only Counted, With How Long It Has Held By Now, And How Many Came Before It Within Which Time; Its Reasons Are Those Of The Moment When It Was Made
+local function TellCounted(subject, decision, now)
+    local held = now - decision.changedTime
+
+    object:LogDecision(subject .. ' ' .. tostring(decision.choice)
+        .. (held > 0 and ' held:' .. held or '')
+        .. (decision.changeCount > 1 and ' changes:' .. decision.changeCount - 1 .. ' within:' .. decision.changedTime - decision.countingStart or '')
+        .. decision.reasons)
+
+    decision.changeCount, decision.allowance, decision.allowanceTime = 0, 0, now
+end
+
+-- Tells The Decisions Whose Changes Were Only Counted, Once They Have Settled, Or All Of Them At The End
+local function TellSettled(now, isEnd)
+    for subject, decision in pairs(decisions) do
+        if decision.changeCount > 0 and (isEnd or now - decision.changedTime >= settlingTime or now - decision.countingStart >= countingTime) then
+            TellCounted(subject, decision, now)
+        end
     end
 end
 
@@ -696,9 +700,11 @@ local function TakeInEvents(events, now)
 end
 
 -- Tells That The Hero Has Died, After Which It Has Nothing Left To Follow
-local function TellDeath()
+local function TellDeath(now)
     local hurt = ListDamage(wounds)
 
+    -- What Led To The Death Comes Before It
+    TellSettled(now, true)
     wanted, wounds, formerKills, journey = {}, {}, nil, nil
     journal.Tell('death', function() return hurt ~= nil and 'hurt:' .. hurt or '' end)
 end
@@ -724,11 +730,13 @@ function journal.Update()
         return
     end
 
+    TellSettled(now, false)
+
     -- A Dead Hero Sees Nothing
     if scene == nil then
         if wasAlive and not hero:IsAlive() then
             wasAlive = false
-            TellDeath()
+            TellDeath(now)
         end
 
         return

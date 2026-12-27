@@ -143,7 +143,7 @@ function Find-MatchLog {
     return [pscustomobject] @{ Bots = $botsLogPath; Match = $botsLogPath -replace '\.bots\.log$', '.log' }
 }
 
-# Returns The Decisions Of A Match, In The Order In Which The Bots Wrote Them, And How Many Of Them Did Not Fit Into The Log
+# Returns The Decisions Of A Match, In The Order In Which The Bots Made Them, And How Many Of Them Did Not Fit Into The Log
 function Read-Decisions {
     param([string] $Text)
 
@@ -152,7 +152,11 @@ function Read-Decisions {
 
     foreach ($line in $Text -split '\r?\n') {
         if ($line -match '^DECISION(?:_CUT)? time:(\d+) player:(\d+)(?: hero:"[^"]*")? ((\S+)(?: (\S+))?.*)$') {
-            $decisions.Add([pscustomobject] @{ Time = [long] $Matches[1]; Player = [int] $Matches[2]; Subject = $Matches[4]; Choice = $Matches[5]; Text = $Matches[3] })
+            $decision = [pscustomobject] @{ Time = [long] $Matches[1]; Player = [int] $Matches[2]; Subject = $Matches[4]; Choice = $Matches[5]; Text = $Matches[3] }
+
+            # A Bot That Changes Its Mind All The Time Writes Only Once It Has Settled, And Then For How Long Its Choice Has Held; All Of The Time Before The Match Begins Is 0
+            $decision.Time = [Math]::Max(0, $decision.Time - [long] (Get-Field -Text $decision.Text -Name 'held'))
+            $decisions.Add($decision)
         }
 
         elseif ($line -match '^DECISIONS_LEFT_OUT .*count:(\d+)') {
@@ -160,7 +164,10 @@ function Read-Decisions {
         }
     }
 
-    return [pscustomobject] @{ Decisions = $decisions; LeftOutCount = $leftOutCount }
+    $sorted = [System.Collections.Generic.List[object]]::new()
+    $decisions | Sort-Object Time -Stable | ForEach-Object { $sorted.Add($_) }
+
+    return [pscustomobject] @{ Decisions = $sorted; LeftOutCount = $leftOutCount }
 }
 
 # Returns The Players Of A Match, And What Died In It, As The Match Server Wrote It
@@ -461,20 +468,13 @@ function Get-ChoicePhrase {
     }
 }
 
-# Returns How Often A Decision Has Changed Before It Came To What The Line Says, Or Nothing If It Was Told At Once
+# Returns How Often A Bot Has Changed Its Mind Just Before It Came To A Decision, Or Nothing If All Of That Was Told
 function Get-ChangePhrase {
     param([object] $Decision)
 
     $count = Get-Field -Text $Decision.Text -Name 'changes'
 
-    if (-not $count) {
-        return ''
-    }
-
-    $phrases = @((Get-Field -Text $Decision.Text -Name 'between') -split ',' | ForEach-Object { Get-ChoicePhrase -Subject $Decision.Subject -Choice $_ } | Select-Object -Unique)
-    $between = $phrases.Count -gt 1 ? "between $($phrases[1]) and $($phrases[0])" : $phrases[0] -replace ' a creep', ' one creep or another'
-
-    return " Before that, it had changed its mind $(Format-Count $count) within $(Format-Seconds (Get-Field -Text $Decision.Text -Name 'within')), at last $between."
+    return $count ? " Before that, it had changed its mind $(Format-Count $count) within $(Format-Seconds (Get-Field -Text $Decision.Text -Name 'within'))." : ''
 }
 
 # Returns Who Has Taken A Creep, As The Match Server Wrote It, Or Nothing If It Wrote No Such Death; A Bot Learns Of A Death Only A Moment Later
@@ -491,6 +491,25 @@ function Find-Kill {
             return $candidate
         }
     }
+}
+
+# Returns The Death Of The Hero Of A Bot That Has Written About It, As The Match Server Wrote It, Or Nothing If It Wrote None
+function Find-Death {
+    param([object] $Match, [object] $Decision)
+
+    return $Match.Kills | Where-Object { $_.Owner -eq $Decision.Player -and $_.Target -match '^Hero_' -and $_.Time -le $Decision.Time -and $_.Time -gt $Decision.Time - 500 } | Select-Object -Last 1
+}
+
+# Returns When Something Went Wrong, Which A Bot Sees Only A Moment Later
+function Get-MistakeTime {
+    param([object] $Match, [object] $Decision)
+
+    $kill = switch -Regex ($Decision.Choice) {
+        '^creep#' { Find-Kill -Match $Match -Decision $Decision }
+        '^death$' { Find-Death -Match $Match -Decision $Decision }
+    }
+
+    return $kill ? $kill.Time : $Decision.Time
 }
 
 # Returns What Happened To A Creep That A Bot Has Lost: Who Took It, And How Far The Bot Was With Its Own Hit, Or Nothing If The Match Server Says That The Bot Took It Itself
@@ -686,39 +705,29 @@ function Get-MatchStory {
     $byNumber = @{}
     $Players | ForEach-Object { $byNumber[$_.Number] = $_ }
 
-    $kills = @($Match.Kills | Where-Object { $_.Time -ge $From -and $_.Time -le $To })
-    $nextKill = 0
+    # In Each Step Of The Match, The Bots Decide Before Anybody Dies, And See Only After It Who Has Died
+    $decided, $died, $noticed = 0, 1, 2
 
-    foreach ($decision in $Match.Decisions) {
-        if ($decision.Time -lt $From -or $decision.Time -gt $To -or -not $byNumber.ContainsKey($decision.Player)) {
-            continue
-        }
+    $lines = @(
+        foreach ($decision in $Match.Decisions) {
+            $time = $decision.Subject -eq 'mistake' ? (Get-MistakeTime -Match $Match -Decision $decision) : $decision.Time
 
-        while ($nextKill -lt $kills.Count -and $kills[$nextKill].Time -le $decision.Time) {
-            $sentence = Get-KillSentence -Match $Match -Kill $kills[$nextKill] -PlayerNumbers $byNumber.Keys
+            if ($time -ge $From -and $time -le $To -and $byNumber.ContainsKey($decision.Player)) {
+                $player = $byNumber[$decision.Player]
+                $sentence = Get-DecisionSentence -Match $Match -Player $player -Decision $decision
 
-            if ($sentence) {
-                "$(ConvertTo-MatchClock $kills[$nextKill].Time)  $sentence"
+                [pscustomobject] @{ Time = $time; Order = $decision.Subject -eq 'mistake' ? $noticed : $decided; Text = $sentence ? "$($player.Label) $sentence" : $null }
             }
-
-            $nextKill++
         }
 
-        $player = $byNumber[$decision.Player]
-        $sentence = Get-DecisionSentence -Match $Match -Player $player -Decision $decision
-
-        if ($sentence) {
-            "$(ConvertTo-MatchClock $decision.Time)  $($player.Label) $sentence"
+        foreach ($kill in $Match.Kills) {
+            if ($kill.Time -ge $From -and $kill.Time -le $To) {
+                [pscustomobject] @{ Time = $kill.Time; Order = $died; Text = Get-KillSentence -Match $Match -Kill $kill -PlayerNumbers $byNumber.Keys }
+            }
         }
-    }
+    )
 
-    for (; $nextKill -lt $kills.Count; $nextKill++) {
-        $sentence = Get-KillSentence -Match $Match -Kill $kills[$nextKill] -PlayerNumbers $byNumber.Keys
-
-        if ($sentence) {
-            "$(ConvertTo-MatchClock $kills[$nextKill].Time)  $sentence"
-        }
-    }
+    $lines | Where-Object Text | Sort-Object Time, Order -Stable | ForEach-Object { "$(ConvertTo-MatchClock $_.Time)  $($_.Text)" }
 }
 
 # ---------------------------------------------------------------------------

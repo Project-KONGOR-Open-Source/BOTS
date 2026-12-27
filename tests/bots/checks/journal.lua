@@ -19,26 +19,27 @@ end
 local function DoNothing()
 end
 
--- Returns A Function That Returns What A Bot Has Written About A Subject Since This Call, Without What The Match Server Puts In Front Of It
+-- Returns A Function That Returns What A Bot Has Written About A Subject Since This Call, Without What The Match Server Puts In Front Of It, And When, By The Clock Of The Match
 local function FollowLog(bot)
     local beginning = #(Testing.ReadDecisionLog() or {})
 
     return function(subject)
-        local texts, lines = {}, Testing.ReadDecisionLog() or {}
+        local texts, times, lines = {}, {}, Testing.ReadDecisionLog() or {}
 
         for index = beginning + 1, #lines do
-            local kind, playerID, text = lines[index]:match('^([%u_]+) time:%d+ player:(%d+) hero:"[^"]*" ?(.*)$')
+            local kind, time, playerID, text = lines[index]:match('^([%u_]+) time:(%d+) player:(%d+) hero:"[^"]*" ?(.*)$')
 
             if tonumber(playerID) == bot:GetPlayerID() then
                 Expect('the kind of a line', kind, 'DECISION')
 
                 if text:find(subject .. ' ', 1, true) == 1 then
                     table.insert(texts, text)
+                    table.insert(times, tonumber(time))
                 end
             end
         end
 
-        return texts
+        return texts, times
     end
 end
 
@@ -244,14 +245,9 @@ function checks.Choice_That_Goes_To_And_Fro_Is_Counted()
 
     local texts, changeCount = Read('swaying'), 0
 
-    for index, text in ipairs(texts) do
-        local count = GetValue(text, 'changes')
-
-        changeCount = changeCount + (count or 1)
-
-        if count ~= nil then
-            Expect('the choices in line ' .. index, GetValue(text, 'between'), text:find('^swaying stay') and 'stay,go' or 'go,stay')
-        end
+    -- What A Line Counts Has Come Before The Change That It Tells About
+    for _, text in ipairs(texts) do
+        changeCount = changeCount + (GetValue(text, 'changes') or 0) + 1
     end
 
     Expect('the changes that the lines tell about', changeCount, frameCount)
@@ -260,6 +256,35 @@ function checks.Choice_That_Goes_To_And_Fro_Is_Counted()
     if #texts > 10 then
         error('the choice filled ' .. #texts .. ' lines')
     end
+end
+
+function checks.Decision_Is_Told_As_It_Was_When_It_Was_Made()
+    local Read, changeTime = FollowLog(object), nil
+
+    -- All Of The Time Before The Match Begins Has The Same Number
+    WaitFor('the match to begin', 180, function() return HoN.GetMatchTime() > 0 end)
+
+    -- The First Changes Are Told At Once, And The Others Only Once The Last Of Them Has Held For A While
+    for index = 1, 12 do
+        changeTime = HoN.GetMatchTime()
+        object.journal.Note('changing', index, function() return 'made:' .. HoN.GetMatchTime() end)
+        coroutine.yield()
+        coroutine.yield()
+    end
+
+    -- Nobody Asks The Journal Again
+    for _ = 1, 40 do
+        coroutine.yield()
+    end
+
+    local texts, times = Read('changing')
+    local text, time = texts[#texts], times[#times]
+
+    Expect('the choice in the last line', text:match('^changing (%S+)'), '12')
+    Expect('the changes before that', tonumber(GetValue(text, 'changes')), 12 - #texts)
+    Expect('when the reasons were asked for', tonumber(GetValue(text, 'made')), changeTime)
+    Expect('since when the choice has held', time - GetValue(text, 'held'), changeTime)
+    Expect('whether a line that is told at once has held for a while', GetValue(texts[1], 'held'), nil)
 end
 
 function checks.Reasons_Are_Not_Worked_Out_Without_A_Log()
@@ -405,10 +430,19 @@ function checks.Death_Is_Told_With_The_Last_Ten_Seconds()
 
     local deathTime = HoN.GetMatchTime()
 
+    -- A Hero That Changes Its Mind All The Time Just Before It Dies
+    for index = 1, 6 do
+        object.journal.Note('dying', index)
+    end
+
     Testing.Kill(heroID)
     WaitFor('the death of the hero', 5, function() return IsDead(hero) end)
     coroutine.yield()
     coroutine.yield()
+
+    local dyingTexts = Read('dying')
+
+    Expect('the last decision before the death', dyingTexts[#dyingTexts]:match('^dying (%S+)'), '6')
 
     local mistakes, pictures = Read('mistake'), ReadPictures(Read)
     local hasBeenHurt = false
