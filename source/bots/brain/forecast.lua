@@ -488,7 +488,16 @@ local function CanTell(future, creep)
         return false
     end
 
-    return GetCreep(present.scene, creep) ~= nil and (future.courses == nil or future.courses[1].records[creep] ~= nil)
+    if GetCreep(present.scene, creep) == nil then
+        return false
+    end
+
+    -- An Earlier Future Can Only Tell What Was Worked Out Then, Since Everybody Has Moved On
+    if future.courses == nil then
+        return future.scene == present.scene
+    end
+
+    return future.courses[1].records[creep] ~= nil
 end
 
 -- Returns Whether Anybody Attacks A Hero, Or Anything Flies At It
@@ -669,7 +678,7 @@ function forecast.LeaveOutPlayers(isEarlierEnough)
 
     if scene == nil then
         return {}
-    elseif not isEarlierEnough or not forecast.IsFulfilled(undisturbed) then
+    elseif not isEarlierEnough or undisturbed == nil or undisturbed.courses == nil or not forecast.IsFulfilled(undisturbed) then
         undisturbed = { time = scene.time, scene = scene, targets = GetTargets(scene), arePlayersLeftOut = true }
     end
 

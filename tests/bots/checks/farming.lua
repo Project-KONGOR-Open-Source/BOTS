@@ -1255,6 +1255,40 @@ function checks.Plan_Is_Kept_As_Long_As_Everything_Comes_As_Forecast()
     Testing.Delete(entityIDs[1])
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Of_The_Jungle_That_Attacks_The_Hero_Brings_No_Mistake()
+    local hero = SendToArena(object)
+    local forecast = object.forecast
+    local mistakes = {}
+    local neutralID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), arena.x + 250, arena.y)
+    local neutral = WaitFor('the creep of the jungle to come into sight', 5, function()
+        for _, unit in pairs(HoN.GetUnitsInRadius(arena, 500, units + alive)) do
+            if unit:GetTeam() == HoN.GetNeutralTeam() then
+                return unit
+            end
+        end
+    end)
+
+    -- Nobody Asks This Future Anything Before The Creep Of The Jungle Takes Part
+    local future = forecast.LeaveOutPlayers()
+
+    Replace(_G, 'Echo', function(text) table.insert(mistakes, text) end)
+    Testing.OrderAttack(neutralID, Testing.GetPlayerHeroIndex(object:GetPlayerID()))
+    WaitFor('the creep of the jungle to attack the hero', 5, function() return neutral:GetAttackTarget() == hero end)
+    coroutine.yield()
+    forecast.Look()
+    Expect('whether all has come as in the earlier future', forecast.IsFulfilled(future), true)
+    Expect('what the earlier future tells about the creep of the jungle', forecast.GetHealth(neutral, HoN.GetGameTime() + 1000, future), nil)
+    Expect('whether the last future tells about it', forecast.GetHealth(neutral, HoN.GetGameTime() + 1000, forecast.LeaveOutPlayers(true)) ~= nil, true)
+
+    for _ = 1, 60 do
+        coroutine.yield()
+    end
+
+    Expect('what was logged', table.concat(mistakes, ' '), '')
+    Testing.Delete(neutralID)
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5
 function checks.Only_Heroes_Of_A_Team_On_The_Same_Lane_Plan_Together()
     local bots, turnCounts = {}, {}
