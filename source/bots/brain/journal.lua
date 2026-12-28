@@ -417,6 +417,11 @@ local function DescribePlaces(best, tempting, ...)
     return concat(parts, ' ')
 end
 
+-- Returns Whether Nobody Can Walk To A Place, Which The Bot Asks Itself Only For One That Is Better Than Those Before It
+local function IsBlocked(place)
+    return place.isBlocked or place.isBlocked == nil and not HoN.IsWalkable(Vector3.Create(place.x, place.y))
+end
+
 -- Takes In Which Of The Places The Hero Has Chosen, If It Survives At Any, And Finds Out Whether It Would Stand Somewhere Else If Nobody Could Hurt It There
 function journal.NotePlace(best, places, ...)
     if not isOpen then
@@ -426,7 +431,7 @@ function journal.NotePlace(best, places, ...)
     local tempting
 
     for _, place in ipairs(places) do
-        if place.worth < place.gain and not place.isBlocked and (best == nil or place.gain >= best.gain + temptingWorth) and (tempting == nil or place.gain > tempting.gain) then
+        if place.worth < place.gain and (best == nil or place.gain >= best.gain + temptingWorth) and (tempting == nil or place.gain > tempting.gain) and not IsBlocked(place) then
             tempting = place
         end
     end

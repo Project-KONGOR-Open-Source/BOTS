@@ -632,6 +632,11 @@ function checks.Place_Is_Told_With_All_That_It_Costs()
     local there = { x = position.x + 100, y = position.y, gain = 90, worth = 90 - object.health.GetCost(damage), blockingCost = 0 }
     local tower = { x = position.x, y = position.y, gain = 95, worth = -math.huge, blockingCost = 0 }
     local wall = { x = position.x + 100, y = position.y, gain = 99, worth = 98, blockingCost = 0, isBlocked = true }
+    -- The Bot Has Not Asked Whether It Can Walk To A Place That Was Worse Than Another One In Any Case
+    local farWall = { x = position.x + 200, y = position.y, gain = 99, worth = 5, blockingCost = 0 }
+    local IsWalkable = HoN.IsWalkable
+
+    Replace(HoN, 'IsWalkable', function(place) return place.x < farWall.x and IsWalkable(place) end)
 
     -- Returns What The Journal Writes About These Places
     local function Tell(best, ...)
@@ -647,7 +652,7 @@ function checks.Place_Is_Told_With_All_That_It_Costs()
         end)
     end
 
-    local text = Tell(here, here, there, wall)
+    local text = Tell(here, here, there, wall, farWall)
 
     Expect('what the hero does', text:match('^place (%S+)'), 'back')
     Expect('what its own place brings and costs', GetValue(text, 'here'), '30,0,kept,8')
