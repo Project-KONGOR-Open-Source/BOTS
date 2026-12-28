@@ -280,6 +280,11 @@ local function ReplaceHero(bot, heroName)
     local playerID = bot:GetPlayerID()
     local formerID = Testing.GetPlayerHeroIndex(playerID)
 
+    -- A Hero That Is Gone Without Having Died Would Be Somewhere Out Of Sight For The Team For The Rest Of The Match, And Could Have Done Whatever It Sees Happen
+    Testing.Kill(formerID)
+    coroutine.yield()
+    coroutine.yield()
+
     Testing.SetPlayerHero(playerID, Testing.SpawnUnit(heroName, playerID, bot:GetTeam(), beside.x, beside.y))
     coroutine.yield()
     Testing.Delete(formerID)
@@ -1292,13 +1297,7 @@ end
 
 -- Gives The Second Bot Of The Enemy Another Hero That Knows One Of Its Abilities, And Waits Until The Team Has Read What It Can Do
 local function BringAnother(enemy, heroName, slot)
-    local bot = GetBots(enemy.team)[2]
-
-    -- The Team Still Remembers The Hero That Is Replaced, But Knows That It Is Dead
-    Testing.Kill(GetHeroID(bot))
-    coroutine.yield()
-    coroutine.yield()
-    ReplaceHero(bot, heroName)
+    ReplaceHero(GetBots(enemy.team)[2], heroName)
 
     local other = TakeOver(enemy.team, 2)
 
