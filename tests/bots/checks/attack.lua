@@ -3,7 +3,8 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ClearMap, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots, checking.ReloadScripts
+local Expect, WaitFor, Replace, ClearMap, ResetHeroes, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.ResetHeroes, checking.ReloadScripts
+local SpawnCreep, GetBots, GetEnemyTeam, arena = checking.SpawnCreep, checking.GetBots, checking.GetEnemyTeam, checking.arena
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, heroes, gadgets, alive = 0x01, 0x02, 0x04, 0x10, 0x20
@@ -21,36 +22,7 @@ local healing = 0.1
 -- The Checks Replace It
 local GetDefinition = HoN.GetDefinition
 
--- Even Ground Away From The Lanes And From The Camps Of The Jungle, With Room To The East, Where Nobody Disturbs A Duel
-local arena = Vector3.Create(11700, 6300)
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
-
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
-
-local function GetCreepName(team, kind)
-    return (team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. kind
-end
-
--- Returns The Hero, Which Does Only What The Check Orders From Now On, And The Number By Which "Testing" Knows It
-local function TakeHero()
-    local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
-    local heroID = Testing.GetPlayerHeroIndex(object:GetPlayerID())
-
-    Replace(object.brain, 'Act', function() end)
-
-    -- An Earlier Check Can Have Stunned The Hero For Longer Than It Lasted
-    Testing.Kill(heroID)
-    coroutine.yield()
-    Testing.RespawnHero(heroID)
-
-    -- It Can Also Have Taught The Hero Something; One That Forgets While It Is Dead Comes Back Hurt
-    Testing.ResetExperience(heroID)
-    coroutine.yield()
-
-    return hero, heroID
-end
 
 -- Sends The Hero Where It Does Not Join In A Duel
 local function SendHeroHome(heroID)
@@ -96,10 +68,6 @@ local function SpawnUnit(team, typeName, position)
     end)
 
     return unit, entityID
-end
-
-local function SpawnCreep(team, kind, position)
-    return SpawnUnit(team, GetCreepName(team, kind), position)
 end
 
 -- Deletes Units That "Testing" Has Put There, And Waits Until They Are Gone
@@ -231,7 +199,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5 bots2:BrainGlaciusBot@5
 function checks.Swing_Lands_When_Worked_Out()
-    local hero, heroID = TakeHero()
+    local hero, heroID = ResetHeroes()
 
     ClearMap()
     Testing.SetPosition(heroID, arena.x + 600, arena.y)
@@ -271,7 +239,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainMagmusBot@5 bots2:BrainGlaciusBot@5
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Swing_In_Progress_Goes_On_Only_For_The_Same_Target()
-    local hero, heroID = TakeHero()
+    local hero, heroID = ResetHeroes()
 
     ClearMap()
     Testing.SetPosition(heroID, arena.x, arena.y)
@@ -308,7 +276,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5 bots2:BrainGlaciusBot@5
 function checks.Damage_Lies_Between_Lowest_And_Highest()
-    local hero, heroID = TakeHero()
+    local hero, heroID = ResetHeroes()
 
     ClearMap()
     Testing.SetPosition(heroID, arena.x + 100, arena.y)
@@ -332,7 +300,7 @@ end
 
 -- The Creeps Of Both Teams Are Not Quite The Same
 function checks.Hits_Of_Creeps_Are_Worked_Out()
-    local _, heroID = TakeHero()
+    local _, heroID = ResetHeroes()
 
     ClearMap()
     SendHeroHome(heroID)
@@ -359,7 +327,7 @@ end
 
 -- A Tower Ignores A Part Of The Armour, And Strikes Heroes Harder The Longer The Match Lasts
 function checks.Hits_Of_Towers_Are_Worked_Out()
-    local hero, heroID = TakeHero()
+    local hero, heroID = ResetHeroes()
 
     ClearMap()
 
@@ -386,7 +354,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Team_Reads_A_Definition_Once_For_All_Its_Bots()
-    local hero = TakeHero()
+    local hero = ResetHeroes()
     local GetDefinition = HoN.GetDefinition
     local readingCount = 0
 
@@ -406,7 +374,7 @@ end
 
 -- The Brain Reads The Script Of A Tower, Which Can Change With The Game
 function checks.Script_Of_A_Tower_Is_Worked_Out_Or_Refused()
-    local hero, heroID = TakeHero()
+    local hero, heroID = ResetHeroes()
     local tower = FindTower(2)
     local towerType = tower:GetTypeName()
     local place = tower:GetPosition() + Vector3.Normalize(arena - tower:GetPosition()) * 1000
@@ -474,7 +442,7 @@ function checks.Script_Of_A_Tower_Is_Worked_Out_Or_Refused()
 end
 
 function checks.Ward_Strikes_Only_Within_Its_Reach()
-    local _, heroID = TakeHero()
+    local _, heroID = ResetHeroes()
 
     ClearMap()
     SendHeroHome(heroID)
@@ -491,7 +459,7 @@ end
 
 -- By Their Definitions, Neither Can Turn, But A Modifier Lets The Hero Do So While It Rides
 function checks.Only_What_Turns_Takes_Time_For_It()
-    local _, heroID = TakeHero()
+    local _, heroID = ResetHeroes()
 
     ClearMap()
     SendHeroHome(heroID)
@@ -536,7 +504,7 @@ end
 
 -- The Projectile Of This Unit Starts Far In Front Of It
 function checks.Projectile_Flies_Back_To_A_Target_That_Is_Closer_Than_Its_Start()
-    local _, heroID = TakeHero()
+    local _, heroID = ResetHeroes()
 
     ClearMap()
     SendHeroHome(heroID)
@@ -550,7 +518,7 @@ function checks.Projectile_Flies_Back_To_A_Target_That_Is_Closer_Than_Its_Start(
 end
 
 function checks.Attacks_Are_Worked_Out_Whatever_The_Team_Brain_Has_Read()
-    local hero, heroID = TakeHero()
+    local hero, heroID = ResetHeroes()
 
     ClearMap()
     Testing.SetPosition(heroID, arena.x + 600, arena.y)
@@ -583,7 +551,7 @@ end
 
 function checks.What_Cannot_Be_Read_Is_Not_Read_Again()
     local attack = object.attack
-    local hero, heroID = TakeHero()
+    local hero, heroID = ResetHeroes()
 
     ClearMap()
     Testing.SetPosition(heroID, arena.x + 600, arena.y)
@@ -616,12 +584,12 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainMagmusBot@5 bots2:BrainGlaciusBot@5
 function checks.Melee_Unit_Has_No_Projectile()
-    Expect('the speed of the projectile', object.attack.GetProjectileSpeed(TakeHero()), nil)
+    Expect('the speed of the projectile', object.attack.GetProjectileSpeed(ResetHeroes()), nil)
 end
 
 function checks.Nothing_Is_Worked_Out_That_A_Bot_Cannot_Know()
     local attack = object.attack
-    local hero, heroID = TakeHero()
+    local hero, heroID = ResetHeroes()
     local tower, peacefulBuilding
 
     ClearMap()

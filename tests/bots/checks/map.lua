@@ -3,17 +3,14 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceSetting, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.GetBots, checking.ReloadScripts
+local Expect, WaitFor, Replace, ReplaceSetting, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ResetHeroes
+local GetBots, GetEnemyTeam, GetHeroID, ReloadScripts = checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.ReloadScripts
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, alive = 0x01, 0x02, 0x20
 
 -- How Far A Forecast May Be Off
 local tolerance = 300
-
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
 
 local function GetEverything(mask)
     return HoN.GetUnitsInRadius(Vector3.Create(), math.huge, mask + alive)
@@ -22,29 +19,6 @@ end
 local function ExpectWithin(what, distance, limit)
     if distance > limit then
         error(what .. ': expected at most ' .. limit .. ', got ' .. distance, 2)
-    end
-end
-
--- Takes All Heroes Back To Their Bases And Keeps Them There, So That They Do Not Disturb The Creeps
-local function KeepHeroesAtHome()
-    local entityIDs = {}
-
-    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end)
-            Replace(bot.brain, 'Act', function() end)
-            table.insert(entityIDs, Testing.GetPlayerHeroIndex(bot:GetPlayerID()))
-        end
-    end
-
-    for _, entityID in ipairs(entityIDs) do
-        Testing.Kill(entityID)
-    end
-
-    coroutine.yield()
-
-    for _, entityID in ipairs(entityIDs) do
-        Testing.RespawnHero(entityID)
     end
 end
 
@@ -204,7 +178,7 @@ local function OpenOwnBase(lane)
     local map, enemyMap = object.map, GetBots(GetEnemyTeam())[1].map
     local place = enemyMap.GetLanePosition(lane, enemyMap.GetLaneDistance(lane, map.GetLanePosition(lane, 0)) + 200)
 
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- Creeps Come Into The Base Only By A Lane On Which No Tower Is Left, And Nothing In It Goes Out Of Sight As Long As The Buildings Around Stand
     for _, building in pairs(GetEverything(buildings)) do
@@ -310,7 +284,7 @@ end
 -- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creeps_Meet_Where_Forecast()
     Expect('the time of the match, before the first wave', HoN.GetMatchTime(), 0)
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- Creeps Do Not Leave Exactly At Their Spawner, And Walk Beside Their Line In A Bend; This Is How Far That Moves The Meeting, And A Margin
     local walkingTolerance = 100
@@ -373,7 +347,7 @@ end
 -- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 -- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creeps_Meet_Where_They_Fight()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     local watched = WatchMeetings()
     local FindFights = MakeFightFinder()
@@ -427,7 +401,7 @@ function checks.Meeting_Lies_On_The_Own_Lane()
         end
     end
 
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     local watched = WatchMeetings()
 
@@ -452,7 +426,7 @@ function checks.Creep_Lost_From_Sight_Is_Not_Forgotten()
     local length = map.GetLaneDistance(lane, GetBots(GetEnemyTeam())[1].map.GetLanePosition(lane, 0))
     local front, back = map.GetLanePosition(lane, length * 0.65), map.GetLanePosition(lane, length * 0.3)
 
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- Goes By No Creeps But These, Of Which The Enemy's Stands Where No Wave Of This Time Could Be
     WaitFor('the next wave to be near', 180, function() return HoN.GetTimeUntilCreepWaveSpawn() < 1 end)
@@ -478,7 +452,7 @@ function checks.Unseen_Creeps_Are_Met_Where_Forecast()
     local lane = map.GetLanes()[1]
     local length = map.GetLaneDistance(lane, GetBots(GetEnemyTeam())[1].map.GetLanePosition(lane, 0))
 
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- With The Creeps Of The Wave Before Out Of The Way, The Next Wave Of The Enemy Comes Without Being Seen, While A Creep Of The Bot's Own Team Stands Far Out On The Lane
     WaitFor('the next wave to be near', 180, function() return HoN.GetTimeUntilCreepWaveSpawn() < 1 end)
@@ -512,7 +486,7 @@ function checks.Unseen_Creeps_Are_Expected_On_Their_Own_Line()
 
     -- What The Team Remembers Of Creeps That It Has Seen Would Count As Well
     ReloadScripts()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     local map, enemyMap = object.map, GetBots(GetEnemyTeam())[1].map
 
@@ -566,7 +540,7 @@ function checks.Creeps_Are_Met_No_Farther_Back_Than_The_Own_Tower()
     local tower, towerDistance = FindOutermostTower(object:GetTeam(), 'middle')
     local inFront = map.GetLanePosition('middle', towerDistance + 500)
 
-    KeepHeroesAtHome()
+    ResetHeroes()
     Testing.KillCreeps()
     Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), inFront.x, inFront.y)
     WaitForNextLook()
@@ -579,7 +553,7 @@ function checks.Creeps_Are_Met_No_Farther_Out_Than_The_Enemy_Tower()
     local tower, towerDistance = FindOutermostTower(GetEnemyTeam(), 'middle')
     local inFront = map.GetLanePosition('middle', towerDistance - 500)
 
-    KeepHeroesAtHome()
+    ResetHeroes()
     Testing.KillCreeps()
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), inFront.x, inFront.y)
     WaitForNextLook()
@@ -592,7 +566,7 @@ function checks.Wave_That_Is_Due_Leaves_The_Forecast_As_It_Is()
     local spawner = map.GetLanePosition('middle', 0)
     local untilNextWave
 
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- A Wave That Leaves Between Two Looks At The Creeps Moves The Meeting, So The Check Begins Just After One Has Left, With A Whole Interval In Hand
     WaitForWaveToLeave()
@@ -684,7 +658,7 @@ function checks.Creeps_That_Have_Passed_Each_Other_Do_Not_Meet()
     local length = map.GetLaneDistance(lane, map.GetLanePosition(lane, math.huge))
     local own, enemy = map.GetLanePosition(lane, length * 0.6), map.GetLanePosition(lane, tolerance / 2)
 
-    KeepHeroesAtHome()
+    ResetHeroes()
     Testing.KillCreeps()
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), own.x, own.y)
     Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), enemy.x, enemy.y)
@@ -700,7 +674,7 @@ function checks.Creeps_Are_Met_No_Farther_Out_Than_The_Enemy_Spawner()
     local spawnerDistance = map.GetLaneDistance(lane, GetBots(GetEnemyTeam())[1].map.GetLanePosition(lane, 0))
     local own = map.GetLanePosition(lane, spawnerDistance - tolerance / 2)
 
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- The Next Wave Of The Enemy Leaves From Its Spawner, However Long That Takes
     WaitForWaveToLeave()
@@ -718,7 +692,7 @@ function checks.Creep_In_A_Base_Counts_Only_For_Its_Own_Lane()
     local lanes = map.GetLanes()
     local openLane, closedLane = lanes[1], lanes[#lanes]
 
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- Creeps Can Come Into A Base By This Lane, Since None Of The Towers That Stand On It In Front Of The Bases Is Left
     for _, building in pairs(GetEverything(buildings)) do
@@ -783,7 +757,7 @@ end
 
 -- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creeps_At_The_Base_Of_Midwars_Are_Met_There()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     local watched = WatchMeetings()
 
@@ -1121,7 +1095,7 @@ end
 function checks.Enemy_Tower_Reaches_As_Far_As_It_Attacks()
     local map = object.map
     local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
-    local heroID = Testing.GetPlayerHeroIndex(object:GetPlayerID())
+    local heroID = GetHeroID(object)
 
     -- The Tower Falls In The End, And Other Checks Need The One In The Middle
     local tower, towerDistance = FindOutermostTower(GetEnemyTeam(), 'top')
@@ -1132,7 +1106,7 @@ function checks.Enemy_Tower_Reaches_As_Far_As_It_Attacks()
     Testing.SetTimeOfDawn(math.max(0, HoN.GetMatchTime()))
 
     -- An Earlier Check Can Have Stunned The Hero For Longer Than It Lasted
-    KeepHeroesAtHome()
+    ResetHeroes()
     Expect('whether the own tower counts', map.IsUnderEnemyTower(FindOutermostTower(object:GetTeam(), 'middle'):GetPosition(), hero), false)
 
     -- Walks The Hero Towards The Tower Until The Brain Says That It Reaches A Place This Far Ahead, And Returns Whether The Tower Attacks The Hero There
@@ -1188,7 +1162,7 @@ end
 function checks.Building_That_Guards_The_Enemy_Well_Counts_As_A_Tower()
     local map = object.map
     local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
-    local heroID = Testing.GetPlayerHeroIndex(object:GetPlayerID())
+    local heroID = GetHeroID(object)
     local guard
 
     for _, building in pairs(GetEverything(buildings)) do
@@ -1272,7 +1246,7 @@ function checks.Match_Without_Creeps_Has_No_Next_Wave()
 
     Expect('the time of the match, before the first wave', HoN.GetMatchTime(), 0)
     ReplaceSetting('sv_spawnCreeps', 'false')
-    KeepHeroesAtHome()
+    ResetHeroes()
     WaitFor('the match to begin', 180, function() return HoN.GetMatchTime() > 0 end)
     Expect('the time until the next wave', HoN.GetTimeUntilCreepWaveSpawn(), nil)
 

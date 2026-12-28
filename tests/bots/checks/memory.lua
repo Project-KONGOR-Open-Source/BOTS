@@ -4,6 +4,7 @@ local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
 local Expect, WaitFor, Replace, ClearMap, GetBots, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots, checking.ReloadScripts
+local GetEnemyTeam, GetHeroID = checking.GetEnemyTeam, checking.GetHeroID
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local buildings, heroes, alive = 0x02, 0x04, 0x20
@@ -26,10 +27,6 @@ local longestDoubt = 1500
 -- How Often The Team Looks At The States Of Heroes, In Milliseconds
 local lookInterval = 100
 
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
-
 local function ExpectWithin(what, actual, lowest, highest)
     if type(actual) ~= 'number' or actual < lowest or actual > highest then
         error(what .. ': expected ' .. lowest .. ' to ' .. highest .. ', got ' .. tostring(actual), 2)
@@ -44,7 +41,7 @@ end
 -- "Run" Has The Bot Itself Do Something, And Returns What It Returned; Only The Bot Itself Knows How Long A Cooldown Still Runs, Which "GetRemaining" Says, And What It Can Use Again, Also While The Cooldown Runs, Which "CanUse" Says
 local function TakeOver(team, index)
     local bot = GetBots(team)[index or 1]
-    local side = { bot = bot, team = team, hero = WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end), entityID = Testing.GetPlayerHeroIndex(bot:GetPlayerID()) }
+    local side = { bot = bot, team = team, hero = WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end), entityID = GetHeroID(bot) }
     local order, answer
     local remainingTimes, usable = {}, {}
 
@@ -1298,7 +1295,7 @@ local function BringAnother(enemy, heroName, slot)
     local bot = GetBots(enemy.team)[2]
 
     -- The Team Still Remembers The Hero That Is Replaced, But Knows That It Is Dead
-    Testing.Kill(Testing.GetPlayerHeroIndex(bot:GetPlayerID()))
+    Testing.Kill(GetHeroID(bot))
     coroutine.yield()
     coroutine.yield()
     ReplaceHero(bot, heroName)

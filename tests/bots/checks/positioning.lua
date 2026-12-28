@@ -3,81 +3,20 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.ResetHeroes
+local WaitForLook, SpawnCreep, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.WaitForLook, checking.SpawnCreep, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, alive = 0x01, 0x02, 0x20
 
--- Even Ground Away From The Lanes, With Room To The East, Where Nobody Disturbs A Fight
-local arena = Vector3.Create(11700, 6300)
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
-
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
-
-local function GetHeroID(bot)
-    return Testing.GetPlayerHeroIndex(bot:GetPlayerID())
-end
-
--- What Each Bot Does When No Check Holds It Back
-local acts = {}
 
 -- Clears The Map For This Bot, Whose Hero Then Stands Somewhere With All Its Health, While All Other Heroes Stay In Their Bases, And Has It Take The Creeps To Meet Where The Check Says
 local function PutHero(player, position, GetMeeting)
     ClearMap()
     Replace(player.map, 'GetCreepMeeting', GetMeeting)
 
-    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            acts[bot] = acts[bot] or bot.brain.Act
-            Replace(bot.brain, 'Act', bot == player and acts[bot] or function() end)
-            Testing.Kill(GetHeroID(bot))
-        end
-    end
-
-    coroutine.yield()
-
-    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            Testing.RespawnHero(GetHeroID(bot))
-
-            -- The Creeps Of Earlier Checks Have Made The Hero Stronger; One That Forgets That While It Is Dead Comes Back Hurt
-            Testing.ResetExperience(GetHeroID(bot))
-        end
-    end
-
-    Testing.SetPosition(GetHeroID(player), position.x, position.y)
-    coroutine.yield()
-    coroutine.yield()
-
-    return player:GetHeroUnit()
-end
-
--- Puts A Creep Somewhere, And Returns It Once The Bot Sees It, With The Number By Which "Testing" Knows It
-local function SpawnCreep(team, kind, position)
-    local typeName = (team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. kind
-    local creepID = Testing.SpawnUnit(typeName, -1, team, position.x, position.y)
-
-    Testing.OrderHold(creepID)
-
-    local creep = WaitFor('the creep to come into sight', 5, function()
-        for _, unit in pairs(HoN.GetUnitsInRadius(position, 10, units + alive)) do
-            if unit:GetTypeName() == typeName then
-                return unit
-            end
-        end
-    end)
-
-    return creep, creepID
-end
-
--- Takes Health From A Unit Until It Has Hardly More Than This; Damage Counts Only At The End Of A Frame
-local function LowerHealth(unit, entityID, health)
-    while unit:GetHealth() > health + 1 do
-        Testing.DamageEntity(entityID, unit:GetHealth() - health)
-        coroutine.yield()
-    end
+    return (ResetHeroes { player = player, position = position })
 end
 
 -- Returns The Outermost Tower Of The Enemy On The Middle Lane, And The Direction From It Along The Lane To The Bot's Own Base
@@ -101,9 +40,8 @@ end
 
 -- Expects That It Costs The Hero Something To Be At A Place For This Long, In Milliseconds, Although Nobody Would Hit It There At First
 local function ExpectLoss(name, place, duration)
-    local lookCount = object.positioning.GetLookCount()
-
-    WaitFor('the bot to look around', 5, function() return object.positioning.GetLookCount() > lookCount + 1 end)
+    WaitForLook(object)
+    WaitForLook(object)
 
     local now = HoN.GetGameTime()
 
@@ -172,7 +110,9 @@ function checks.Never_Walks_Past_An_Enemy_Tower_For_Nothing()
     ExpectLoss('to go behind the tower', beyond)
     PutHero(object, beyond, function() return Vector3.Create(beyond.x, beyond.y) end)
     ExpectLoss('to stay behind the tower', beyond)
-    PutHero(object, side, function() return Vector3.Create(front.x, front.y) end)
+
+    -- On Its Way, The Hero Would Soon Be Where It Can Go On Without A Loss
+    ResetHeroes { position = side }
     ExpectLoss('to walk from the side of the tower to its front', front)
 end
 
@@ -374,9 +314,7 @@ function checks.Tower_That_Nobody_Sees_Counts_Too()
     PutHero(object, start, function() return Vector3.Create(start.x, start.y) end)
     WaitFor('the tower to go out of sight', 10, function() return tower:GetAttackTiming() == nil end)
 
-    local lookCount = object.positioning.GetLookCount()
-
-    WaitFor('the bot to look around', 5, function() return object.positioning.GetLookCount() > lookCount end)
+    WaitForLook(object)
 
     local now = HoN.GetGameTime()
 

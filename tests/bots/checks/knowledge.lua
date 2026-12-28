@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ClearMap, GetBots, GetHeroID = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots, checking.GetHeroID
 
 -- What The Abilities Of The Checks' Five Heroes Do, And Some Abilities And Items Of Other Kinds, Read From Their Definitions By Hand; A Number Alone Holds For Every Level, And The Order Of The Effects Means Nothing; "with" Is A Modifier With Which The Ability Is Read
 local knownAbilities = {
@@ -1820,7 +1820,7 @@ function checks.Effects_Are_What_Happens()
         local hero = WaitFor('the hero', 30, function() return bot:GetHeroUnit() end)
 
         watched[who] = { unit = hero, events = {} }
-        watched[who .. 'ID'] = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
+        watched[who .. 'ID'] = GetHeroID(bot)
         Replace(bot.brain, 'Act', function() end)
         Replace(bot, 'oncombatevent', function(_, event)
             event.physicalResistance, event.magicResistance = watched[who].physicalResistance or 0, watched[who].magicResistance or 0
@@ -2121,7 +2121,7 @@ function checks.Ability_Is_Read_As_It_Is_Now()
 
     local enemyBot = GetBots(object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam())[1]
     local victim = WaitFor('the hero', 30, function() return enemyBot:GetHeroUnit() end)
-    local victimID = Testing.GetPlayerHeroIndex(enemyBot:GetPlayerID())
+    local victimID = GetHeroID(enemyBot)
 
     Replace(object.brain, 'Act', function() end)
     Replace(enemyBot.brain, 'Act', function() end)

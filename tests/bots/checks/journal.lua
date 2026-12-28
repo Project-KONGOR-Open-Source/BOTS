@@ -3,18 +3,10 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceSetting, ReplaceHealth, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ReplaceHealth, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceSetting, ReplaceHealth, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ReplaceHealth, checking.ClearMap, checking.ResetHeroes
+local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
 
--- What "HoN.GetUnitsInRadius" Is Asked For
-local units, alive = 0x01, 0x20
-
--- Even Ground Away From The Lanes, With Room To The East, Where Nobody Disturbs A Fight
-local arena = Vector3.Create(11700, 6300)
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
-
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
 
 local function DoNothing()
 end
@@ -92,80 +84,11 @@ end
 
 -- Has This Bot Stand In The Arena With Nothing In Its Hands, While All Other Heroes Stay In Their Bases, And Returns Its Hero And The Number By Which "Testing" Knows It
 local function SendToArena(player)
-    local playerID
-
     ClearMap()
     Replace(player.map, 'GetCreepMeeting', function() return Vector3.Create(arena.x, arena.y) end)
 
-    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            local heroID = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
-
-            Testing.Kill(heroID)
-            coroutine.yield()
-            Testing.RespawnHero(heroID)
-
-            if bot == player then
-                playerID = heroID
-                Replace(bot.brain, 'startingItems', {})
-                WaitFor('the shop', 10, function() return bot:GetHeroUnit():GetStashAccess() end)
-
-                -- A Hero That Carries Nothing Heals Only At Home
-                for slot in pairs(bot:GetHeroUnit():GetInventory()) do
-                    bot:GetHeroUnit():SellBySlot(slot)
-                end
-
-                Testing.SetPosition(heroID, arena.x, arena.y)
-            else
-                Replace(bot.brain, 'Act', DoNothing)
-            end
-        end
-    end
-
-    -- The Well Would Still Heal The Hero For A While
-    coroutine.yield()
-    Testing.ClearStates(playerID)
-    coroutine.yield()
-
-    return player:GetHeroUnit(), playerID
-end
-
--- Puts Creeps Where They Stay, Each Given As "team", "kind", And "position", And Returns Them Once The Bot Sees Them, With The Numbers By Which "Testing" Knows Them
-local function SpawnCreeps(descriptions)
-    local creeps, entityIDs = {}, {}
-
-    for index, description in ipairs(descriptions) do
-        local typeName = (description.team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. description.kind
-
-        entityIDs[index] = Testing.SpawnUnit(typeName, -1, description.team, description.position.x, description.position.y)
-        Testing.OrderHold(entityIDs[index])
-    end
-
-    WaitFor('the creeps to come into sight', 5, function()
-        for index, description in ipairs(descriptions) do
-            creeps[index] = nil
-
-            for _, unit in pairs(HoN.GetUnitsInRadius(description.position, 10, units + alive)) do
-                creeps[index] = unit
-            end
-
-            if creeps[index] == nil then
-                return false
-            end
-        end
-
-        return true
-    end)
-
-    return creeps, entityIDs
-end
-
--- Takes Health From A Unit Until It Has Hardly More Than This; Damage Counts Only At The End Of A Frame
-local function LowerHealth(unit, entityID, health)
-    while unit:GetHealth() > health + 1 do
-        Testing.DamageEntity(entityID, unit:GetHealth() - health)
-        coroutine.yield()
-    end
+    -- A Hero That Carries Nothing Heals Only At Home
+    return ResetHeroes { player = player, position = arena, items = {} }
 end
 
 local function IsDead(unit)
@@ -488,7 +411,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Enemy_Hero_That_Could_Take_The_Creep_Is_Told_With_When()
     local rival = GetBots(GetEnemyTeam())[1]
-    local rivalID = Testing.GetPlayerHeroIndex(rival:GetPlayerID())
+    local rivalID = GetHeroID(rival)
 
     -- Has An Enemy Hero Stand This Far From A Creep That Both Can Take, And Returns When The Bot Says That It Could Do So, And When The Own Hit Lands
     local function TemptBoth(distance)
@@ -666,7 +589,7 @@ end
 function checks.Place_That_Nobody_Can_Walk_To_Is_Not_Told_As_Dangerous()
     local hero = SendToArena(object)
     local rival = GetBots(GetEnemyTeam())[1]
-    local rivalID = Testing.GetPlayerHeroIndex(rival:GetPlayerID())
+    local rivalID = GetHeroID(rival)
     local place = arena + east * 500
 
     Replace(object.brain, 'Act', DoNothing)

@@ -3,13 +3,12 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, ResetHeroes, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.ResetHeroes, checking.ReloadScripts
+local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, alive = 0x01, 0x20
 
--- Even Ground Away From The Lanes, With Room To The East, Where Nobody Disturbs A Fight
-local arena = Vector3.Create(11700, 6300)
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
 
 -- A Bed Of The River, And The Top Of The Hill Beside It
@@ -27,13 +26,6 @@ local attackerGroups = {
     { 'Melee', 'Melee', 'Melee', 'Ranged' }
 }
 
--- Longer Than Any Hero Needs From One Swing To The Next, In Milliseconds
-local strikingInterval = 2000
-
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
-
 -- Has This Bot Stand In The Arena And Take The Creeps That The Check Puts There, While All Other Heroes Stay In Their Bases, And Returns Its Hero
 local function SendToArena(player)
     ClearMap()
@@ -41,87 +33,19 @@ local function SendToArena(player)
     -- The Hero Stands Where The Lane Tells It To
     Replace(player.map, 'GetCreepMeeting', function() return Vector3.Create(arena.x, arena.y) end)
 
-    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            Testing.Kill(Testing.GetPlayerHeroIndex(bot:GetPlayerID()))
-        end
-    end
-
-    local deathTime = HoN.GetGameTime()
-
-    -- A Hero That Has Struck In An Earlier Check Has To Wait For Its Next Swing, And For As Long, A Bot That Does Not See It Expects That Swing, And Keeps Away
-    WaitFor('the strikes of earlier checks to be forgotten', 5, function() return HoN.GetGameTime() >= deathTime + strikingInterval end)
-
-    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            local heroID = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
-
-            Testing.RespawnHero(heroID)
-
-            -- The Creeps Of Earlier Checks Have Made The Hero Stronger; One That Forgets That While It Is Dead Comes Back Hurt
-            Testing.ResetExperience(heroID)
-
-            if bot == player then
-                Testing.SetPosition(heroID, arena.x, arena.y)
-            else
-                Replace(bot.brain, 'Act', function() end)
-            end
-        end
-    end
-
-    coroutine.yield()
-
-    return player:GetHeroUnit()
+    return (ResetHeroes { player = player, position = arena })
 end
 
 -- Has A Hero Of The Enemy, Which Is The First One If No "index" Is Given, Stand Somewhere In The Arena Without Doing Anything, And Returns Its Bot And The Number By Which "Testing" Knows It
 local function BringEnemy(position, index)
     local enemy = GetBots(GetEnemyTeam())[index or 1]
-    local enemyID = Testing.GetPlayerHeroIndex(enemy:GetPlayerID())
+    local enemyID = GetHeroID(enemy)
 
     Testing.SetPosition(enemyID, position.x, position.y)
     Testing.OrderHold(enemyID)
     WaitFor('the enemy hero to come into sight', 5, function() return enemy:GetHeroUnit():GetAttackTiming() ~= nil end)
 
     return enemy, enemyID
-end
-
--- Puts Creeps Where They Stay, Each Given As "team", "kind", And "position", And Returns Them Once The Bot Sees Them, With The Numbers By Which "Testing" Knows Them
-local function SpawnCreeps(descriptions)
-    local creeps, entityIDs = {}, {}
-
-    for index, description in ipairs(descriptions) do
-        local typeName = (description.team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. description.kind
-
-        entityIDs[index] = Testing.SpawnUnit(typeName, -1, description.team, description.position.x, description.position.y)
-        Testing.OrderHold(entityIDs[index])
-    end
-
-    WaitFor('the creeps to come into sight', 5, function()
-        for index, description in ipairs(descriptions) do
-            creeps[index] = nil
-
-            for _, unit in pairs(HoN.GetUnitsInRadius(description.position, 10, units + alive)) do
-                creeps[index] = unit
-            end
-
-            if creeps[index] == nil then
-                return false
-            end
-        end
-
-        return true
-    end)
-
-    return creeps, entityIDs
-end
-
--- Takes Health From A Creep Until It Has Hardly More Than This; Damage Counts Only At The End Of A Frame
-local function LowerHealth(creep, entityID, health)
-    while creep:GetHealth() > health + 1 do
-        Testing.DamageEntity(entityID, creep:GetHealth() - health)
-        coroutine.yield()
-    end
 end
 
 -- Lets Creeps Attack A Creep Of This Team At A Place, Either All At Once Or One After Another, And Returns The Creep And A Function That Takes All Of Them Away
@@ -638,7 +562,7 @@ function checks.Shot_That_Can_Miss_Is_Worth_Less()
     ControlHealth(healths)
     Replace(object.brain, 'Act', function() end)
     Replace(object.attack, 'GetBounty', function(creep) return 0, worths[creep] end)
-    Testing.SetPosition(Testing.GetPlayerHeroIndex(object:GetPlayerID()), riverbed.x, riverbed.y)
+    Testing.SetPosition(GetHeroID(object), riverbed.x, riverbed.y)
 
     -- From Below, The Bot Sees The Hill Only Through A Courier In The Air
     local courierID = Testing.SpawnUnit('Pet_FlyngCourier', -1, object:GetTeam(), hilltop.x, hilltop.y)
@@ -1318,7 +1242,7 @@ function checks.Hero_Plans_Anew_Once_An_Enemy_Hero_Has_Struck()
     Expect('how often the hero plans while the enemy hero stands ready', CountPlans(20), 0)
 
     -- Hits On Its Own Hero Are In No Forecast Of The Bot
-    Testing.OrderAttack(enemyID, Testing.GetPlayerHeroIndex(object:GetPlayerID()))
+    Testing.OrderAttack(enemyID, GetHeroID(object))
     WaitFor('the swing of the enemy hero', 5, function() return enemyHero:GetAttackTiming().impactTime ~= nil end)
     CountPlans(1)
     WaitFor('the strike of the enemy hero', 5, function() return enemyHero:GetAttackTiming().impactTime == nil end)
@@ -1497,7 +1421,7 @@ function checks.Swing_Is_Thought_Over_Once_An_Enemy_Hero_Has_Struck()
     LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.8)
 
     -- Hits On Its Own Hero Are In No Forecast Of The Bot
-    Testing.OrderAttack(enemyID, Testing.GetPlayerHeroIndex(object:GetPlayerID()))
+    Testing.OrderAttack(enemyID, GetHeroID(object))
 
     -- The Hero Has To Be In Its Swing When The Enemy Hero Strikes
     WaitFor('the swing of the enemy hero', 5, function()
@@ -1535,7 +1459,7 @@ function checks.Creep_Of_The_Jungle_That_Attacks_The_Hero_Brings_No_Mistake()
     local future = forecast.LeaveOutPlayers()
 
     Replace(_G, 'Echo', function(text) table.insert(mistakes, text) end)
-    Testing.OrderAttack(neutralID, Testing.GetPlayerHeroIndex(object:GetPlayerID()))
+    Testing.OrderAttack(neutralID, GetHeroID(object))
     WaitFor('the creep of the jungle to attack the hero', 5, function() return neutral:GetAttackTarget() == hero end)
     coroutine.yield()
     forecast.Look()
@@ -1805,17 +1729,10 @@ end
 function checks.Easy_Takes_Fewer_Than_Master_And_Not_None()
     local bots = GetBots(object:GetTeam())
     local count = 24
-    local acts, taken = {}, {}
+    local taken = {}
 
     for index, bot in ipairs(bots) do
-        acts[index] = bot.brain.Act
-    end
-
-    for index, bot in ipairs(bots) do
-        local hero = SendToArena(bot)
-
-        Replace(bot.brain, 'Act', acts[index])
-        taken[index] = count - #MissCreeps(hero, count)
+        taken[index] = count - #MissCreeps(SendToArena(bot), count)
     end
 
     if taken[2] == 0 or taken[2] >= taken[1] then
