@@ -96,13 +96,13 @@ It says which share of the creeps the bots took, how large the standard error of
 
 - **`Passed`**, with the exit code 0, when the share has reached the mark.
 - **`Failed`**, with the exit code 1, when the share is below the mark by at least two standard errors, which chance alone seldom does. A mistake that keeps the tool from going on has the same exit code.
-- **`Not Decided`**, with the exit code 2, when the share is below the mark by less than that. The tool then says about how many matches would decide it. It also ends like this when a match crashed or hung, because its creeps are missing.
+- **`Not Decided`**, with the exit code 2, when the share is below the mark by less than that. The tool then says about how many matches would decide it. It also ends like this when a match crashed, hung, or left no report, because its creeps are missing, and when not every pair of bots has played equally often on both sides.
 
 The smallest number of matches, which is also the default, shows soon whether a change has broken a lot, but it is often not decided, and does not notice a small loss. A share just above the mark can be chance as well, and the tool says so. To prove that the mark is reached, play ten times as many. Choose the number before you begin, and count all of the matches: whoever plays on until the tool says `Passed` proves nothing.
 
 - **`-Matches`** has to be a multiple of the smallest number, so that all pairs of bots play equally often, and on both sides.
 - **`-Parallel`** and **`-ReportPath`** work as in the tool above, but each match has a folder with a report of its own. **`-StartPort`** does too, but every match has two ports of its own, whether or not it runs at the same time as another.
-- **`-CountPath`** plays nothing, and counts the matches again whose reports are in a folder. To count several runs together, move their folders into one.
+- **`-CountPath`** plays nothing, and counts the matches again whose reports are in a folder. To count several runs together, move their folders into one. Every folder in it, apart from those named `servers`, has to hold the report of a match, or other folders that do.
 
 It copies the scripts and the bots in `tests/bots/definitions/` to the match server, and takes the copy away again, as the tool in the next section does.
 

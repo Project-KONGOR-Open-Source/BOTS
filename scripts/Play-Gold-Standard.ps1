@@ -53,6 +53,24 @@ function Read-Match {
     }
 }
 
+# Returns The Name Of Each Folder That Is For The Report Of A Match, But Has None
+function Get-FolderWithoutReport {
+    param([string] $Path)
+
+    if (Test-Path -LiteralPath (Join-Path $Path 'Matches.csv')) {
+        return
+    }
+
+    # What The Match Servers Wrote Is No Report
+    $folders = @(Get-ChildItem -LiteralPath $Path -Directory | Where-Object Name -ne 'servers')
+
+    if ($folders.Count -eq 0) {
+        return Split-Path -Leaf $Path
+    }
+
+    $folders | ForEach-Object { Get-FolderWithoutReport -Path $_.FullName }
+}
+
 # Returns The Standard Error Of The Share Of Creeps That Was Taken, Or Nothing When There Are Too Few Matches To Tell It
 # Two Matches Of The Same Bots With The Sides Swapped Count As One Outcome, Since What One Side Has Ahead Of The Other Is Not Chance
 function Get-ShareError {
@@ -125,8 +143,15 @@ if (-not $CountPath) {
 
 $allMatches = @(Read-Match -Path $CountPath)
 $playedMatches = @($allMatches | Where-Object IsPlayed)
-$lostCount = [Math]::Max($allMatches.Count, $expectedCount) - $playedMatches.Count
+$emptyFolders = @(Get-FolderWithoutReport -Path $CountPath)
+$lostCount = [Math]::Max($allMatches.Count + $emptyFolders.Count, $expectedCount) - $playedMatches.Count
 $creepCount, $lastHitCount, $denyCount, $deathCount, $errorCount = 'Creeps', 'LastHits', 'Denies', 'Deaths', 'ScriptErrors' | ForEach-Object { ($playedMatches | Measure-Object $_ -Sum).Sum }
+
+# Matches Of Which None Can Be Counted Leave The Outcome Open, But A Folder Without Any Match Is A Mistake
+if (-not $playedMatches -and ($allMatches -or $expectedCount -gt 0)) {
+    Write-Output "Not Decided, Since All $lostCount Matches Crashed, Hung, Or Left No Report"
+    exit 2
+}
 
 if (-not $creepCount) {
     throw "No Match With Creeps On ""$($standard.Lane)"" Was Found In ""$CountPath"""
@@ -156,7 +181,24 @@ Write-Output @(
 )
 
 if ($lostCount -gt 0) {
-    Write-Output "Not Decided, Since $lostCount Of The Matches Crashed, Hung, Or Never Began"
+    Write-Output "Not Decided, Since $lostCount Of The Matches Crashed, Hung, Or Left No Report"
+
+    if ($emptyFolders) {
+        Write-Output "There Is No Report In $($emptyFolders -join ', ')"
+    }
+
+    exit 2
+}
+
+# How Often Each Pair Has Played With Each Of Its Bots As Legion
+$orderCounts = foreach ($pair in $standard.Pairs) {
+    foreach ($bot in $pair) {
+        @($playedMatches | Where-Object { $_.Pair -eq (($pair | Sort-Object) -join ' ') -and $_.Legion -eq $bot }).Count
+    }
+}
+
+if (@($orderCounts | Select-Object -Unique).Count -gt 1) {
+    Write-Output 'Not Decided, Since Not All Pairs Of Bots Have Played Equally Often On Both Sides'
     exit 2
 }
 
