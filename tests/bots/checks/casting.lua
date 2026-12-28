@@ -6,7 +6,7 @@ local checking = object.checking
 local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
-local buildings, heroes, alive = 0x02, 0x04, 0x20
+local creeps, buildings, heroes, alive = 0x01, 0x02, 0x04, 0x20
 
 local stepLength = object.attack.stepLength
 
@@ -1749,12 +1749,74 @@ function checks.A_Teleport_Home_Is_Followed_To_Its_End()
     end
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.The_Chance_Is_The_Share_Of_Where_Somebody_Can_Be()
+    local own, enemies = Begin('Hero_Frosty')
+    local shared, enemy = object.casting.shared, enemies[1].hero
+
+    Meet(enemies, { At(400, 0) })
+
+    local now, place = HoN.GetGameTime(), enemy:GetPosition()
+
+    -- Somebody Who Is Held Until Now Has No Reason Of Its Own To Leave Before It Can, So Only The Flight From What It Sees Is Left, Which Begins A Moment Later
+    local course = shared.GetCourse(enemy)
+    local fleeingTime = 1000
+    local size = course.stride * fleeingTime / stepLength
+    local time = now + 10000
+
+    Replace(course, 'freeTime', time - fleeingTime)
+
+    -- Returns Which Part Of The Circle Around The Enemy Is Met, By Counting Places In It
+    local function Count(IsMet)
+        local count, all = 0, 0
+
+        for east = -50, 50 do
+            for north = -50, 50 do
+                if east * east + north * north <= 50 * 50 then
+                    all = all + 1
+                    count = count + (IsMet(place.x + size * east / 50, place.y + size * north / 50) and 1 or 0)
+                end
+            end
+        end
+
+        return count / all
+    end
+
+    -- Areas And Lines Smaller And Larger Than That Circle, In Its Middle And Beside It; Nobody Flees Into What It Would Not Be Met By If It Stayed
+    for _, reach in ipairs({ size * 0.3, size * 0.8, size * 1.5 }) do
+        for _, side in ipairs({ 0, size * 0.5, size }) do
+            local what = ' that reaches ' .. reach .. ' and lies ' .. side .. ' beside an enemy which can be ' .. size .. ' away'
+            local area = Count(function(x, y) return (x - place.x - side) ^ 2 + (y - place.y) ^ 2 <= reach * reach end)
+            local line = Count(function(x) return math.abs(x - place.x - side) <= reach end)
+            local half = Count(function(x, y) return math.abs(x - place.x - side) <= reach and y <= place.y end)
+
+            local lowest = side < reach and 1 or 0
+
+            ExpectWithin('how likely it is met by an area' .. what, shared.GetChance(course, time, now, place.x + side, place.y, reach), lowest * (area - 0.02), area + 0.02)
+            ExpectWithin('how likely it is met by a line' .. what, shared.GetChance(course, time, now, place.x + side, place.y - 3000, reach, 0, 1, 6000), lowest * (line - 0.02), line + 0.02)
+            ExpectWithin('how likely it is met by a line that ends there' .. what, shared.GetChance(course, time, now, place.x + side, place.y - 3000, reach, 0, 1, 3000), lowest * (half - 0.02), half + 0.02)
+        end
+    end
+
+    -- Creeps Go On As They Do
+    local creepID = Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), arena.x + 600, arena.y)
+
+    Testing.Stun(creepID, 60000)
+    WaitSteps(5)
+
+    for _, unit in pairs(HoN.GetUnitsInRadius(At(600, 0), 100, creeps + alive)) do
+        ExpectWithin('how likely a creep is still where it stands', shared.GetChance(shared.GetCourse(unit), HoN.GetGameTime() + 70000, HoN.GetGameTime(), unit:GetPosition().x, unit:GetPosition().y, 20), 1, 1)
+    end
+
+    Testing.Delete(creepID)
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.Walking_Heroes_Are_Met_As_Often_As_Foretold()
     local shared = object.casting.shared
 
     -- How Far An Area Or A Line Reaches To Each Side, And How Far Its Middle Is From Where The Hero Is Expected, As A Part Of That
-    local times, reaches, sides = { 250, 500, 1000, 2000 }, { 100, 200, 400 }, { 0, 0.5, 1, 1.5 }
+    local times, reaches, sides = { 250, 500, 1000, 2000 }, { 100, 200, 400 }, { 0, 0.5, 0.8, 1.5 }
     local pending, foretold, met, counts = {}, {}, {}, {}
     local number = 0
 
