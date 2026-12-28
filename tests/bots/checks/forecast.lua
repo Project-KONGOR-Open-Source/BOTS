@@ -105,11 +105,11 @@ local function IsSwinging(unit)
     return timing ~= nil and timing.impactTime ~= nil
 end
 
--- Tells Whether A Unit Can Begin A Swing At Once
+-- Tells Whether A Unit In Sight Can Begin A Swing At Once
 local function IsReady(unit)
     local timing = unit:GetAttackTiming()
 
-    return timing == nil or timing.impactTime == nil and timing.readyTime == nil
+    return timing ~= nil and timing.impactTime == nil and timing.readyTime == nil
 end
 
 -- Lets A Unit Attack Another One, And Waits Until It Swings; Its Team May Not See The Other One Yet When Both Have Just Been Put There, And Then The Order Comes To Nothing
