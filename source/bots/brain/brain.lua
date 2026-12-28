@@ -9,6 +9,7 @@ local brain = object.brain
 
 runfile '/bots/brain/levels.lua'
 runfile '/bots/brain/map.lua'
+runfile '/bots/brain/orders.lua'
 runfile '/bots/brain/attack.lua'
 runfile '/bots/brain/knowledge.lua'
 runfile '/bots/brain/sight.lua'
@@ -86,7 +87,7 @@ local function Walk(hero, destination)
     local goal = behaviour ~= nil and behaviour:GetType() == 'Move' and behaviour:GetGoalPosition() or nil
 
     if goal == nil or Vector3.Distance2D(goal, destination) > object.positioning.tolerance then
-        object:OrderPosition(hero, 'Move', destination)
+        object.orders.Give('OrderPosition', hero, 'Move', destination)
     end
 end
 
