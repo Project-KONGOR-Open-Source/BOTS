@@ -1224,6 +1224,43 @@ function checks.Nobody_Walks_Back_To_A_Place_Out_Of_Reach()
     WaitSteps(20)
     ExpectWithin('how far the hero has walked after that', Vector3.Distance2D(own.hero:GetPosition(), place), 0, 5)
     Expect('whether the ability is still ready', ability:CanActivate(), true)
+
+    -- A Step Later, It Goes On
+    Put(own, arena)
+    LookEast(own)
+    Meet(enemies, { At(400, 0) })
+    ending, reason = Play(own, StartUse(own, ability), function(step)
+        if step == 1 then
+            Testing.SetPosition(own.entityID, arena.x - 900, arena.y)
+        end
+    end)
+    Expect('how a use at a place ends during which the hero was pushed away', ending .. ' ' .. tostring(reason), 'done nil')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.An_Enemy_Beyond_A_Cliff_Is_Out_Of_Reach()
+    -- These Two Only Work Where The Hero Could Walk
+    for _, names in ipairs({ { 'Hero_Apex', 'Ability_Apex1' }, { 'Hero_Adrenaline', 'Ability_Adrenaline2' } }) do
+        local own, enemies = Begin(names[1])
+        local ability = FindAbility(own, names[2])
+
+        for _, isBeyond in ipairs({ false, true }) do
+            local start, place = At(90, 0), At(90, isBeyond and -450 or 450)
+
+            Expect('whether the way to the enemy is long', HoN.GetPathLength(start, place) > 1000, isBeyond)
+            Put(own, start)
+            Testing.Refresh(own.entityID)
+            Meet(enemies, { place })
+
+            local isOffered = false
+
+            for _, use in ipairs(Ask(own, ability)) do
+                isOffered = isOffered or FindHit(use, enemies[1].hero) ~= nil
+            end
+
+            Expect('whether ' .. names[2] .. ' is offered on an enemy beyond a cliff ' .. tostring(isBeyond), isOffered, not isBeyond)
+        end
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
@@ -1250,6 +1287,18 @@ function checks.A_Use_That_Never_Begins_Is_Given_Up()
 
     Expect('how a use ends that never begins', ending .. ' ' .. tostring(reason), 'failed neverBegun')
     ExpectWithin('how many steps the bot waits for it', stepCount, 15, 60)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Long_Wind_Up_Is_Waited_For()
+    local own, enemies = Begin('Hero_Soulstealer')
+
+    Meet(enemies, { At(200, 0) })
+
+    local ending, reason, stepCount = Play(own, StartUse(own, FindAbility(own, 'Ability_Soulstealer4')))
+
+    Expect('how a use ends that winds up for long', ending .. ' ' .. tostring(reason), 'done nil')
+    ExpectWithin('how many steps it lasts', stepCount, 25, 32)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
