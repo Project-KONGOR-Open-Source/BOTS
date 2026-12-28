@@ -646,6 +646,42 @@ function checks.Creep_Out_Of_Sight_Does_Not_Go_On_Coming()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Of_The_Jungle_Stays_Busy_From_One_Swing_To_The_Next()
+    local hero = PutHero(object, arena, function() return arena end)
+    local post = arena + east * 800
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+
+    local neutralID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), post.x, post.y)
+    local neutral = WaitFor('the creep of the jungle to come into sight', 5, function() return select(2, next(HoN.GetUnitsInRadius(post, 50, units + alive))) end)
+    local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', post + north * 110)
+    local swingCount, isSwinging = 0, false
+
+    local function IsKnownAsBusy()
+        local actor = object.forecast.GetScene().byUnit[neutral]
+
+        return actor ~= nil and actor.targetUnit == creep
+    end
+
+    Testing.OrderAttack(creepID, neutralID)
+    WaitFor('the bot to see the creeps fight', 5, IsKnownAsBusy)
+
+    -- Now And Then, The Creep Of The Jungle Takes Longer Until It Goes On, And The Bot Looks Only In Every Other Step
+    while swingCount < 12 do
+        local isSwingingNow = neutral:GetAttackTiming().impactTime ~= nil
+
+        swingCount = swingCount + (isSwingingNow and not isSwinging and 1 or 0)
+        isSwinging = isSwingingNow
+        Expect('whether the bot knows during swing ' .. swingCount .. ' whom the creep of the jungle attacks', IsKnownAsBusy(), true)
+        coroutine.yield()
+    end
+
+    Testing.Delete(creepID)
+    Testing.Delete(neutralID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_Of_The_Jungle_Turns_To_The_Hero_Once_Nobody_Else_Is_Left()
     local positioning = object.positioning
     local hero = PutHero(object, arena, function() return arena end)

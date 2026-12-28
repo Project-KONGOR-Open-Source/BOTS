@@ -25,6 +25,9 @@ local lookingInterval = 2
 
 sight.lookingInterval = lookingInterval
 
+-- How Long A Creep Of The Jungle That Is Ready For Its Next Swing Can Name No Target Before It Goes On With The One It Had, In Milliseconds, With The Time Between Two Looks
+local hesitatingTime = 450
+
 -- How Often The Bot Looks How Strong A Unit Is That No Player Controls, In Milliseconds
 local readingInterval = 400
 
@@ -108,6 +111,13 @@ local function ReadStrength(actor, team)
     actor.damages = {}
 end
 
+-- Returns Whether A Creep Of The Jungle That Names No Target Has Only Not Chosen Its Last One Again Yet
+local function IsHesitating(actor, time)
+    local target = actor.targetUnit
+
+    return actor.isCreep and not actor.isOfLane and target ~= nil and time - actor.busyTime <= hesitatingTime and target:IsValid() and target:IsAlive() ~= false
+end
+
 -- Notes How A Unit Is At Present, And Returns Whether The Bot Can Tell
 local function LookAt(actor, time)
     local unit = actor.unit
@@ -170,8 +180,12 @@ local function LookAt(actor, time)
     actor.struckAge = hasStruckUnseen and 1 or hasStruck and max(0, min(gap - 1, gap - 1 - actor.hitStep)) or 0
     actor.struckUnit = hasStruckUnseen and targetUnit or hasStruck and actor.targetUnit or nil
 
+    if targetUnit ~= nil or readyTime ~= nil then
+        actor.busyTime = time
+    end
+
     -- Between Two Swings A Unit May Name No Target, But Goes On With The One It Had If It Goes On At All
-    if targetUnit ~= actor.targetUnit and (targetUnit ~= nil or readyTime == nil) then
+    if targetUnit ~= actor.targetUnit and (targetUnit ~= nil or readyTime == nil and not IsHesitating(actor, time)) then
         actor.targetUnit, actor.nextUnit = targetUnit, nil
     end
 
