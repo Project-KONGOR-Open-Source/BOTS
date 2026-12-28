@@ -1075,8 +1075,16 @@ function checks.Lanes_Stay_The_Same_After_A_Reload()
     Expect('the lanes after the scripts were read again', DescribeLanes(), lanes)
 end
 
+-- Waits For The Hero Of This Bot, And Has The Bot Want No Creep, Since It Goes To One That It Wants, With A Lane Or Without
+local function WantNoCreep()
+    WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
+    Replace(object.farming, 'Plan', function() return {} end)
+end
+
 function checks.Bot_Without_A_Lane_Stays_Where_It_Is()
     local teamBrain = HoN.GetTeamBotBrain()
+
+    WantNoCreep()
 
     -- As In The Frame After A Reload, In Which The Team Brain Has Not Thought Yet
     Replace(teamBrain, 'onthink', function() end)
@@ -1090,6 +1098,8 @@ end
 
 function checks.Bot_Copes_Without_Its_Team_Brain()
     local teamBrain = HoN.GetTeamBotBrain()
+
+    WantNoCreep()
 
     -- As In A Frame In Which The Team Brain Has Not Read Its Scripts Yet, And In One In Which There Is None At All
     for _, missing in ipairs { { owner = teamBrain, name = 'map' }, { owner = HoN, name = 'GetTeamBotBrain', value = function() end } } do
