@@ -492,8 +492,11 @@ function positioning.GetDamageOnWay(way, startTime, chasingDuration)
             end
         end
 
-        highest = highest + danger.damage * ceil(noticedTime / danger.cooldown)
-        average = average + danger.damage * noticedTime / danger.cooldown
+        -- The Damage Can Be Endless, Since Nobody Knows It Of Some Units, And No Time At All Of That Would Be No Number
+        if noticedTime > 0 then
+            highest = highest + danger.damage * ceil(noticedTime / danger.cooldown)
+            average = average + danger.damage * noticedTime / danger.cooldown
+        end
     end
 
     return unseenTime > 0 and huge or highest, average + unseenTime

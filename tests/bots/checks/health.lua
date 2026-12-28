@@ -152,6 +152,45 @@ local function BarTheWay()
     return creepIDs
 end
 
+-- Has The Team See A Unit At A Place For Hardly Longer Than One Look, Which Ends Before Any Bot Weighs Its Dangers, And Returns What The Bot Remembers Of It; Only Units That Aim At Nobody Are Bystanders
+local function ShowForAMoment(unitID, place, isBystander)
+    local bots, updates = GetBots(object:GetTeam()), {}
+    local hidden = arena + Vector3.Create(0, 300)
+
+    local function FindActor()
+        for _, actor in ipairs(object.forecast.GetScene()[isBystander and 'bystanders' or 'actors']) do
+            if not actor.isPlayers and Vector3.Distance2D(Vector3.Create(actor.startX, actor.startY), place) < 50 then
+                return actor
+            end
+        end
+    end
+
+    for _, bot in ipairs(bots) do
+        updates[bot] = bot.positioning.Update
+        Replace(bot.positioning, 'Update', function() end)
+    end
+
+    coroutine.yield()
+    Testing.SetPosition(unitID, place.x, place.y)
+
+    local actor = WaitFor('the team to see the unit', 2, FindActor)
+
+    Testing.SetPosition(unitID, hidden.x, hidden.y)
+    WaitFor('the unit to go out of sight', 1, function() return actor.unit:GetHealth() == nil end)
+    coroutine.yield()
+
+    for _, bot in ipairs(bots) do
+        bot.positioning.Update = updates[bot]
+    end
+
+    local lookCount = object.positioning.GetLookCount()
+
+    WaitFor('the bot to weigh its dangers', 1, function() return object.positioning.GetLookCount() > lookCount end)
+    Expect('whether the team still knows of the unit', FindActor(), actor)
+
+    return actor
+end
+
 -- Returns Where The Tower Of The Enemy On The Middle Lane Stands That Is The Nearest To A Place
 local function FindTower(place)
     local nearest
@@ -1333,4 +1372,30 @@ function checks.Creep_Of_The_Jungle_That_Follows_The_Hero_Brings_No_Detour()
 
     Expect('the creeps for which the hero left its way', table.concat(detours, ', '), '')
     Expect('the creeps that did not chase the hero at all', table.concat(onlookers, ', '), '')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Camp_That_Was_Seen_For_A_Moment_Hides_No_Other_Danger()
+    local hero, heroID = PutHero(clearing, {})
+    local Act = object.brain.Act
+
+    -- The Hero Stays Where It Is Until Everybody Is In Place
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+    Testing.SetPosition(heroID, clearing.x, clearing.y)
+
+    local creepIDs = BarTheWay()
+    local neutralID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), arena.x, arena.y)
+
+    -- Far From The Way Home
+    ShowForAMoment(neutralID, Vector3.Create(6400, 5700), true)
+
+    object.brain.Act = Act
+    WalkHome(hero, heroID)
+
+    Testing.Delete(neutralID)
+
+    for _, creepID in ipairs(creepIDs) do
+        Testing.Delete(creepID)
+    end
 end

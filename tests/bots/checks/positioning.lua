@@ -568,6 +568,72 @@ function checks.Creep_Of_The_Jungle_Counts_Where_It_Notices_The_Hero()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Unit_Of_Unknown_Strength_Is_Deadly_Only_Where_It_Reaches()
+    local positioning = object.positioning
+    local hero = PutHero(object, arena, function() return arena end)
+    local GetHit = object.sight.GetHit
+    local enemy = GetBots(GetEnemyTeam())[1]
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+
+    -- Nobody Has Ever Seen What Any Of Them Does
+    Replace(object.sight, 'GetHit', function(actor, foe)
+        if actor.team ~= object:GetTeam() then
+            return 0, math.huge
+        end
+
+        return GetHit(actor, foe)
+    end)
+
+    local function ExpectDamage(name, way, isDeadly)
+        local lookCount = positioning.GetLookCount()
+
+        WaitFor('the bot to look around', 5, function() return positioning.GetLookCount() > lookCount + 1 end)
+
+        local now = HoN.GetGameTime()
+        local highest, average = positioning.GetDamageOnWay(way, now)
+        local loss = positioning.GetLoss(way[2].x, way[2].y, now, now + 3000)
+
+        Expect('the highest damage on a way ' .. name, highest, isDeadly and math.huge or 0)
+        Expect('the average damage on a way ' .. name, average, isDeadly and math.huge or 0)
+        Expect('what the hero loses at the end of a way ' .. name, loss, isDeadly and math.huge or 0)
+    end
+
+    for _, typeName in ipairs { 'Neutral_Catman', GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee' } do
+        local place = arena + east * 1200
+        local creepID = Testing.SpawnUnit(typeName, -1, typeName == 'Neutral_Catman' and HoN.GetNeutralTeam() or GetEnemyTeam(), place.x, place.y)
+
+        Testing.OrderHold(creepID)
+        ExpectDamage('away from ' .. typeName, { arena, arena - east * 600 }, false)
+        ExpectDamage('to ' .. typeName, { arena, place }, true)
+        Testing.Delete(creepID)
+    end
+
+    -- A Hero Of The Enemy Goes Along With The Hero, So Only A Way That Is Over At Once Costs Nothing
+    Testing.SetPosition(GetHeroID(enemy), arena.x + 300, arena.y)
+    Testing.OrderAttack(GetHeroID(enemy), GetHeroID(object))
+    WaitFor('the enemy to attack the hero', 5, function() return positioning.IsChased() end)
+
+    local place = hero:GetPosition()
+    local highest, average = positioning.GetDamageOnWay({ place, place }, HoN.GetGameTime())
+
+    Expect('the highest damage of a hero on no way at all', highest, 0)
+    Expect('the average damage of a hero on no way at all', average, 0)
+    Expect('the highest damage of a hero on a way', positioning.GetDamageOnWay({ place, place - east * 600 }, HoN.GetGameTime()), math.huge)
+    Testing.Kill(GetHeroID(enemy))
+
+    -- A Tower That Nobody Sees Would Count In Another Way
+    local tower, direction = GetEnemyTower()
+    local place = tower:GetPosition() + direction * 950
+
+    Testing.SetPosition(GetHeroID(object), place.x, place.y)
+    WaitFor('the tower to come into sight', 5, function() return tower:GetHealth() ~= nil end)
+    ExpectDamage('away from a tower', { place, place + direction * 400 }, false)
+    ExpectDamage('to a tower', { place, tower:GetPosition() + direction * 100 }, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_That_Sleeps_Is_No_Danger()
     local positioning = object.positioning
     local hero = PutHero(object, arena, function() return arena end)
