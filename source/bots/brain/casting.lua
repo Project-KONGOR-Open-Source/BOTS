@@ -338,10 +338,10 @@ function casting.FindUses(ability)
 
     local plan, scheme = context.plan, context.scheme
 
-    if #plan.effects == 0 and #plan.later == 0 and not plan.moves and not plan.summons then
-        return {}, plan.hasTriggers and 'notByUse' or 'noKnownEffect'
-    elseif context.way == 'unit' and scheme ~= nil and not (scheme.enemy or scheme.ally or scheme.self) then
+    if context.way == 'unit' and scheme ~= nil and not (scheme.enemy or scheme.ally or scheme.self) then
         return {}, 'notForHeroes'
+    elseif #plan.effects == 0 and #plan.later == 0 and not plan.moves and not plan.summons then
+        return {}, plan.hasTriggers and 'notByUse' or 'noKnownEffect'
     end
 
     LookAround(context)
