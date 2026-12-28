@@ -278,12 +278,17 @@ end
 -- Gives A Bot Another Hero In The Place Of The One That It Has
 local function ReplaceHero(bot, heroName)
     local playerID = bot:GetPlayerID()
-    local formerID = Testing.GetPlayerHeroIndex(playerID)
+    local formerID, formerName = Testing.GetPlayerHeroIndex(playerID), bot:GetHeroUnit():GetTypeName()
 
     -- A Hero That Is Gone Without Having Died Would Be Somewhere Out Of Sight For The Team For The Rest Of The Match, And Could Have Done Whatever It Sees Happen
     Testing.Kill(formerID)
     coroutine.yield()
     coroutine.yield()
+
+    -- The Dead Hero Would Still Be One Of Those Who Can Have Used The Items That The Team Has Seen On It
+    local former = HoN.GetTeamBotBrain().memory.GetEnemy(formerName)
+
+    former.items, former.allNames = {}, ''
 
     Testing.SetPlayerHero(playerID, Testing.SpawnUnit(heroName, playerID, bot:GetTeam(), beside.x, beside.y))
     coroutine.yield()
