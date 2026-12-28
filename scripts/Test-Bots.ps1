@@ -2,15 +2,21 @@
 
 #Requires -Version 7.0
 
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Checks')]
 param(
     [Parameter(Mandatory)] [string] $MatchServerPath,
     # Without A Name, Every Check Runs
-    [string] $Check,
+    [Parameter(ParameterSetName = 'Checks')] [string] $Check,
     # Plays A Scene Of A Match Instead, Which "Explain-Bot-Match.ps1" Has Written, And Compares What The Bot Decides With What It Decided Then
-    [string] $ScenePath,
+    [Parameter(Mandatory, ParameterSetName = 'Scene')] [string] $ScenePath,
     # How Often The Scene Is Played, Since The Same Brain Can Decide It Differently Each Time
-    [ValidateRange('Positive')] [int] $PlayCount = 5,
+    [Parameter(ParameterSetName = 'Scene')] [ValidateRange('Positive')] [int] $PlayCount = 5,
+    # Plays The Checks In A Random Order, Which Shows Whether One Of Them Depends On Those Before It
+    [Parameter(ParameterSetName = 'Checks')] [switch] $Shuffle,
+    # Plays The Random Order Again That Had This Number
+    [Parameter(ParameterSetName = 'Checks')] [ValidateRange('NonNegative')] [int] $Seed,
+    # How Many Checks Share A Match At Most, Since Several Match Servers Can Share Many Matches, But Not One Match, And An Error In A Match Ends It For All Of Its Checks
+    [Parameter(ParameterSetName = 'Checks')] [ValidateRange('Positive')] [int] $ChecksPerMatch = 50,
     # A Match Server Keeps One Processor Core Busy
     [ValidateRange('Positive')] [int] $Parallel = [Math]::Clamp([Environment]::ProcessorCount -shr 1, 1, 4),
     # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice, So Two Runs At The Same Time Need Different Ones
@@ -31,18 +37,19 @@ $sceneCheckName = 'Scene_Is_Decided_As_In_Its_Match'
 $usualSettings = 'map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5'
 
 # Returns The Checks In The Files, With A Row For Each Match That A Check Needs
-# A Check Is A Function In The Table "checks", And Each "Match" Comment Above It Holds The Settings Of A Match, As "sv_botAutoMatchSettings" Takes Them
+# A Check Is A Function In The Table "checks", And Each "Match" Comment Above It Holds The Settings Of A Match, As "sv_botAutoMatchSettings" Takes Them; With "Match From Its Beginning", No Other Check Comes Before It In That Match
 # A Check That Is Written In Any Other Form Is Missed Here, And Reported By "brain_check.lua"
 function Get-Check {
     $files = @{}
 
     foreach ($file in $checkFiles) {
-        $matchSettings = @()
+        $matchSettings = [ordered] @{}
 
         # The Empty Line That Is Added Shows A "Match" Comment At The End Of The File To Belong To No Check
         foreach ($line in @(Get-Content -LiteralPath $file.FullName) + '') {
-            if ($line -match '^\s*--\s*Match:\s*(.*)') {
-                $matchSettings += $Matches[1]
+            if ($line -match '^\s*--\s*Match(?<beginning> From Its Beginning)?:\s*(?<settings>.*)') {
+                # Settings That Differ Only In Their Spaces Are Those Of The Same Match
+                $matchSettings[$Matches['settings'].Trim() -replace '\s+', ' '] = $null -ne $Matches['beginning']
             }
 
             elseif ($line -cmatch '^function checks\.(\w+)\(') {
@@ -54,15 +61,19 @@ function Get-Check {
 
                 $files[$name] = $file.Name
 
-                foreach ($settings in $matchSettings.Count -gt 0 ? $matchSettings : $usualSettings) {
-                    [pscustomobject] @{ Name = $name; Settings = $settings }
+                if ($matchSettings.Count -eq 0) {
+                    $matchSettings[$usualSettings] = $false
                 }
 
-                $matchSettings = @()
+                foreach ($settings in $matchSettings.Keys) {
+                    [pscustomobject] @{ Name = $name; Settings = $settings; NeedsBeginning = $matchSettings[$settings] }
+                }
+
+                $matchSettings.Clear()
             }
 
             elseif ($matchSettings.Count -gt 0 -and $line -notmatch '^--') {
-                throw "A ""Match"" Comment In ""$($file.Name)"" Does Not Stand Directly Above A Check: ""$($matchSettings[-1])"""
+                throw "A ""Match"" Comment In ""$($file.Name)"" Does Not Stand Directly Above A Check: ""$(@($matchSettings.Keys)[-1])"""
             }
         }
     }
@@ -238,12 +249,42 @@ if (-not $chosenChecks -and -not $chosenFileChecks) {
     throw $Check ? "There Is No Check Named ""$Check"" In ""tests/bots/checks""" : 'There Is No Check In "tests/bots/checks"'
 }
 
-# The Checks That Need The Same Match Run In It One After Another
-$groups = @($chosenChecks | Group-Object Settings)
+if ($PSBoundParameters.ContainsKey('Seed')) {
+    $Shuffle = $true
+}
+
+elseif ($Shuffle) {
+    $Seed = Get-Random -Maximum 1000000
+}
+
+if ($Shuffle) {
+    $random = [System.Random]::new($Seed)
+    $chosenChecks = @($chosenChecks | Sort-Object { $random.Next() })
+}
+
+# The Checks That Need The Same Match Run In It One After Another, But A Match Has Only One Beginning
+$groups = @(foreach ($group in $chosenChecks | Group-Object Settings) {
+    $openers, $others = $group.Group.Where({ $_.NeedsBeginning }, 'Split')
+
+    while ($openers.Count + $others.Count -gt 0) {
+        $matchChecks = @($openers | Select-Object -First 1)
+        $matchChecks += @($others | Select-Object -First ($ChecksPerMatch - $matchChecks.Count))
+        $openers = @($openers | Select-Object -Skip 1)
+        $others = @($others | Where-Object { $_ -notin $matchChecks })
+
+        [pscustomobject] @{ Settings = $group.Name; Checks = @($matchChecks.Name) }
+    }
+})
 
 if ($ScenePath) {
-    $groups = @($groups) * $PlayCount
+    $groups = $groups * $PlayCount
 }
+
+# A Long Match That Begins Last Would Keep One Match Server Busy While The Others Have Nothing Left To Do
+$groups = @($groups | Sort-Object { $_.Checks.Count } -Descending -Stable)
+
+# Less Than A Match Has Otherwise Before Its First Wave, And Enough To Prepare A Check
+$preMatchSeconds = 20
 
 $copyScript = Join-Path $PSScriptRoot 'Copy-Bots-To-Match-Server.ps1'
 # Two Runs Can Start In The Same Second, But Not In The Same Process
@@ -285,8 +326,8 @@ try {
         while ($nextMatch -le $groups.Count -and $servers.Count -lt $Parallel) {
             $server = [pscustomobject] @{
                 Port     = Get-NextPort -StartPort $StartPort -Servers $servers
-                Settings = $groups[$nextMatch - 1].Name
-                Checks   = @($groups[$nextMatch - 1].Group.Name | Select-Object -Unique)
+                Settings = $groups[$nextMatch - 1].Settings
+                Checks   = $groups[$nextMatch - 1].Checks
                 Process  = $null
                 LogsPath = $null
                 Clock    = [System.Diagnostics.Stopwatch]::StartNew()
@@ -304,7 +345,11 @@ try {
             )
 
             $servers.Add($server)
-            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath $userPath -Settings $server.Settings -LimitSeconds $TimeLimitSeconds -Commands 'set bot_checkScript ~/chosen_checks.lua'
+            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath $userPath -Settings $server.Settings -LimitSeconds $TimeLimitSeconds -Commands @(
+                'set bot_checkScript ~/chosen_checks.lua'
+                # Only The Checks That See A Match Begin Need Some Time Before That, And All Others Would Wait For It
+                "set sv_preMatchTime $(1000 * $preMatchSeconds)"
+            )
             $nextMatch++
         }
 
