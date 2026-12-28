@@ -1290,7 +1290,7 @@ function checks.An_Enemy_Beyond_A_Cliff_Is_Out_Of_Reach()
             local isOffered = false
 
             for _, use in ipairs(Ask(own, ability)) do
-                isOffered = isOffered or FindHit(use, enemies[1].hero) ~= nil
+                isOffered = isOffered or FindHit(use, enemies[1].hero) > 0
             end
 
             Expect('whether ' .. names[2] .. ' is offered on an enemy beyond a cliff ' .. tostring(isBeyond), isOffered, not isBeyond)
@@ -1874,6 +1874,45 @@ function checks.A_Hero_That_Moves_Itself_Knows_Where_To()
 
     Expect('whether a use brings the hero to the enemy', isTowardsEnemy, true)
     Expect('whether a use brings the hero home', isTowardsWell, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.The_Way_Home_Can_Be_Shorter_Than_The_Range()
+    local own, enemies = Begin('Hero_Adrenaline')
+    local ability, well = FindAbility(own, 'Ability_Adrenaline2'), FindWell(object:GetTeam())
+    local range = ability:GetRange()
+
+    local function GetWay(from, distance)
+        local place = from + Vector3.Normalize(well - from) * distance
+
+        return HoN.IsWalkable(place) and HoN.GetPathLength(from, place) or math.huge
+    end
+
+    -- What Lies In The Way Makes It Too Long To Go As Far As The Range Allows, But Not To Go A Part Of That
+    local start
+
+    for number = 0, 440 do
+        local place = At(-2000 + number % 21 * 200, -2000 + math.floor(number / 21) * 200)
+
+        if start == nil and HoN.IsWalkable(place) and GetWay(place, range) > range * 1.2 and GetWay(place, range * 0.7) < range then
+            start = place
+        end
+    end
+
+    Put(own, start)
+    Meet(enemies, { start + Vector3.Create(150, 0) })
+
+    local wayHome
+
+    for _, use in ipairs(Ask(own, ability)) do
+        wayHome = Vector3.Distance2D(use.goal, well) < Vector3.Distance2D(start, well) and use.target == nil and use or wayHome
+    end
+
+    Expect('whether there is a way home from ' .. tostring(start), wayHome ~= nil, true)
+    ExpectWithin('how far it leads', Vector3.Distance2D(start, wayHome.goal), range * 0.5, range)
+    Expect('how the way home ends', Play(own, wayHome), 'done')
+    WaitSteps(20)
+    ExpectWithin('how far from its goal the hero is', Vector3.Distance2D(own.hero:GetPosition(), wayHome.goal), 0, 50)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5

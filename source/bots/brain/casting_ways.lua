@@ -21,6 +21,9 @@ local equalChance = 0.01
 -- How Far Behind The Last Hero A Line Ends, In Game Units
 local lineMargin = 100
 
+-- Which Parts Of The Range Are Tried For The Way Home When The Way Counts, Which Is Often Longer Than The Straight Line
+local homeParts = { 1, 0.9, 0.8, 0.7, 0.6, 0.5 }
+
 -----------------------------------------------------------------------------
 -- Uses Of One Shape
 -----------------------------------------------------------------------------
@@ -413,10 +416,14 @@ function finders.position(context, uses)
 
     if well then
         local function Aim(present)
-            local x, y = shared.PullIntoRange(present, well.position.x, well.position.y)
+            local farthestX, farthestY = shared.PullIntoRange(present, well.position.x, well.position.y)
 
-            if shared.CanAimAt(present, x, y) then
-                return x, y
+            for _, part in ipairs(present.countsWay and homeParts or { 1 }) do
+                local x, y = present.x + (farthestX - present.x) * part, present.y + (farthestY - present.y) * part
+
+                if shared.CanAimAt(present, x, y) then
+                    return x, y
+                end
             end
         end
 
