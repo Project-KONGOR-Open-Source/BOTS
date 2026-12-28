@@ -192,11 +192,19 @@ local function ResetHeroes(options)
 
     -- After "ReloadScripts", This Bot Is Another One
     local player = options.player or BrainCheck.bots[BrainCheck.playerID]
-    local bots, sellerCount = {}, 0
+    local bots, heroIDs, sellerCount = {}, {}, 0
 
     for _, bot in pairs(BrainCheck.bots) do
         table.insert(bots, bot)
         WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end)
+        heroIDs[GetHeroID(bot)] = true
+    end
+
+    -- A Copy Of A Hero Goes On Fighting When The Hero Has Died
+    for _, entity in pairs(Testing.GetWorldEntityList()) do
+        if not heroIDs[entity.entityID] and Testing.GetEntityInfo(entity.entityID).typeName:find('^Hero_') then
+            Testing.Delete(entity.entityID)
+        end
     end
 
     if options.items ~= nil then
