@@ -189,6 +189,11 @@ local function AddDanger(scene, heroActor, actor, isAttacking, damages)
     return danger
 end
 
+-- Has A Creep Of The Jungle Count Like A Tower That Reaches As Far As The Creep Notices Somebody, Since It Stays In Its Camp Until Then
+local function KeepInCamp(danger)
+    danger.speed, danger.range, danger.limit = nil, danger.actor.aggroRange, danger.actor.aggroRange
+end
+
 -- Notes Everybody Who Could Attack The Hero: Towers And Creeps, And An Enemy Hero Only If It Already Does
 local function LookAtDangers(scene, heroActor)
     local damages, deathTimes, future = {}, {}, forecast.LeaveOutPlayers(true)
@@ -214,7 +219,7 @@ local function LookAtDangers(scene, heroActor)
     for _, actor in ipairs(scene.actors) do
         local isAttacking = actor.targetUnit == hero
 
-        if not actor.isOwn and actor.canStrike and (isAttacking or actor.isBuilding or actor.isOfLane) then
+        if not actor.isOwn and actor.canStrike and (isAttacking or not actor.isPlayers) then
             local danger = AddDanger(scene, heroActor, actor, isAttacking, damages)
 
             if not actor.isPlayers then
@@ -223,6 +228,10 @@ local function LookAtDangers(scene, heroActor)
 
             if actor.isCreep then
                 danger.deathTime = select(2, forecast.GetDeathTime(actor.unit, future)) or huge
+            end
+
+            if actor.isCreep and not actor.isOfLane and not isAttacking then
+                KeepInCamp(danger)
             end
 
             attackerCount = attackerCount + (isAttacking and 1 or 0)
@@ -256,9 +265,9 @@ local function LookAtDangers(scene, heroActor)
             local isFollowing = now - (pursuitTimes[actor] or -huge) < chasingTime
             local danger = AddDanger(scene, heroActor, actor, isFollowing, damages)
 
-            -- A Creep That Stands In Its Camp Is Like A Tower, Which Reaches As Far As The Creep Notices Somebody
             if not isFollowing then
-                danger.isWaiting, danger.speed, danger.range, danger.limit = true, nil, actor.aggroRange, actor.aggroRange
+                danger.isWaiting = true
+                KeepInCamp(danger)
             end
         end
     end
