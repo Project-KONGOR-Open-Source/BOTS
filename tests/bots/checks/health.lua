@@ -152,14 +152,14 @@ local function BarTheWay()
     return creepIDs
 end
 
--- Has The Team See A Unit At A Place For Hardly Longer Than One Look, Which Ends Before Any Bot Weighs Its Dangers, And Returns What The Bot Remembers Of It; Only Units That Aim At Nobody Are Bystanders
-local function ShowForAMoment(unitID, place, isBystander)
+-- Has The Team See A Unit At A Place For Hardly Longer Than One Look, Or Than Until It Aims At A Victim If It Has One, Which Ends Before Any Bot Weighs Its Dangers, And Returns What The Bot Remembers Of It
+local function ShowForAMoment(unitID, place, victimID)
     local bots, updates = GetBots(object:GetTeam()), {}
     local hidden = arena + Vector3.Create(0, 300)
 
     local function FindActor()
-        for _, actor in ipairs(object.forecast.GetScene()[isBystander and 'bystanders' or 'actors']) do
-            if not actor.isPlayers and Vector3.Distance2D(Vector3.Create(actor.startX, actor.startY), place) < 50 then
+        for _, actor in ipairs(object.forecast.GetScene()[victimID == nil and 'bystanders' or 'actors']) do
+            if not actor.isPlayers and (victimID == nil or actor.targetUnit ~= nil) and Vector3.Distance2D(Vector3.Create(actor.startX, actor.startY), place) < 50 then
                 return actor
             end
         end
@@ -173,7 +173,14 @@ local function ShowForAMoment(unitID, place, isBystander)
     coroutine.yield()
     Testing.SetPosition(unitID, place.x, place.y)
 
-    local actor = WaitFor('the team to see the unit', 2, FindActor)
+    local actor = WaitFor('the team to see the unit', 2, function()
+        -- A Unit Forgets An Order To Attack Somebody Whom It Does Not See Yet
+        if victimID ~= nil then
+            Testing.OrderAttack(unitID, victimID)
+        end
+
+        return FindActor()
+    end)
 
     Testing.SetPosition(unitID, hidden.x, hidden.y)
     WaitFor('the unit to go out of sight', 1, function() return actor.unit:GetHealth() == nil end)
@@ -1388,7 +1395,7 @@ function checks.Camp_That_Was_Seen_For_A_Moment_Hides_No_Other_Danger()
     local neutralID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), arena.x, arena.y)
 
     -- Far From The Way Home
-    ShowForAMoment(neutralID, Vector3.Create(6400, 5700), true)
+    ShowForAMoment(neutralID, Vector3.Create(6400, 5700))
 
     object.brain.Act = Act
     WalkHome(hero, heroID)
@@ -1397,5 +1404,28 @@ function checks.Camp_That_Was_Seen_For_A_Moment_Hides_No_Other_Danger()
 
     for _, creepID in ipairs(creepIDs) do
         Testing.Delete(creepID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Unit_That_Was_Seen_For_A_Moment_Is_As_Strong_As_It_Was_Seen()
+    local hero, heroID = PutHero(clearing, {})
+    local camp = Vector3.Create(6400, 5700)
+    local laneCreepName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee'
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+    Testing.SetPosition(heroID, clearing.x, clearing.y)
+    coroutine.yield()
+
+    -- One That Aims At Nobody, And One That Attacks The Hero
+    for _, case in ipairs { { typeName = 'Neutral_Catman', team = HoN.GetNeutralTeam(), place = camp }, { typeName = laneCreepName, team = GetEnemyTeam(), place = clearing + Vector3.Create(-120, 0), victimID = heroID } } do
+        local unitID = Testing.SpawnUnit(case.typeName, -1, case.team, arena.x, arena.y)
+        local actor = ShowForAMoment(unitID, case.place, case.victimID)
+        local damage = object.positioning.GetDamageOnWay({ clearing, case.place }, HoN.GetGameTime())
+
+        Expect('whether ' .. case.typeName .. ' is dangerous, but not deadly', damage > 0 and damage < hero:GetMaxHealth(), true)
+        Testing.Delete(unitID)
+        WaitFor('the team to forget the unit', 10, function() return not actor.unit:IsValid() end)
     end
 end

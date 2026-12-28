@@ -675,6 +675,13 @@ local function IsBystander(actor)
     return actor.team == neutralTeam and actor.targetUnit == nil
 end
 
+-- Notes How Hard An Enemy Hits The Hero As Soon As It Is Seen, Since Nobody Can Tell Any More Once It Is Out Of Sight
+local function NoteStrength(scene, actor, heroActor)
+    if actor.highestDamage == nil and actor.time == scene.time and heroActor ~= nil and not actor.isOwn and actor.canStrike then
+        sight.GetHit(actor, heroActor)
+    end
+end
+
 -- Looks At Everybody Who Can Take Part In The Fights Around A Place
 local function LookAround(shared, centre, radius)
     local time = HoN.GetGameTime()
@@ -713,12 +720,20 @@ local function LookAround(shared, centre, radius)
         end
     end
 
+    local heroActor = scene.byUnit[object:GetHeroUnit()]
+
+    for _, actor in ipairs(scene.bystanders) do
+        NoteStrength(scene, actor, heroActor)
+    end
+
     for _, actor in ipairs(scene.actors) do
         local target, struck = scene.byUnit[actor.targetUnit], scene.byUnit[actor.struckUnit]
 
         -- What A Hit Does Can Be Told Only Before The Unit Dies Or Goes Out Of Sight, But Its Projectile May Land Later
         if target ~= nil and target.isCreep then
             sight.GetHit(actor, target)
+        elseif target ~= nil then
+            NoteStrength(scene, actor, heroActor)
         end
 
         -- What Is In The Air Lands, Whatever Happens To Whoever Has Launched It
