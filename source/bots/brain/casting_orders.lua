@@ -305,15 +305,21 @@ local function Watch(use, now)
         return Finish(use, 'failed', obstacle == 'forced' and obstacle or not user:IsAlive() and 'dead' or 'otherOrder')
     end
 
-    local isRunning = activity == 'Ability'
+    -- The Game Only Begins With It When The Hero Is Through With What It Was Winding Up Before The Order
+    making.waits = making.waits and (isTooLate or isWindingUp and not making.wasTooLate)
+    making.wasTooLate = isTooLate
 
-    making.hasBegun = making.hasBegun or isWindingUp or isChannelling
+    local isRunning, isOwnWindUp = activity == 'Ability', isWindingUp and not making.waits
 
-    if isChannelling then
+    making.hasBegun = making.hasBegun or isOwnWindUp or isChannelling
+
+    if making.waits then
+        making.earliestTime, making.latestTime = now, making.latestTime + stepLength
+    elseif isChannelling then
         making.latestTime = now + patience
     end
 
-    local reason = obstacle or FindLoss(use) or not isChannelling and IsOutOfRange(use, isWindingUp) and 'outOfRange' or nil
+    local reason = obstacle or FindLoss(use) or not isChannelling and IsOutOfRange(use, isOwnWindUp) and 'outOfRange' or nil
 
     if reason == nil and now > making.latestTime then
         reason = making.hasBegun and 'ended' or 'neverBegun'
@@ -326,7 +332,7 @@ local function Watch(use, now)
         end
 
         return Finish(use, 'failed', reason)
-    elseif isChannelling or not isTooLate and (isRunning or isWindingUp) or now - making.orderedTime <= stepLength then
+    elseif isChannelling or not isTooLate and (isRunning or isWindingUp) or now - making.earliestTime <= stepLength then
         -- The Game Takes A Step To Begin
         return 'casting'
     end
@@ -369,8 +375,12 @@ function casting.Cast(use)
 
     -- Some Are Used A Second Time While Their Cooldown Runs
     making.hadCooldown, making.charges = shared.GetCooldown(use.ability) > 0, use.ability:GetCharges()
-    making.order, making.orderedTime, making.latestTime = orders.count, now, GetLatestTime(use, now)
+    making.order, making.earliestTime, making.latestTime = orders.count, now, GetLatestTime(use, now)
     making.leavesAlone = orders.LeavesAlone(use.ability)
+
+    local _, isWindingUp, isTooLate = GetActivity(making.context.user)
+
+    making.waits = isWindingUp or isTooLate
     use.state = 'casting'
 
     return 'casting'

@@ -1562,6 +1562,49 @@ function checks.What_Leaves_The_Hero_Alone_Never_Stops_It()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Use_Waits_For_What_The_Hero_Winds_Up_Before_It()
+    -- The Hero, What It Winds Up, What It Uses After That, Which Leaves It Alone Or Not, And How Far It Is Pushed Then; One Winds Up For Longer Than A Use Has To Begin
+    for _, case in ipairs({
+        { 'Hero_Frosty', 'Ability_Frosty2', 'Item_BarrierIdol' },
+        { 'Hero_Frosty', 'Ability_Frosty2', 'Ability_Frosty1' },
+        { 'Hero_Soulstealer', 'Ability_Soulstealer4', 'Item_Immunity' },
+        { 'Hero_Frosty', 'Ability_Frosty2', 'Ability_Frosty1', 1000 }
+    }) do
+        local heroName, formerName, usedName, pushDistance = unpack(case)
+        local what = ' of ' .. usedName .. ' ends after ' .. formerName .. ' and a push by ' .. tostring(pushDistance)
+        local own, enemies = Begin(heroName)
+        local former = FindAbility(own, formerName)
+        local used = usedName:find('^Item') and FindGivenItem(own, usedName) or FindAbility(own, usedName)
+
+        -- Somebody Else Watches The Enemy, Whom The Hero Itself Can Lose From Sight
+        local watcherID = Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), arena.x - 300, arena.y + 300)
+
+        Testing.Stun(watcherID, 60000)
+        Meet(enemies, { At(-300, 0) })
+        LookEast(own)
+        StartUse(own, former)
+        WaitSteps(1)
+
+        local ending, reason = Follow(own, Ask(own, used)[1], function()
+            local behaviour = own.hero:GetBehavior()
+            local actionState = behaviour ~= nil and behaviour:IsValid() and behaviour:GetCastingActionState()
+
+            -- From The First Step Of Its Own Wind-Up On, The Game Takes A Use At A Place From Anywhere
+            if pushDistance ~= nil and not former:CanActivate() and actionState and actionState:IsActive() and not actionState:IsCompleted() then
+                Testing.SetPosition(own.entityID, arena.x + pushDistance, arena.y)
+                pushDistance = nil
+            end
+        end)
+
+        Expect('how the use' .. what, ending .. ' ' .. tostring(reason), 'done nil')
+        Expect('whether the former has taken effect when the use' .. what, former:CanActivate(), false)
+        Expect('whether it has been used when the use' .. what, used:CanActivate(), false)
+        Expect('whether the hero still has to be pushed when the use' .. what, pushDistance, nil)
+        Testing.Delete(watcherID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.What_Works_Under_A_Stun_Is_Offered()
     local own, enemies = Begin('Hero_Berzerker')
     local ability = FindAbility(own, 'Ability_Berzerker4')
