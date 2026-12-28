@@ -13,10 +13,12 @@
 --     guessTime       When The Team Last Had To Guess Which Of Several Units Is The Hero
 --     isKnown         Whether "unit" Has Given Itself Away As The Hero, By Something That No Copy Can Do, And The Team Has Not Lost Sight Of It Since; Can Stay FALSE For A Whole Fight
 --     GetReach(time)  How Far From "position" It Can Be At That Time, In Game Units, With "placeOfDeath" Within It; "math.huge" On A Map Without Wells, Where Nobody Knows Where A Hero Begins Or Comes Back, Until It Is Seen
+--     hiddenTime      When It Was Last Alive And Out Of Sight, Which Is Now As Long As It Is
 --     IsReady(typeName)
 --                     Whether It Can Use This Ability Or This Item, As "memory_uses.lua" Tells
 --
--- "enemies" Holds These Tables By The Names Of The Heroes
+-- "enemies" Holds These Tables By The Names Of The Heroes, And "CanBeImitated" Returns Of One Of Them Whether Another Enemy Can Make A Copy That Looks And Acts Like It
+-- "HasOtherCarriers" Returns Whether The Enemies Can Summon Somebody That Uses Items As Well
 -- "Update" Looks At Everything Again, And The Team's Brain Calls It In Every Frame
 --
 -- All Of This Is What The Team Sees, Or What The Scoreboard Shows To Everybody; Nobody May Learn Here What No Player Of The Team Could Know
@@ -49,9 +51,6 @@ local enemyTeam = object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneT
 -- The Places Of A Hero's Abilities In Its Definition
 local lastAbilitySlot = 8
 
--- Items Seldom Change
-local itemInterval = 500
-
 -- Nearly Every Slow Is Over After This Time
 local slowDuration = 5000
 
@@ -73,11 +72,11 @@ local function AddEnemy(typeName, time)
     local usualSpeed = tonumber(attributes.movespeed) or 0
 
     -- Where A Hero Went Before Anybody Looked Is Unknown, But When The Clock Began It Was At Its Well
-    local enemy = { typeName = typeName, position = well or everywhere, isAnywhere = well == nil, time = HoN.GetMatchTime() > 0 and 0 or time, items = {}, isDead = false }
+    local enemy = { typeName = typeName, position = well or everywhere, isAnywhere = well == nil, time = HoN.GetMatchTime() > 0 and 0 or time, items = {}, allNames = '', isDead = false }
 
     -- The Highest Speeds Of The Present And Of The Former Span Of Time
     enemy.speed, enemy.formerSpeed, enemy.nextSpeedTime = usualSpeed, usualSpeed, 0
-    enemy.nextItemTime = 0
+    enemy.hiddenTime = time
 
     -- The Units That Look Like The Hero And Were In Sight In The Last Frame, Each With Whether It Has Turned Out To Be A Copy
     enemy.isCopy = {}
@@ -162,8 +161,8 @@ local function CanPassFor(effect, owner, enemy)
     return effect.copyOf ~= 'ally' or effect.trigger ~= 'death'
 end
 
--- Returns Whether A Copy That Looks Like A Hero Can Act Like It, As Far As The Team Knows, Which Is Possible As Long As Something Was Not Read
-local function CanCopyAct(enemy)
+-- Returns Whether Something Of The Enemies Can Have An Effect For Which "IsMeant" Returns TRUE, As Far As The Team Knows, Which Is Possible As Long As Something Was Not Read
+local function CanHaveEffect(IsMeant)
     for _, owner in pairs(enemies) do
         for _, names in ipairs({ owner.abilities, owner.items }) do
             for _, name in ipairs(names) do
@@ -174,7 +173,7 @@ local function CanCopyAct(enemy)
                 local reading = knowledge.Read(name)
 
                 for _, effect in ipairs(reading and reading.effects or {}) do
-                    if CanPassFor(effect, owner, enemy) then
+                    if IsMeant(effect, owner) then
                         return true
                     end
                 end
@@ -183,6 +182,25 @@ local function CanCopyAct(enemy)
     end
 
     return false
+end
+
+-- Returns Whether A Copy That Looks Like A Hero Can Act Like It
+local function CanCopyAct(enemy)
+    return CanHaveEffect(function(effect, owner) return CanPassFor(effect, owner, enemy) end)
+end
+
+-- Returns Whether Somebody Else Than The Hero Can Bring Such A Copy, Whose Cooldowns Are Not Those Of The Hero
+function memory.CanBeImitated(enemy)
+    return CanHaveEffect(function(effect, owner) return effect.copyOf ~= 'self' and CanPassFor(effect, owner, enemy) end)
+end
+
+-- Returns Whether The Enemies Can Summon A Unit That Carries Items, Which Can Use Them As Well
+function memory.HasOtherCarriers()
+    return CanHaveEffect(function(effect)
+        local definition = effect.unit ~= nil and HoN.GetDefinition(effect.unit)
+
+        return definition and definition.attributes.cancarryitems == 'true'
+    end)
 end
 
 -- Takes From The Heroes Themselves Only What The Scoreboard Shows, Because Their Other Answers Would Tell Them From Their Copies
@@ -290,21 +308,21 @@ local function LookAtEnemy(enemy, time)
 
     enemy.speed = max(enemy.speed, unit:GetMoveSpeed())
 
-    if time >= enemy.nextItemTime then
-        local names = {}
+    enemy.maxHealth, enemy.maxMana = unit:GetMaxHealth(), unit:GetMaxMana()
 
-        for _, item in pairs(unit:GetInventory()) do
-            table.insert(names, item:GetTypeName())
-        end
+    -- Whoever Has Just Got An Item Can Use It In The Next Frame
+    local names = {}
 
-        table.sort(names)
+    for _, item in pairs(unit:GetInventory()) do
+        table.insert(names, item:GetTypeName())
+    end
 
-        if table.concat(names, ' ') ~= table.concat(enemy.items, ' ') then
-            enemy.items = names
-        end
+    table.sort(names)
 
-        enemy.maxHealth, enemy.maxMana = unit:GetMaxHealth(), unit:GetMaxMana()
-        enemy.nextItemTime = time + itemInterval
+    local allNames = table.concat(names, ' ')
+
+    if allNames ~= enemy.allNames then
+        enemy.items, enemy.allNames = names, allNames
     end
 end
 
@@ -341,6 +359,8 @@ function memory.Update()
 
         if enemy.unit ~= nil then
             LookAtEnemy(enemy, time)
+        elseif not enemy.isDead then
+            enemy.hiddenTime = time
         end
     end
 end

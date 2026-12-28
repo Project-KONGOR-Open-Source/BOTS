@@ -3,7 +3,7 @@
 -- Gives Each Enemy That "memory.lua" Knows The Function "IsReady(typeName)", Which Returns Whether The Hero Can Use This Ability Or This Item, As Far As The Team Knows
 -- It Is FALSE If The Hero Is Too Low For The Ability, Or If A Use Was Seen And Even The Shortest Cooldown That It Can Have Had Is Not Over; Whoever Saw Nothing Knows Nothing, So It Is TRUE Then
 --
--- From "memory.lua", This File Takes "enemies" With The Fields "unit", "guessTime", "isKnown", "isDead", "level", "abilities", And "items" Of Each Enemy
+-- From "memory.lua", This File Takes "enemies" With The Fields "unit", "guessTime", "isKnown", "isDead", "hiddenTime", "level", "abilities", And "items" Of Each Enemy, "CanBeImitated", And "HasOtherCarriers"
 -- From "memory_traces.lua", It Takes "GetTraces", Which Tells What A Use Leaves Behind, And From "memory_cooldowns.lua" How Soon Something Can Be Used Again
 -- "UpdateUses" Looks At Everything Again, And The Team's Brain Calls It In Every Frame After "Update"
 --
@@ -12,7 +12,10 @@
 -- So Does What Can Be Used A Second Time, As Long As The State Lasts That Allows It, Or, If Nobody Can See What Does, As Long As It Can Last At Most
 -- So Does, For A Moment, What Has Something New That Can Change It, Until "knowledge.lua" Has Read Bit By Bit What Comes Of It
 -- A State Is Over Early Only If The Hero Has Given Itself Away And Does Not Have It, Or If The Hero Dies; As Long As The Team Can Be Following A Copy, Which Gets And Loses States By Itself, It Counts Until Its Time Is Over
--- An Item That Was Bought Or Handed Over Out Of Sight Is Unknown Until The Hero Is Seen Again
+-- An Item That Was Bought Or Handed Over Out Of Sight Is Unknown Until The Hero Is Seen Again, And Such An Item Can Have Left Any Trace That Does Not Show Whose It Is
+-- So A Trace Of This Kind Only Counts For An Enemy If Every Other One Was In Sight Or Dead Since The Use, And Neither Got Nor Lost An Item, And If None Of Them Can Summon A Unit That Uses Items As Well; The Traces Of Abilities Need No Such Rule, Because Everybody Can Look Up Who Has Them
+-- Nothing Counts For A Hero As Long As Another Enemy Can Make A Copy That Looks And Acts Like It, Because Such A Copy Has Cooldowns Of Its Own; Of A Hero That Plays On Both Sides, This Can Be A Copy Of Ours
+-- Two Users Are Left Out All The Same: A Hero That Has Got Something New While The Team Takes A Copy In Sight For It, And A Courier, With Which No Such Trace Would Ever Count
 
 local object = getfenv(0).object
 local memory = object.memory
@@ -34,6 +37,9 @@ local users = {}
 
 -- Who Can Have Left A Trace, By The Name Of The Projectile, The Area, Or The State; Is Worked Out Again Whenever Somebody Has Something New
 local suspects = {}
+
+-- What "CanBeImitated" Returns Of Each Of The Enemies, And What "HasOtherCarriers" Does, Which Are Asked Again At The Same Time
+local isImitated, hasOtherCarriers = {}, nil
 
 -- Returns An Empty Table For What Was There At The Last Look, And When That Was; "isKnown" Is FALSE As Long As The Unit That Is Looked At Can Be A Copy
 local function MakeScene()
@@ -89,6 +95,38 @@ local function FindUse(typeName, user, bearer)
     return found
 end
 
+-- Forgets What Can Be Different Now That Somebody Has Something New, Or That Something New Was Read
+local function ForgetAnswers()
+    suspects, isImitated, hasOtherCarriers = {}, {}, nil
+end
+
+-- Returns Whether Somebody Else Can Have Used An Item Since This Time That The Team Did Not Know Of
+local function CanBeUsedByOther(user, time)
+    if hasOtherCarriers == nil then
+        hasOtherCarriers = memory.HasOtherCarriers()
+    end
+
+    if hasOtherCarriers then
+        return true
+    end
+
+    for _, other in pairs(users) do
+        if other ~= user and max(other.enemy.hiddenTime, other.unclearTime) >= time then
+            return true
+        end
+    end
+
+    return false
+end
+
+local function CanBeImitated(user)
+    if isImitated[user] == nil then
+        isImitated[user] = memory.CanBeImitated(user.enemy)
+    end
+
+    return isImitated[user]
+end
+
 -----------------------------------------------------------------------------
 -- What Was Used, And When
 -----------------------------------------------------------------------------
@@ -103,11 +141,12 @@ local function IsReady(user, typeName)
     local time = HoN.GetGameTime()
     local cooldown = cooldowns.Get(user, thing, time)
 
-    return cooldown < huge and (time >= thing.useTime + cooldown or cooldowns.CanBeUsedAgain(thing, time))
+    -- What Was Seen Can Have Been A Copy That Another Enemy Has Made
+    return cooldown < huge and (time >= thing.useTime + cooldown or cooldowns.CanBeUsedAgain(thing, time) or CanBeImitated(user))
 end
 
--- Notes The Earliest Time At Which A Use Can Have Been That Left A Trace, Unless The Trace Can Still Come From The Use Before
-local function NoteUse(use, time)
+-- Notes The Earliest Time At Which A Use Can Have Been That Left A Trace, Unless The Trace Can Still Come From The Use Before; "isNamed" Tells Whether The Trace Itself Shows Whose It Is
+local function NoteUse(use, time, isNamed)
     local user, thing = use.user, use.thing
 
     -- Whatever Has Left This Trace Can Be Set Back At Any Moment, And Can Have Been By The Time When The Trace Is Still There But What Could Do So Is Gone
@@ -115,7 +154,7 @@ local function NoteUse(use, time)
         thing.earliestTime = HoN.GetGameTime()
 
         return
-    elseif time < thing.earliestTime then
+    elseif time < thing.earliestTime or thing.isItem and not isNamed and CanBeUsedByOther(user, time) then
         return
     end
 
@@ -146,7 +185,8 @@ local function AddThing(user, typeName, isItem)
 end
 
 local function AddUser(typeName, enemy)
-    local user = { enemy = enemy, items = {}, level = 0, things = {}, scene = MakeScene() }
+    -- "unclearTime" Is When It Last Got Or Lost An Item, Or Had Something That Was Still To Be Read, So That Nobody Can Tell What It Had Before
+    local user = { enemy = enemy, items = {}, level = 0, things = {}, scene = MakeScene(), unclearTime = HoN.GetGameTime() }
 
     -- The Last State That Has Brought Each Modifier, Also After Its End
     user.states = {}
@@ -168,6 +208,10 @@ end
 local function FollowEnemy(typeName, enemy)
     local user = users[typeName] or AddUser(typeName, enemy)
 
+    if user.items ~= enemy.items then
+        user.unclearTime = HoN.GetGameTime()
+    end
+
     if user.items ~= enemy.items or user.level ~= enemy.level then
         for _, name in ipairs(user.items) do
             user.things[name].isThere = false
@@ -178,7 +222,7 @@ local function FollowEnemy(typeName, enemy)
         end
 
         user.items, user.level = enemy.items, enemy.level
-        suspects = {}
+        ForgetAnswers()
         cooldowns.ApplyGifts(user)
     end
 end
@@ -222,7 +266,7 @@ local function LookAtProjectiles(time)
             if use ~= nil then
                 local distance = user ~= nil and not use.trace.isRidden and Distance2D(source:GetPosition(), projectile.position) or use.trace.reach
 
-                NoteUse(use, time - distance / projectile.speed * 1000 - use.trace.lateness)
+                NoteUse(use, time - distance / projectile.speed * 1000 - use.trace.lateness, user ~= nil)
             end
         end
     end
@@ -258,7 +302,7 @@ local function LookAtStates(unit, scene, bearer, time, isWatched)
         if use ~= nil then
             local beginning = state.ending < huge and max(state.beginning, state.ending - use.trace.longest) or state.beginning
 
-            NoteUse(use, min(time, beginning) - use.trace.lateness)
+            NoteUse(use, min(time, beginning) - use.trace.lateness, use.trace.side == 'self')
         end
     end
 end
@@ -345,7 +389,11 @@ function memory.UpdateUses()
 
     for _, user in pairs(users) do
         if cooldowns.Prepare(user) then
-            suspects = {}
+            ForgetAnswers()
+        end
+
+        if not user.isCurrent then
+            user.unclearTime = time
         end
     end
 end

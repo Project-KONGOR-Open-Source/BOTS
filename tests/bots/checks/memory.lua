@@ -136,17 +136,22 @@ local function Revive(side)
     end
 end
 
--- Returns The Numbers By Which "Testing" Knows The Copies Of A Hero
-local function FindCopies(side)
+-- Returns The Numbers By Which "Testing" Knows All Units With This Name, Apart From One Of Them
+local function FindUnits(typeName, ignoredID)
     local entityIDs = {}
 
     for _, entity in pairs(Testing.GetWorldEntityList()) do
-        if entity.entityID ~= side.entityID and Testing.GetEntityInfo(entity.entityID).typeName == side.hero:GetTypeName() then
+        if entity.entityID ~= ignoredID and Testing.GetEntityInfo(entity.entityID).typeName == typeName then
             table.insert(entityIDs, entity.entityID)
         end
     end
 
     return entityIDs
+end
+
+-- Returns The Numbers By Which "Testing" Knows The Copies Of A Hero
+local function FindCopies(side)
+    return FindUnits(side.hero:GetTypeName(), side.entityID)
 end
 
 local function DeleteCopies(side)
@@ -291,11 +296,11 @@ local function BeginDuelWith(heroName, level)
     return BeginDuel(level)
 end
 
--- Gives A Hero An Item, And Returns The Number By Which "Testing" Knows Its Place, Once The Team Has Had The Time To See It
-local function Give(side, itemName)
+-- Gives A Hero An Item, And Returns The Number By Which "Testing" Knows Its Place
+local function PutIntoBackpack(side, itemName)
     Testing.GiveItem(side.entityID, itemName)
 
-    local place = WaitFor('the item ' .. itemName, 5, function()
+    return WaitFor('the item ' .. itemName, 5, function()
         return side.Run(function()
             for place, item in pairs(side.hero:GetInventory()) do
                 if item:GetTypeName() == itemName then
@@ -304,6 +309,11 @@ local function Give(side, itemName)
             end
         end)
     end)
+end
+
+-- Does The Same, And Goes On Once The Team Has Had The Time To See The Item
+local function Give(side, itemName)
+    local place = PutIntoBackpack(side, itemName)
 
     WaitForReadings(side)
 
@@ -1283,46 +1293,75 @@ function checks.Copy_That_Can_Act_Does_Not_Pass_For_The_Hero()
     end
 end
 
+-- Gives The Second Bot Of The Enemy Another Hero That Knows One Of Its Abilities, And Waits Until The Team Has Read What It Can Do
+local function BringAnother(enemy, heroName, slot)
+    local bot = GetBots(enemy.team)[2]
+
+    -- The Team Still Remembers The Hero That Is Replaced, But Knows That It Is Dead
+    Testing.Kill(Testing.GetPlayerHeroIndex(bot:GetPlayerID()))
+    coroutine.yield()
+    coroutine.yield()
+    ReplaceHero(bot, heroName)
+
+    local other = TakeOver(enemy.team, 2)
+
+    RaiseTo(other, 6)
+    other.Run(function() other.hero:GetAbility(slot):LevelUp() end)
+    WaitFor('the team to know of ' .. heroName, 5, function() return Remember(other) end)
+
+    for _, name in ipairs(Remember(other).abilities) do
+        WaitFor(name .. ' to be read', 60, function() return HoN.GetTeamBotBrain().knowledge.IsRead(name) end)
+    end
+
+    return other
+end
+
+-- Gives The Second Bot Of The Enemy A Hero That Can Turn Into One Of The Own Team
+local function AddImitator(enemy)
+    return BringAnother(enemy, 'Hero_Circe', 3)
+end
+
+-- Has It Turn Into The Own Hero In The Arena, And Returns The Number By Which "Testing" Knows The Copy
+local function Imitate(imitator, own)
+    local isFormer = {}
+
+    for _, entityID in ipairs(FindCopies(own)) do
+        isFormer[entityID] = true
+    end
+
+    Testing.Refresh(own.entityID)
+    Testing.Refresh(imitator.entityID)
+    Put(imitator, beside)
+    Put(own, arena)
+    Use(imitator, 3, 'Ability_Circe4', own)
+
+    local copyID = WaitFor('the copy', 5, function()
+        for _, entityID in ipairs(FindCopies(own)) do
+            if not isFormer[entityID] then
+                return entityID
+            end
+        end
+    end)
+
+    Testing.ClearStates(own.entityID)
+
+    return copyID
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainPredatorBot@5
 function checks.Copy_Of_An_Own_Hero_Does_Not_Pass_For_The_Same_Hero_Of_The_Enemy()
     local own, enemy = BeginDuel(6)
-
-    ReplaceHero(GetBots(enemy.team)[2], 'Hero_Circe')
-
-    local ally = TakeOver(enemy.team, 2)
-
-    RaiseTo(ally, 6)
-    ally.Run(function() ally.hero:GetAbility(3):LevelUp() end)
-    WaitFor('"Ability_Circe4" to be read', 60, function() return HoN.GetTeamBotBrain().knowledge.IsRead('Ability_Circe4') end)
+    local imitator = AddImitator(enemy)
 
     for round = 1, 3 do
+        -- The Enemy's Hero Of The Same Name Is Nowhere In Sight
         Put(enemy, FindWell(enemy.team))
         LeaveAlone(own, enemy)
-        Testing.Refresh(own.entityID)
-        Testing.Refresh(ally.entityID)
 
-        local isFormer = {}
-
-        for _, entityID in ipairs(FindCopies(enemy)) do
-            isFormer[entityID] = true
-        end
-
-        -- The Ally Turns Into The Own Hero, And The Enemy's Hero Of The Same Name Is Nowhere In Sight
-        Put(ally, beside)
-        Put(own, arena)
-        Use(ally, 3, 'Ability_Circe4', own)
-
-        local copyID = WaitFor('the copy', 5, function()
-            for _, entityID in ipairs(FindCopies(enemy)) do
-                if not isFormer[entityID] then
-                    return entityID
-                end
-            end
-        end)
+        local copyID = Imitate(imitator, own)
         local copy = WaitFor('the team to follow the copy', 5, function() return Remember(enemy).unit end)
         local place = FindTruth(own)
 
-        Testing.ClearStates(own.entityID)
         Testing.OrderTool(copyID, 0, own.entityID, place.x, place.y)
         WaitFor('the copy to act', 5, function() return copy:GetActionState() == 'Casting' end)
         coroutine.yield()
@@ -1337,6 +1376,244 @@ function checks.Copy_Of_An_Own_Hero_Does_Not_Pass_For_The_Same_Hero_Of_The_Enemy
         Expect('whether the hero is in sight in round ' .. round, IsInSight(enemy), true)
         Expect('whether the team follows the hero once the copy is gone in round ' .. round, Remember(enemy).unit == enemy.hero, true)
     end
+end
+
+-- Watches For Some Seconds That Something Of An Enemy Stays Ready, And That What Somebody Else Has Used Reaches Its Target In This Time
+local function ExpectNoCharge(what, enemy, typeName, target, stateName)
+    local isHit = false
+
+    stateName = stateName or FindState(object.knowledge.Read(typeName))
+
+    for _ = 1, 4000 / stepLength do
+        coroutine.yield()
+        isHit = isHit or target.hero:HasState(stateName)
+        Expect('whether ' .. typeName .. ' of the enemy that did not use it is ready ' .. what, Remember(enemy).IsReady(typeName), true)
+    end
+
+    Expect('whether ' .. typeName .. ' was used ' .. what, isHit, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainMagmusBot@5
+function checks.What_A_Copy_Of_An_Own_Hero_Uses_Is_Not_Charged_To_The_Same_Hero_Of_The_Enemy()
+    local own, enemy = BeginDuel(6)
+    local itemName = 'Item_Silence'
+
+    Give(enemy, itemName)
+
+    -- It Counts As Long As Nobody Is There Who Can Make A Copy
+    Use(enemy, 0, enemy.abilities[0], own)
+    WaitFor('the ability to be used up', 2, function() return not Remember(enemy).IsReady(enemy.abilities[0]) end)
+
+    -- The Copy Carries What The Own Hero Does, And The Item Has No Cast Time
+    local tools = { { place = PutIntoBackpack(own, itemName), name = itemName }, { place = 0, name = enemy.abilities[0] } }
+    local imitator = AddImitator(enemy)
+
+    for round = 1, 2 do
+        for _, tool in ipairs(tools) do
+            Put(enemy, Vector3.Create(arena.x - 700, arena.y))
+
+            local copyID = Imitate(imitator, own)
+            local place = FindTruth(own)
+
+            Expect('whether the team follows the hero in round ' .. round, Remember(enemy).unit == enemy.hero, true)
+            Testing.OrderTool(copyID, tool.place, own.entityID, place.x, place.y)
+            ExpectNoCharge('in round ' .. round, enemy, tool.name, own)
+            Testing.Delete(copyID)
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainMagmusBot@5
+function checks.Item_That_A_Copy_Of_An_Own_Hero_Can_Have_Used_Is_Charged_To_Nobody()
+    local own, enemy = BeginDuel(6)
+    local itemName = 'Item_Silence'
+
+    Give(enemy, itemName)
+
+    -- The Copy Has What Our Own Hero Carries, And No Enemy Shows That
+    local place = PutIntoBackpack(own, itemName)
+    local imitator = AddImitator(enemy)
+
+    for round = 1, 2 do
+        Put(enemy, Vector3.Create(arena.x - 700, arena.y))
+
+        local copyID = Imitate(imitator, own)
+        local truth = FindTruth(own)
+
+        Testing.OrderTool(copyID, place, own.entityID, truth.x, truth.y)
+        ExpectNoCharge('in round ' .. round, enemy, itemName, own)
+        Testing.Delete(copyID)
+    end
+end
+
+-- Brings The Second Enemy Beside The First One With Nothing In Its Backpack
+local function JoinDuel(enemy)
+    local other = TakeOver(enemy.team, 2)
+
+    Revive(other)
+    EmptyBackpack(other)
+    Testing.ClearStates(other.entityID)
+    Testing.Refresh(other.entityID)
+    Put(other, Vector3.Create(beside.x, beside.y + 250))
+    WaitFor('the other enemy to come into sight', 5, function() return IsInSight(other) end)
+    WaitUntil(HoN.GetGameTime() + 2000)
+
+    return other
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainMagmusBot@5
+function checks.Item_That_A_Summoned_Unit_Can_Have_Used_Is_Charged_To_Nobody()
+    local own, enemy = BeginDuel(6)
+    local memory, knowledge = HoN.GetTeamBotBrain().memory, HoN.GetTeamBotBrain().knowledge
+    local itemName, Read = 'Item_DustOfRevelation', knowledge.Read
+
+    JoinDuel(enemy)
+
+    -- It Counts As Long As Nobody Has Such A Unit
+    Use(enemy, Give(enemy, itemName), itemName)
+    WaitFor('the item to be used up', 2, function() return not Remember(enemy).IsReady(itemName) end)
+    LeaveAlone(own, enemy)
+    WaitUntilReady(enemy, itemName, 60)
+    ComeBack(own, enemy)
+
+    for unitName, isCarrier in pairs({ Pet_NecroMelee = false, Pet_Yogi_Ability1 = true }) do
+        Replace(knowledge, 'Read', function(typeName, keys)
+            return typeName == enemy.abilities[0] and { effects = { { kind = 'summon', unit = unitName } } } or Read(typeName, keys)
+        end)
+        Expect('whether ' .. unitName .. ' can use items', memory.HasOtherCarriers(), isCarrier)
+    end
+
+    Replace(knowledge, 'Read', Read)
+
+    local keeper = BringAnother(enemy, 'Hero_Yogi', 0)
+    local truth = FindTruth(own)
+
+    Put(keeper, Vector3.Create(beside.x, beside.y + 250))
+    WaitFor('the other enemy to come into sight', 5, function() return IsInSight(keeper) end)
+    Testing.OrderTool(keeper.entityID, 0, keeper.entityID, beside.x, beside.y)
+
+    local entityID = WaitFor('the summoned unit', 10, function() return FindUnits('Pet_Yogi_Ability1')[1] end)
+
+    Testing.SetPosition(entityID, beside.x, beside.y)
+    Testing.GiveItem(entityID, itemName)
+    WaitUntil(HoN.GetGameTime() + 2000)
+    Expect('whether every hero is in sight', IsInSight(enemy) and IsInSight(keeper), true)
+    Testing.OrderTool(entityID, firstBackpackPlace, own.entityID, truth.x, truth.y)
+    ExpectNoCharge('by the summoned unit', enemy, itemName, own)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainPredatorBot@5
+function checks.Item_That_Is_Gone_With_Its_Use_Is_Not_Charged_To_Another_Enemy()
+    local own, enemy = BeginDuel(6)
+    local other = JoinDuel(enemy)
+    local itemName = 'Item_HealthPotion'
+
+    Give(enemy, itemName)
+
+    local place = PutIntoBackpack(other, itemName)
+    local truth = FindTruth(other)
+
+    WaitUntil(HoN.GetGameTime() + 2000)
+    Testing.DamageEntity(other.entityID, 100)
+    Testing.OrderTool(other.entityID, place, other.entityID, truth.x, truth.y)
+    ExpectNoCharge('by the other one', enemy, itemName, other, 'State_HealthPotion')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainPredatorBot@5
+function checks.Item_That_An_Enemy_In_Sight_Has_Just_Got_Is_Charged_To_Nobody()
+    local own, enemy = BeginDuel(6)
+    local other = JoinDuel(enemy)
+    local itemName = 'Item_Silence'
+
+    Give(enemy, itemName)
+
+    -- The Team Sees What The Other One Has, But Has Not Read Yet What It Becomes In Its Hands
+    local knowledge = HoN.GetTeamBotBrain().knowledge
+    local IsRead = knowledge.IsRead
+
+    Replace(knowledge, 'IsRead', function(typeName, modifiers)
+        return (typeName ~= itemName or modifiers == nil) and IsRead(typeName, modifiers)
+    end)
+
+    local place = PutIntoBackpack(other, itemName)
+    local truth = FindTruth(own)
+
+    WaitUntil(HoN.GetGameTime() + 2000)
+    Testing.OrderTool(other.entityID, place, own.entityID, truth.x, truth.y)
+    ExpectNoCharge('before it was read', enemy, itemName, own)
+    Replace(knowledge, 'IsRead', IsRead)
+
+    -- It Uses The Item In The Frame After It Has Got It
+    other = JoinDuel(enemy)
+    Testing.ClearStates(own.entityID)
+    Testing.Refresh(own.entityID)
+    place = PutIntoBackpack(other, itemName)
+    Testing.OrderTool(other.entityID, place, own.entityID, truth.x, truth.y)
+    ExpectNoCharge('after the other one has got it', enemy, itemName, own)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainPredatorBot@5
+function checks.Item_That_Somebody_Out_Of_Sight_Can_Have_Is_Charged_To_Nobody()
+    local own, enemy = BeginDuel(6)
+    local other = JoinDuel(enemy)
+    local itemName, shotName, selfName = 'Item_Silence', 'Item_SandScepter', 'Item_Immunity'
+    local place, shotPlace, selfPlace = Give(enemy, itemName), Give(enemy, shotName), Give(enemy, selfName)
+
+    local function ExpectCharge(what, toolPlace, typeName, target)
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+        Use(enemy, toolPlace, typeName, target)
+        WaitFor(typeName .. ' to be used up ' .. what, 2, function() return not Remember(enemy).IsReady(typeName) end)
+    end
+
+    ExpectCharge('while everybody is in sight', place, itemName, own)
+
+    -- The Own Hero Would Not Outlive The Attacks Of Both
+    LeaveAlone(own, enemy)
+    WaitUntilReady(enemy, itemName, 200)
+    ComeBack(own, enemy)
+
+    -- The Other One Hides, And Nobody Has Seen The Item On It
+    Testing.ApplyState(other.entityID, 'State_Pet_Stealth', 600000)
+    WaitFor('the other enemy to hide', 5, function() return not IsInSight(other) end)
+
+    local otherPlace = PutIntoBackpack(other, itemName)
+
+    Testing.ClearStates(own.entityID)
+    Testing.Refresh(own.entityID)
+    Use(other, otherPlace, itemName, own)
+    ExpectNoCharge('while the other one is out of sight', enemy, itemName, own)
+
+    -- What Names Its User Is Charged To It All The Same
+    ExpectCharge('by its projectile', shotPlace, shotName, own)
+    ExpectCharge('by its state on the hero itself', selfPlace, selfName)
+
+    -- So Is An Ability, Which Nobody Else Can Have, Even If Nobody Is In Sight
+    Testing.ApplyState(enemy.entityID, 'State_Pet_Stealth', 600000)
+    WaitFor('the enemy to hide', 5, function() return not IsInSight(enemy) end)
+    ExpectCharge('as an ability', 0, enemy.abilities[0], own)
+    Testing.ClearStates(enemy.entityID)
+
+    -- It Dies Right After The Use, While Its State Still Lasts
+    Testing.ClearStates(own.entityID)
+    Testing.Refresh(own.entityID)
+    Testing.Refresh(other.entityID)
+    Use(other, otherPlace, itemName, own)
+    Testing.Kill(other.entityID)
+    ExpectNoCharge('although the other one is dead by then', enemy, itemName, own)
+
+    -- Whoever Was Dead All The Time Has Used Nothing
+    ExpectCharge('while the other one is dead', place, itemName, own)
+
+    -- Then Nobody Else Is Left, Even If Nobody Sees It Using The Item
+    LeaveAlone(own, enemy)
+    WaitUntilReady(enemy, itemName, 200)
+    ComeBack(own, enemy)
+    Revive(other)
+    Testing.Kill(other.entityID)
+    Testing.ApplyState(enemy.entityID, 'State_Pet_Stealth', 600000)
+    WaitFor('the enemy to hide', 5, function() return not IsInSight(enemy) end)
+    ExpectCharge('out of sight', place, itemName, own)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
@@ -1402,6 +1679,7 @@ function checks.Hero_Gives_Itself_Away_Only_If_No_Copy_Can_Act()
             return typeName == case.name and { effects = { { isIllusion = true, canAct = true, copyOf = case.copyOf, trigger = case.trigger } }, shortens = {}, modifiers = {}, projectiles = {}, areas = {}, unread = {}, levels = 1 } or Read(typeName, keys)
         end)
         Expect('whether it gives itself away if ' .. case.name .. ' makes copies of "' .. tostring(case.copyOf) .. '" that can act' .. (case.trigger and ' at a death' or ''), IsKnownAfterUse(), case.isKnown)
+        Expect('whether another enemy can imitate it then', HoN.GetTeamBotBrain().memory.CanBeImitated(Remember(enemy)), not case.isKnown and case.copyOf ~= 'self')
     end
 end
 
