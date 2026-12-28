@@ -230,12 +230,12 @@ function checks.Forgotten_Acts_Take_No_Memory()
 
     -- One That Is Asked About Now And Then Is Kept, And The Others Are Gone Half A Minute After The Last Time Anybody Asked
     local kept = MakeAct()
-    local keptDelay = levels.GetDelay(kept)
+    local keptDamage = levels.GetDamageError(kept)
 
     for _ = 1, 4 do
         Advance(20)
         levels.Set(lowestLevel)
-        Expect('the delay of an act that is asked about every 20 seconds', levels.GetDelay(kept), keptDelay)
+        Expect('the error of the damage of an act that is asked about every 20 seconds', levels.GetDamageError(kept), keptDamage)
     end
 
     Expect('the acts that are asked about every 20 seconds', levels.GetActCount(), 1)
@@ -271,23 +271,24 @@ function checks.A_Level_That_Does_Not_Exist_Leaves_The_Level_As_It_Was()
     local levels = object.levels
     local act = MakeAct()
 
+    -- A Delay Can Be Equal At Two Levels, Since It Is A Whole Number Of Steps, But The Error Of The Damage Cannot
     levels.Set(highestLevel)
-    Expect('the delay at the highest level', levels.GetDelay(act), 0)
+    Expect('the error of the damage at the highest level', levels.GetDamageError(act), 0)
 
     for _, unusable in ipairs { 0, 6, -1, 2.5, 'Easy', 0 / 0, math.huge, {}, true } do
         levels.Set(unusable)
-        Expect('the delay after a level of ' .. tostring(unusable), levels.GetDelay(act), 0)
+        Expect('the error of the damage after a level of ' .. tostring(unusable), levels.GetDamageError(act), 0)
     end
 
     levels.Set(nil)
-    Expect('the delay after no level', levels.GetDelay(act), 0)
+    Expect('the error of the damage after no level', levels.GetDamageError(act), 0)
     levels.Set()
-    Expect('the delay after nothing at all', levels.GetDelay(act), 0)
+    Expect('the error of the damage after nothing at all', levels.GetDamageError(act), 0)
 
     levels.Set(lowestLevel)
 
-    local delay = levels.GetDelay(act)
+    local damage = levels.GetDamageError(act)
 
     levels.Set(0)
-    Expect('the delay at the lowest level, after a level of 0', levels.GetDelay(act), delay)
+    Expect('the error of the damage at the lowest level, after a level of 0', levels.GetDamageError(act), damage)
 end

@@ -484,7 +484,6 @@ local function ExpectFallsToMatch(creep, damage, future, futureName)
     local forecast, stepLength = object.forecast, object.attack.stepLength
     local now, stepCount = HoN.GetGameTime(), object.sight.horizon / stepLength
 
-    -- What A Creep Heals Between Two Hits May Be Left Out
     local healing = creep:GetHealthRegen() * object.sight.horizon / 1000
 
     for index, name in ipairs { 'lowest', 'highest' } do
@@ -506,12 +505,21 @@ local function ExpectFallsToMatch(creep, damage, future, futureName)
                 error('nobody tells when ' .. what .. ' falls to ' .. health)
             end
 
-            local step = (time - now) / stepLength
+            local step, firstStep = (time - now) / stepLength, 0
 
-            ExpectAtMost(what .. ' when it has fallen to ' .. health, healths[step], health + healing)
+            while healths[firstStep] > health do
+                firstStep = firstStep + 1
+            end
 
-            if step > 0 then
-                ExpectAtLeast(what .. ' a step before it has fallen to ' .. health, healths[step - 1], health - healing)
+            -- What A Creep Heals Between Two Hits May Be Left Out, But Not That It Has So Little Health From The Start
+            if healing == 0 or firstStep == 0 then
+                Expect('in how many steps ' .. what .. ' falls to ' .. health, step, firstStep)
+            else
+                ExpectAtMost(what .. ' when it has fallen to ' .. health, healths[step], health + healing)
+
+                if step > 0 then
+                    ExpectAtLeast(what .. ' a step before it has fallen to ' .. health, healths[step - 1], health - healing)
+                end
             end
         end
 
