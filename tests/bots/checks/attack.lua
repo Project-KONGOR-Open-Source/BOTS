@@ -44,6 +44,9 @@ local function TakeHero()
     Testing.Kill(heroID)
     coroutine.yield()
     Testing.RespawnHero(heroID)
+
+    -- It Can Also Have Taught The Hero Something; One That Forgets While It Is Dead Comes Back Hurt
+    Testing.ResetExperience(heroID)
     coroutine.yield()
 
     return hero, heroID
