@@ -7,17 +7,37 @@ $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'Match-Logs.psm1') -Scope Local -Force
 
-# Only These Seconds Before A Death Or A Lost Creep Count As What Led To It
+# ---------------------------------------------------------------------------
+# The Limits By Which Mistakes Are Judged
+# ---------------------------------------------------------------------------
+
+# Which Creeps Count As Lost Is Not Decided Here, But By The Brain, With The Limits In "journal.lua"
+
+# Only These Seconds Before A Death Or A Lost Creep Count As What Led To It; The Brain Has The Same Limit In "journal.lua", Where It Keeps Pictures Of As Many Seconds
 $lastSeconds = 10
 
-# A Hero That Decides To Go Home No Longer Than This Before The Deadly Blow Had No Chance To Get Away, In Milliseconds
+# A Line Tells Of A Death No Longer Before It Than This, In Milliseconds, And Of A Creep That Died No Farther From The Place That It Names Than This, In Game Units
+# Both Are Chosen By Hand, And Leave Some Room: A Bot Learns Of A Death When It Next Looks Around, As Often As "sight.lua" Says, And Tells Of A Creep One Look Later
+$noticeTime, $noticeDistance = 500, 150
+
+# A Hero That Decides To Go Home No Longer Than This Before The Deadly Blow Had No Chance To Get Away, In Milliseconds; Chosen By Hand, And The Brain Has No Such Limit
 $latestRetreat = 1000
 
-# The Summary Counts In How Many Deaths The Hero Was Stunned Or Immobilised For At Least Half A Second Of Its Last Three, In Milliseconds
+# A Hero That Could Move For Less Than This Share Of The Time Between That Decision And Its Death Was Kept From Getting Away; Chosen By Hand, As What "Most Of The Time" Means, And The Brain Has No Such Limit
+$leastFreeShare = 0.5
+
+# The Summary Counts In How Many Deaths The Hero Was Stunned Or Immobilised For At Least This Much Of Its Last Moments, In Milliseconds; Chosen By Hand, And The Summary Names Both In Words
 $leastHeldTime, $lastMoments = 500, 3000
 
-# Why A Hero Stays Or Goes Home, And What A Place Brings, Is Out Of Date After This Time, In Which A New Wave Of Creeps Comes, In Milliseconds
+# A Kind Of Attacker Has Killed A Hero If It Did At Least This Share Of The Damage Of The Last Seconds; Chosen By Hand, So That At Most Four Kinds Are Named
+$leastKillerShare = 0.25
+
+# Why A Hero Stays Or Goes Home, And What A Place Brings, Is Out Of Date After This Time, In Milliseconds; It Is The Time In Which The Game Sends A New Wave Of Creeps
 $reasonLifetime = 30000
+
+# ---------------------------------------------------------------------------
+# Words For Causes
+# ---------------------------------------------------------------------------
 
 # Why A Bot Has Lost A Creep, In A Sentence About One Creep And As A Part Of One About Many; The Sentence Takes When The Hit Of The Bot Would Have Landed, The Same Behind "and" Or "although", How Far It Still Had To Walk, And How Long Its Level Delays It
 $lossReasons = @{
@@ -380,10 +400,10 @@ function Find-Kill {
 
     $slot = [long] [Math]::Floor($Decision.Time / 100)
 
-    $candidates = foreach ($candidate in $slot..($slot - 4) | ForEach-Object { $Match.KillsByTime[[long] $_] }) {
+    $candidates = foreach ($candidate in $slot..($slot - $noticeTime / 100 + 1) | ForEach-Object { $Match.KillsByTime[[long] $_] }) {
         $distance = [Math]::Abs($candidate.X - $x) + [Math]::Abs($candidate.Y - $y)
 
-        if ($candidate -and $candidate.Target -eq $type -and $candidate.Time -le $Decision.Time -and $distance -lt 150) {
+        if ($candidate -and $candidate.Target -eq $type -and $candidate.Time -le $Decision.Time -and $distance -lt $noticeDistance) {
             [pscustomobject] @{ Kill = $candidate; Distance = $distance }
         }
     }
@@ -396,7 +416,7 @@ function Find-Kill {
 function Find-Death {
     param([object] $Match, [object] $Decision)
 
-    return $Match.Kills | Where-Object { $_.Owner -eq $Decision.Player -and $_.Target -match '^Hero_' -and $_.Time -le $Decision.Time -and $_.Time -gt $Decision.Time - 500 } | Select-Object -Last 1
+    return $Match.Kills | Where-Object { $_.Owner -eq $Decision.Player -and $_.Target -match '^Hero_' -and $_.Time -le $Decision.Time -and $_.Time -gt $Decision.Time - $noticeTime } | Select-Object -Last 1
 }
 
 # Returns What Hindered A Hero, From When To When, And Whether It Kept The Hero From Walking
@@ -454,7 +474,7 @@ function Get-Retreat {
     $freeTime = $duration - (Get-HeldTime -Match $Match -PlayerNumber $PlayerNumber -From $start.Time -To $DeathTime)
 
     # The First Of These That Holds Is What Somebody Would Have To Change
-    $reason = $isHeld -and ($duration -eq 0 -or $freeTime * 2 -lt $duration) ? 'held'
+    $reason = $isHeld -and ($duration -eq 0 -or $freeTime -lt $duration * $leastFreeShare) ? 'held'
         : $isDeadly -or $duration -le $latestRetreat ? 'late'
         : 'caught'
 
@@ -794,7 +814,7 @@ function Get-AttackerKind {
     }
 }
 
-# Returns Who Did Most Of The Damage Of The Last Seconds, In Which A Kind Of Attacker Counts That Did At Least A Quarter Of It
+# Returns Who Did Most Of The Damage Of The Last Seconds, By The Kinds Of Attackers
 function Get-KillerPhrase {
     param([object] $Damages)
 
@@ -802,7 +822,7 @@ function Get-KillerPhrase {
     $Damages.GetEnumerator() | ForEach-Object { $byKind[(Get-AttackerKind $_.Name)] += $_.Value }
     $total = ($byKind.Values | Measure-Object -Sum).Sum
 
-    return $total -gt 0 ? (Join-Words -Words @($byKind.Keys | Where-Object { $byKind[$_] * 4 -ge $total } | Sort-Object)) : 'something the bot did not notice'
+    return $total -gt 0 ? (Join-Words -Words @($byKind.Keys | Where-Object { $byKind[$_] -ge $total * $leastKillerShare } | Sort-Object)) : 'something the bot did not notice'
 }
 
 # Returns A Mistake As A Row, With Its Kind, What Caused It, Who Killed The Hero Or Took The Creep, What The Bot Had Decided Before, When It Was, And Whose It Was, Or Nothing If It Went Well After All, Or At Another Time
