@@ -498,7 +498,7 @@ function checks.A_Push_Goes_Where_The_Others_Are_By_Then()
     ExpectWithin('how much the push points at where the other one is by then', use.direction.x * wanted.x + use.direction.y * wanted.y, 0.9, 1.001)
 end
 
--- One Ability For Each Way In Which An Order Can Be Given, With Its Hero; The First One Is The Hero That The Match Begins With, Because An Attack Has No Cooldown, And Only Such A Hero Gets The Events That Tell Of Its Effect
+-- One Ability For Each Way In Which An Order Can Be Given, With Its Hero; An Attack Has No Cooldown, So Only An Event Tells Of Its Effect
 local waysOfUse = {
     { 'attack', 'Hero_Arachna', 'Ability_Arachna1' },
     { 'no_target', 'Hero_WolfMan', 'Ability_WolfMan1' },
@@ -515,7 +515,7 @@ local waysOfUse = {
     { 'target_vector', 'Hero_Bombardier', 'Ability_Bombardier4' }
 }
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainArachnaBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.Every_Use_Is_Ordered_In_Its_Own_Way()
     for _, names in ipairs(waysOfUse) do
         local way, heroName, abilityName = unpack(names)
