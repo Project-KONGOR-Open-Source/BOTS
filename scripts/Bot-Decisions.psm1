@@ -1044,12 +1044,44 @@ function Get-KillSentence {
     }
 }
 
-# Returns The Lines That Tell What Bots Decided, And What Died, In The Order In Which It Happened; With "WithTeams" Also What The Team Brains Wrote
+# Returns The Decisions And The Death From Before A Time That Still Tell What A Hero Does Then: What It Decided Last, What Hinders It, And How It Died, As Long As It Has Decided Nothing Since
+function Find-LastingEvent {
+    param([object] $Match, [object] $Player, [long] $Time)
+
+    $death = $Match.Kills | Where-Object { $_.Owner -eq $Player.Number -and $_.Target -match '^Hero_' -and $_.Time -lt $Time } | Select-Object -Last 1
+    $deathTime = $death ? $death.Time : -1
+    $decisions = @{}
+
+    foreach ($subject in 'creep', 'place', 'health', 'way') {
+        $decision = Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $subject -Time ($Time - 1)
+
+        if ($decision -and $decision.Time -gt $deathTime) {
+            $decisions[$subject] = $decision
+        }
+    }
+
+    if ($death -and $decisions.Count -eq 0) {
+        $death
+        $Match.DecisionsBySubject["$($Player.Number) mistake"] | Where-Object { $_.Choice -eq 'death' -and (Get-MistakeTime -Match $Match -Decision $_) -eq $deathTime }
+    }
+
+    # A Way Is Only Taken Until The Hero No Longer Wants To Go Home
+    if ($decisions.health.Choice -notin 'home', 'flee') {
+        $decisions.Remove('way')
+    }
+
+    $decisions.Values
+    $Match.DecisionsBySubject["$($Player.Number) hindered"] | Where-Object { $_ -and $_.Time -lt $Time -and (Get-Hindrance -Decision $_).End -gt $Time }
+}
+
+# Returns The Lines That Tell What Bots Decided, And What Died, In The Order In Which It Happened, With What Began Before And Still Lasts At The Beginning; With "WithTeams" Also What The Team Brains Wrote
 function Get-MatchStory {
     param([object] $Match, [object[]] $Players, [long] $From, [long] $To, [switch] $WithTeams)
 
     $byNumber = @{}
     $Players | ForEach-Object { $byNumber[$_.Number] = $_ }
+
+    $lasting = [System.Collections.Generic.HashSet[object]]::new([object[]] @($Players | ForEach-Object { Find-LastingEvent -Match $Match -Player $_ -Time $From }))
 
     # In Each Step Of The Match, The Bots Decide Before Anybody Dies, And See Only After It Who Has Died
     $decided, $died, $noticed = 0, 1, 2
@@ -1060,7 +1092,7 @@ function Get-MatchStory {
             $player = $null -ne $decision.Player ? $byNumber[$decision.Player] : $null
             $writer = $player ? $player.Label : $null -ne $decision.Team -and $WithTeams ? "The team brain of the $($teamNames[$decision.Team])" : $null
 
-            if ($writer -and $time -ge $From -and $time -le $To) {
+            if ($writer -and ($time -ge $From -or $lasting.Contains($decision)) -and $time -le $To) {
                 $sentence = Get-DecisionSentence -Match $Match -Player $player -Decision $decision
 
                 [pscustomobject] @{ Time = $time; Order = $decision.Subject -eq 'mistake' ? $noticed : $decided; Text = $sentence ? "$writer $sentence" : $null }
@@ -1068,7 +1100,7 @@ function Get-MatchStory {
         }
 
         foreach ($kill in $Match.Kills) {
-            if ($kill.Time -ge $From -and $kill.Time -le $To) {
+            if (($kill.Time -ge $From -or $lasting.Contains($kill)) -and $kill.Time -le $To) {
                 [pscustomobject] @{ Time = $kill.Time; Order = $died; Text = Get-KillSentence -Match $Match -Kill $kill -PlayerNumbers $byNumber.Keys }
             }
         }

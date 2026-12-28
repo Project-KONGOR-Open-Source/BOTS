@@ -134,7 +134,7 @@ Some checks read files instead of playing a match. They run before all other che
 
 - **`No_Other_File_Knows_A_Level`** fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means.
 - **`No_Other_File_Reads_The_Journal`** fails when a file of the brain does more with the journal than to tell it something, so that no bot goes by what is written down about it.
-- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a part of a match otherwise than `tests/bots/explanations/` says. The sentences there are written by hand, from what the brain weighs. The files named `match` come from a real match, and the log named `written` is written by hand as well, for the sentences that this match does not need. When you change what the journal writes or what the tool says, work out from the code of the brain what is true, and write that there. Never copy what the tool prints, or the check proves nothing.
+- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a part of a match otherwise than `tests/bots/explanations/` says. The sentences there are written by hand, from what the brain weighs. A time in the name of a file, such as `3-25`, is the `-From` with which the tool has to tell them. The files named `match` come from a real match, and the log named `written` is written by hand as well, for the sentences that this match does not need. When you change what the journal writes or what the tool says, work out from the code of the brain what is true, and write that there. Never copy what the tool prints, or the check proves nothing.
 
 ## Finding Out Why A Bot Did Something
 
@@ -151,7 +151,7 @@ pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -From 3:20 -To
 
 - **`-LogPath`** is either of the two logs. In the report of `Play-Bot-Matches.ps1`, they are in the `servers` folder, under `server/logs` of each match.
 - **`-Hero`** names the hero as players know it, with its team if both teams have it, such as `'Magmus (Legion)'`. Without it, the tool tells about all bots.
-- **`-From`** and **`-To`** are times as the clock of the match shows them, in minutes and seconds. A replay of the match shows the same clock at the top of the screen, so what happened at a time can be looked up in either. The control bar of a replay counts from the start of the recording instead, which is earlier.
+- **`-From`** and **`-To`** are times as the clock of the match shows them, in minutes and seconds. A replay of the match shows the same clock at the top of the screen, so what happened at a time can be looked up in either. The control bar of a replay counts from the start of the recording instead, which is earlier. What began before `-From` and still lasts then comes first, at the time at which it began: what each hero had decided last, what hindered it, and how it died, if it has decided nothing since.
 
 Each decision stands at the time at which the bot made it, with what it weighed at that time. A bot that changes its mind again and again writes only once it has settled, and the tool then says how often it had changed its mind before. Between two such lines, a bot can have wanted something for a moment that no line tells.
 

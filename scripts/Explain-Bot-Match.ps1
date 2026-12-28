@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory)] [string] $LogPath,
     # As Players Know The Hero, With Or Without Its Team, Such As "Glacius (Legion)"; Without A Name, All Bots Are Explained
     [string] $Hero,
-    # Times Are Written As On The Clock Of The Match, Which Its Replay Shows As Well, Such As "12:05"
+    # Times Are Written As On The Clock Of The Match, Which Its Replay Shows As Well, Such As "12:05"; What Began Before "From" And Still Lasts Then Is Told Too
     [Parameter(ParameterSetName = 'Story')] [Parameter(ParameterSetName = 'Summary')] [string] $From,
     [Parameter(ParameterSetName = 'Story')] [Parameter(ParameterSetName = 'Summary')] [string] $To,
     # Counts What Went Wrong Instead, The Commonest First
