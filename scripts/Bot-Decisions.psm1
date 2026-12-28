@@ -321,7 +321,8 @@ function Read-BotMatch {
     param([string] $LogPath, [string] $Name)
 
     $paths = Find-MatchLog -LogPath $LogPath
-    $botsText, $matchText = $paths.Bots, $paths.Match | ForEach-Object { Read-LogFile -Path $_ }
+    # Lua Ends A Comment At A Carriage Return, And Would Run What Stands Behind It In A Scene
+    $botsText, $matchText = $paths.Bots, $paths.Match | ForEach-Object { (Read-LogFile -Path $_) -replace '\r(?!\n)', ' ' }
     $decisions = [System.Collections.Generic.List[object]]::new([object[]] @(Read-Decisions -Text $botsText))
     $events = Read-MatchEvents -Text $matchText
     # The Match Server Closes Both Logs When The Match Is Over
@@ -1426,6 +1427,17 @@ function Get-SceneCreepPhrase {
     }
 }
 
+# Returns A Word From A Log If It Can Stand In A Script Without Doing Anything There, Since A Scene Is Run By Whoever Plays It, And Its Log Can Come From Anybody
+function Get-ScriptWord {
+    param([string] $Word)
+
+    if ($Word -cnotmatch '^[A-Za-z0-9_]*\z') {
+        throw "The Log Has ""$Word"" Where A Scene Needs A Name Or A Number, So No Scene Is Written"
+    }
+
+    return $Word
+}
+
 # Returns A Picture As A Script That Holds Everything Which "tests/bots/scene.lua" Needs To Put It On The Map, With What The Bot Decided Then As Comments At Its Beginning
 function Get-Scene {
     param([object] $Match, [object] $Player, [long] $Time)
@@ -1480,25 +1492,25 @@ function Get-Scene {
     'local object = getfenv(0).object'
     ''
     'object.scene = {'
-    "    map = '$($Match.Map)',"
+    "    map = '$(Get-ScriptWord $Match.Map)',"
     "    time = $($picture.Time),"
     "    team = $($Player.Team),"
-    "    botLevel = $($decisions.level.Choice ?? 5),"
-    "    lane = '$($decisions.lane.Choice)',"
+    "    botLevel = $(Get-ScriptWord ($decisions.level.Choice ?? 5)),"
+    "    lane = '$(Get-ScriptWord $decisions.lane.Choice)',"
 
     if ($picture.Meeting) {
         "    meeting = { x = $($x + $picture.Meeting[0]), y = $($y + $picture.Meeting[1]) },"
     }
 
-    "    hero = { name = '$($Player.Hero)', level = $level, x = $x, y = $y, health = $health, maximum = $maximum },"
-    "    heroNames = { $((@($Player.Hero) + $units.Name | Where-Object { $_ -match '^Hero_' } | Select-Object -Unique | ForEach-Object { "$_ = '$((Get-UnitName -Match $Match -Type $_) -replace "'", "\'")'" }) -join ', ') },"
-    "    items = { $(($decisions.items.Choice -split ';' | Where-Object { $_ -and $_ -ne 'nothing' } | ForEach-Object { $name, $charges = $_ -split ','; "{ name = '$name'$($charges ? ", charges = $charges" : '') }" }) -join ', ') },"
-    "    states = { $(($picture.States | ForEach-Object { "{ name = '$($_[0])', remainingTime = $($_[1]) }" }) -join ', ') },"
-    "    decided = { health = '$($decisions.health.Choice)'$($picture.Plan ? ", creep = '$($picture.Plan[0])', target = $($picture.Plan[1])" : ", creep = 'none'")$($picture.Place ? ", x = $($x + $picture.Place[0]), y = $($y + $picture.Place[1])" : '') },"
+    "    hero = { name = '$(Get-ScriptWord $Player.Hero)', level = $level, x = $x, y = $y, health = $health, maximum = $maximum },"
+    "    heroNames = { $((@($Player.Hero) + $units.Name | Where-Object { $_ -match '^Hero_' -and (Get-UnitName -Match $Match -Type $_) -notmatch '\\' } | Select-Object -Unique | ForEach-Object { "$(Get-ScriptWord $_) = '$((Get-UnitName -Match $Match -Type $_) -replace "'", "\'")'" }) -join ', ') },"
+    "    items = { $(($decisions.items.Choice -split ';' | Where-Object { $_ -and $_ -ne 'nothing' } | ForEach-Object { $name, $charges = $_ -split ',' | ForEach-Object { Get-ScriptWord $_ }; "{ name = '$name'$($charges ? ", charges = $charges" : '') }" }) -join ', ') },"
+    "    states = { $(($picture.States | ForEach-Object { "{ name = '$(Get-ScriptWord $_[0])', remainingTime = $(Get-ScriptWord $_[1]) }" }) -join ', ') },"
+    "    decided = { health = '$(("$($decisions.health.Choice)" -split '#' | ForEach-Object { Get-ScriptWord $_ }) -join '#')'$($picture.Plan ? ", creep = '$(Get-ScriptWord $picture.Plan[0])', target = $(Get-ScriptWord $picture.Plan[1])" : ", creep = 'none'")$($picture.Place ? ", x = $($x + $picture.Place[0]), y = $($y + $picture.Place[1])" : '') },"
     '    units = {'
 
     ($units | ForEach-Object {
-        "        { name = '$($_.Name)', side = '$($_.Side)', level = $($_.Level), x = $($x + $_.X), y = $($y + $_.Y)$($_.Health ? ", health = $($_.Health)" : '')$($_.Target ? ", target = $($_.Target)" : '')$($_.Age ? ", age = $($_.Age)" : '') }"
+        "        { name = '$(Get-ScriptWord $_.Name)', side = '$($_.Side)', level = $($_.Level), x = $($x + $_.X), y = $($y + $_.Y)$($_.Health ? ", health = $(Get-ScriptWord $_.Health)" : '')$($_.Target ? ", target = $(Get-ScriptWord $_.Target)" : '')$($_.Age ? ", age = $(Get-ScriptWord $_.Age)" : '') }"
     }) -join ",`n"
 
     '    }'
