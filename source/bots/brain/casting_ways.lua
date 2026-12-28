@@ -1,0 +1,399 @@
+-- The Ways To Use Something: Which Units And Places To Try, And What A Use There Looks Like
+
+local object = getfenv(0).object
+
+local attack, shared = object.attack, object.casting.shared
+local stepLength, cornerDistance = attack.stepLength, attack.cornerDistance
+local Expect, FindMet = shared.Expect, shared.FindMet
+
+local max, min, sqrt = math.max, math.min, math.sqrt
+local insert = table.insert
+
+-- How Often An Aim Is Worked Out Again, Because What Flies Farther Needs Longer
+local aimingRounds = 2
+
+-- Two Places That Are No Farther Apart Than This Are The Same, And So Far Inside Its Bounds A Place Has To Be, In Game Units
+local tolerance = 1
+
+-- How Far Behind The Last Hero A Line Ends, In Game Units
+local lineMargin = 100
+
+-----------------------------------------------------------------------------
+-- Uses Of One Shape
+-----------------------------------------------------------------------------
+
+-- Returns The Shape Of A Use That Is Aimed At A Place, Which Says When It Takes Effect, And Where It Goes From There; Without A Place, It Goes Where The Hero Looks
+local function MakeShape(context, aimX, aimY)
+    local now, steps = HoN.GetGameTime(), context.castSteps
+    local directionX, directionY, length = 0, 0, 0
+
+    if aimX ~= nil then
+        directionX, directionY = aimX - context.x, aimY - context.y
+        length = sqrt(directionX * directionX + directionY * directionY)
+
+        if context.turns and length > 0 then
+            steps = steps + (attack.CountStepsUntilFacing(context.user, Vector3.Create(aimX, aimY)) or 0)
+        end
+    end
+
+    if length > 0 then
+        directionX, directionY = directionX / length, directionY / length
+    else
+        local heading = context.user:GetHeading()
+
+        directionX, directionY = heading.x, heading.y
+    end
+
+    -- Some Things Always Go So Far, And Others Work So Far Ahead Of The Hero
+    if context.forcedRange > 0 or aimX == nil then
+        length = context.forcedRange > 0 and context.forcedRange or context.range
+        aimX, aimY = context.x + directionX * length, context.y + directionY * length
+    end
+
+    local time = now + steps * stepLength
+
+    return {
+        context = context,
+        x = context.x,
+        y = context.y,
+        aimX = aimX,
+        aimY = aimY,
+        directionX = directionX,
+        directionY = directionY,
+        time = time,
+        noticedTime = context.isNoticed and now or time,
+        targetChance = 1
+    }
+end
+
+-- Adds A Use Of This Shape To Those That Were Found
+local function AddUse(context, uses, shape, use)
+    use.shape = shape
+    use.met, use.count = FindMet(context.plan, shape, context.people)
+    insert(uses, use)
+end
+
+-- Returns Where A Unit Will Be When Something Gets There That Is Aimed At It; Whoever Has Gone Out Of Sight Is Expected To Have Gone On
+local function Lead(context, person)
+    local place = context.places[person]
+
+    if place ~= nil then
+        return place.x, place.y
+    end
+
+    local x, y = context.x, context.y
+
+    if not person.isUser then
+        local unit, course = person.unit, person.course
+
+        if unit:IsValid() and unit:GetPosition() ~= nil then
+            course = shared.GetCourse(unit)
+        end
+
+        x, y = course.x, course.y
+
+        local group = context.mainGroup
+
+        for _ = 1, course.kind == 'walks' and aimingRounds or 0 do
+            local flightTime = group.speed ~= nil and sqrt((x - context.x) ^ 2 + (y - context.y) ^ 2) / group.speed * 1000 or 0
+
+            x, y = Expect(course, MakeShape(context, x, y).time + group.delay + flightTime)
+        end
+    end
+
+    context.places[person] = { x = x, y = y }
+
+    return x, y
+end
+
+-- Returns The Nearest Place To This One At Which The Hero Can Use The Ability From Where It Stands
+function shared.PullIntoRange(context, x, y)
+    local deltaX, deltaY = x - context.x, y - context.y
+    local distance = sqrt(deltaX * deltaX + deltaY * deltaY)
+    local lowest = context.minimumRange > 0 and context.minimumRange + tolerance or 0
+    local wanted = max(lowest, min(context.range, distance))
+
+    if distance == wanted then
+        return x, y
+    elseif distance < tolerance then
+        local heading = context.user:GetHeading()
+
+        return context.x + heading.x * wanted, context.y + heading.y * wanted
+    end
+
+    return context.x + deltaX * wanted / distance, context.y + deltaY * wanted / distance
+end
+
+-- Returns Whether The Match Server Takes An Order At A Place In Range
+function shared.CanAimAt(context, x, y)
+    local position = Vector3.Create(x, y)
+
+    return HoN.GetGroundHeight(position) ~= nil and (not context.needsSight or HoN.CanSeePosition(position))
+end
+
+-----------------------------------------------------------------------------
+-- Where To Aim
+-----------------------------------------------------------------------------
+
+-- Each Of These Returns A Place For Some Heroes, From Where They Will Be
+
+local function GetPlaceItself(_, place)
+    return place.x, place.y
+end
+
+local function GetMiddle(_, first, second)
+    return (first.x + second.x) / 2, (first.y + second.y) / 2
+end
+
+-- Returns The Centre Of The Circle Through Three Places, Or Nothing If The Smallest Circle Around Two Of Them Has The Third In It As Well
+local function GetCentre(_, first, second, third)
+    local ax, ay, bx, by = second.x - first.x, second.y - first.y, third.x - first.x, third.y - first.y
+    local a, b, c = ax * ax + ay * ay, bx * bx + by * by, (bx - ax) ^ 2 + (by - ay) ^ 2
+    local cross = 2 * (ax * by - ay * bx)
+
+    if a + b <= c or a + c <= b or b + c <= a or cross == 0 then
+        return nil
+    end
+
+    return first.x + (by * a - ay * b) / cross, first.y + (ax * b - bx * a) / cross
+end
+
+-- Returns A Place Behind Two Others As Seen From The Hero, So That Both Are Equally Far From The Line To It, Or Nothing If They Are Not On The Same Side Of The Hero
+local function GetPlaceBehind(context, first, second)
+    local firstX, firstY, secondX, secondY = first.x - context.x, first.y - context.y, second.x - context.x, second.y - context.y
+    local farthest = sqrt(max(firstX * firstX + firstY * firstY, secondX * secondX + secondY * secondY))
+    local directionX, directionY = firstX + secondX, firstY + secondY
+    local length = sqrt(directionX * directionX + directionY * directionY)
+
+    if firstX * secondX + firstY * secondY <= 0 or length == 0 then
+        return nil
+    end
+
+    return context.x + directionX / length * farthest, context.y + directionY / length * farthest
+end
+
+-- Returns Whether A Use Meets Nobody But The Hero Itself
+function shared.MeetsNobodyElse(use)
+    return #use.met == 0 or #use.met == 1 and use.met[1].person.isUser == true
+end
+
+-- Adds A Use At A Place That Is Worked Out From Where Some Heroes Will Be, In The Same Way Again When The Order Is Given
+local function AddAim(context, uses, people, FindPlace)
+    local function Aim(present)
+        local places = {}
+
+        for index, person in ipairs(people) do
+            local x, y = Lead(present, person)
+
+            places[index] = { x = x, y = y }
+        end
+
+        local x, y = FindPlace(present, unpack(places))
+
+        if x == nil then
+            return nil
+        end
+
+        x, y = shared.PullIntoRange(present, x, y)
+
+        if shared.CanAimAt(present, x, y) then
+            return x, y
+        end
+
+        -- Where Nobody Sees Yet, The Place At Which Somebody Was Seen Has To Do
+        x, y = shared.PullIntoRange(present, people[1].course.x, people[1].course.y)
+
+        if shared.CanAimAt(present, x, y) then
+            return x, y
+        end
+    end
+
+    local x, y = Aim(context)
+
+    if x == nil then
+        return
+    end
+
+    AddUse(context, uses, MakeShape(context, x, y), { way = 'position', position = Vector3.Create(x, y), people = people, Aim = Aim })
+
+    -- Out Of Reach, Only A Hero That Moves Itself Gets Anything Out Of It
+    if not context.plan.moves and shared.MeetsNobodyElse(uses[#uses]) then
+        local wantedX, wantedY = Lead(context, people[1])
+
+        if (wantedX - x) ^ 2 + (wantedY - y) ^ 2 > tolerance then
+            uses[#uses] = nil
+        end
+    end
+end
+
+-- Tries All Places That Can Be The Best, Which For A Circle Are Those In The Middle Of One, Two, Or Three Heroes, And For A Line Those Behind One Or Two
+local function FindAims(context, uses)
+    local people, isLine = context.wanted, context.mainGroup.on == 'line'
+    local radius = context.mainGroup.radius or 0
+    local count = radius > 0 and #people or 0
+
+    local function CanBeMetTogether(first, second)
+        return isLine or (first.course.x - second.course.x) ^ 2 + (first.course.y - second.course.y) ^ 2 <= (2 * radius + first.course.size + second.course.size) ^ 2
+    end
+
+    for first = 1, #people do
+        AddAim(context, uses, { people[first] }, GetPlaceItself)
+
+        for second = first + 1, count do
+            if CanBeMetTogether(people[first], people[second]) then
+                AddAim(context, uses, { people[first], people[second] }, isLine and GetPlaceBehind or GetMiddle)
+
+                for third = second + 1, isLine and 0 or count do
+                    if CanBeMetTogether(people[first], people[third]) and CanBeMetTogether(people[second], people[third]) then
+                        AddAim(context, uses, { people[first], people[second], people[third] }, GetCentre)
+                    end
+                end
+            end
+        end
+    end
+end
+
+-----------------------------------------------------------------------------
+-- The Ways To Use Something
+-----------------------------------------------------------------------------
+
+-- Returns Whether The Ability Can Be Used On A Hero From Where The User Stands
+local function CanTarget(context, person)
+    local scheme, course = context.scheme, person.course
+
+    if person.isUser then
+        return scheme == nil or scheme.self
+    elseif scheme ~= nil and not (person.isOwn and scheme.ally or not person.isOwn and scheme.enemy) or shared.IsProtected(context, person.isInvulnerable, person.isMagicImmune, person.isPhysicalImmune) then
+        return false
+    end
+
+    return sqrt((course.x - context.x) ^ 2 + (course.y - context.y) ^ 2) <= context.range + (context.userSize + course.size) * cornerDistance
+end
+
+-- Returns The Shape Of A Use On A Hero, Which Can Walk Out Of Range Until The Use Takes Effect
+local function MakeShapeOnUnit(context, person)
+    local course = person.course
+    local shape = MakeShape(context, course.x, course.y)
+    local x, y = Expect(course, shape.time)
+
+    if not person.isUser then
+        local margin = context.range + context.rangeBuffer + (context.userSize + course.size) * cornerDistance - sqrt((x - context.x) ^ 2 + (y - context.y) ^ 2)
+
+        shape.targetChance = shared.GetChance(course, margin, shape.time)
+    end
+
+    if context.forcedRange <= 0 then
+        shape.aimX, shape.aimY = x, y
+    end
+
+    shape.target = person
+
+    return shape
+end
+
+shared.finders = {}
+
+local finders = shared.finders
+
+function finders.self(context, uses)
+    AddUse(context, uses, MakeShape(context), { way = 'self' })
+end
+
+function finders.toggle(context, uses)
+    if context.ability:IsAutoCasting() then
+        insert(uses, { way = 'toggle', isOff = true, shape = MakeShape(context), met = {}, count = 0 })
+    else
+        AddUse(context, uses, MakeShape(context), { way = 'toggle' })
+    end
+end
+
+function finders.unit(context, uses)
+    for _, person in ipairs(context.people) do
+        if CanTarget(context, person) then
+            AddUse(context, uses, MakeShapeOnUnit(context, person), { way = 'unit', target = person.unit, people = { person } })
+        end
+    end
+end
+
+-- Sends The Target Towards Each Of The Others, Or Straight Away
+function finders.unitAndLine(context, uses)
+    for _, person in ipairs(context.people) do
+        if CanTarget(context, person) then
+            local course = person.course
+            local places = { { x = 2 * course.x - context.x, y = 2 * course.y - context.y } }
+
+            for _, other in ipairs(context.people) do
+                if other ~= person then
+                    insert(places, other.course)
+                end
+            end
+
+            for _, place in ipairs(places) do
+                local shape = MakeShapeOnUnit(context, person)
+                local deltaX, deltaY = place.x - course.x, place.y - course.y
+                local length = sqrt(deltaX * deltaX + deltaY * deltaY)
+
+                if length > 0 then
+                    shape.x, shape.y = shape.aimX, shape.aimY
+                    shape.directionX, shape.directionY = deltaX / length, deltaY / length
+                    shape.endX, shape.endY = shape.aimX + deltaX, shape.aimY + deltaY
+                    AddUse(context, uses, shape, { way = 'unitAndLine', target = person.unit, people = { person }, direction = Vector3.Create(shape.directionX, shape.directionY), length = length })
+                end
+            end
+        end
+    end
+end
+
+function finders.position(context, uses)
+    FindAims(context, uses)
+
+    -- Whatever Moves The Hero Can Also Bring It Away
+    local well = context.plan.moves and object.health.GetWell()
+
+    if well then
+        local function Aim(present)
+            return shared.PullIntoRange(present, well.position.x, well.position.y)
+        end
+
+        local x, y = Aim(context)
+
+        if HoN.IsWalkable(Vector3.Create(x, y)) then
+            AddUse(context, uses, MakeShape(context, x, y), { way = 'position', position = Vector3.Create(x, y), people = {}, Aim = Aim, isWayHome = true })
+        end
+    end
+end
+
+-- Lays A Line That Begins At One Hero Through Another, Or Straight Away From The User If There Is Only One
+function finders.line(context, uses)
+    for _, first in ipairs(context.wanted) do
+        for _, second in ipairs(context.wanted) do
+            local function Aim(present)
+                local x, y = Lead(present, first)
+                local endX, endY = 2 * x - present.x, 2 * y - present.y
+
+                x, y = shared.PullIntoRange(present, x, y)
+
+                if second ~= first then
+                    endX, endY = Lead(present, second)
+                end
+
+                local deltaX, deltaY = endX - x, endY - y
+                local length = max(tolerance, sqrt(deltaX * deltaX + deltaY * deltaY))
+
+                if shared.CanAimAt(present, x, y) then
+                    return x, y, deltaX / length, deltaY / length, length + lineMargin
+                end
+            end
+
+            local x, y, directionX, directionY, length = Aim(context)
+
+            if x ~= nil then
+                local shape = MakeShape(context, x, y)
+
+                shape.directionX, shape.directionY = directionX, directionY
+                shape.endX, shape.endY = x + directionX * length, y + directionY * length
+                AddUse(context, uses, shape, { way = 'line', position = Vector3.Create(x, y), direction = Vector3.Create(directionX, directionY), people = { first, second }, Aim = Aim })
+            end
+        end
+    end
+end
