@@ -240,9 +240,9 @@ local function FindHit(use, unit)
     return 0
 end
 
--- Follows The Health Of Some Heroes, And Returns When One Of Them First Lost Any, And How Much, Which It Can Have Got Back By Now
+-- Follows The Health Of Some Heroes, And Returns When One Of Them First Lost Any, How Much, Which It Can Have Got Back By Now, And How Much It Has Lost Altogether
 local function WatchHealth(sides)
-    local former, times, losses = {}, {}, {}
+    local former, times, losses, sums = {}, {}, {}, {}
 
     for _, side in ipairs(sides) do
         former[side] = side.GetHealth()
@@ -253,12 +253,13 @@ local function WatchHealth(sides)
                 times[side], losses[side] = HoN.GetGameTime(), former[side] - health
             end
 
+            sums[side] = (sums[side] or 0) + math.max(0, former[side] - health)
             former[side] = health
         end
     end
 
     return function(side)
-        return times[side], losses[side]
+        return times[side], losses[side], sums[side]
     end
 end
 
@@ -503,6 +504,26 @@ local function FindLookalikes(enemy)
     return units
 end
 
+-- Has An Enemy Make Copies Of Itself, And Returns All Units That Can Be The Hero
+local function MakeCopies(enemy)
+    Testing.GiveItem(enemy.entityID, 'Item_ManaBurn2')
+    WaitSteps(3)
+
+    enemy.Run(function()
+        for _, item in pairs(enemy.hero:GetInventory()) do
+            if item:GetTypeName() == 'Item_ManaBurn2' and item:CanActivate() then
+                enemy.bot:OrderItem(item)
+            end
+        end
+    end)
+
+    return WaitFor('the copies', 5, function()
+        local found = FindLookalikes(enemy)
+
+        return #found == 3 and found
+    end)
+end
+
 -- Returns Whether A Use Is On This Unit, Or Expected To Meet It
 local function Concerns(use, unit)
     return use.target == unit or FindHit(use, unit) > 0
@@ -536,22 +557,8 @@ function checks.Illusion_Is_Not_Taken_For_The_Hero_Once_It_Is_Known()
         Put(own, arena)
         Testing.Refresh(own.entityID)
         Meet(enemies, { At(400, 0) })
-        Testing.GiveItem(enemy.entityID, 'Item_ManaBurn2')
-        WaitSteps(3)
 
-        enemy.Run(function()
-            for _, item in pairs(enemy.hero:GetInventory()) do
-                if item:GetTypeName() == 'Item_ManaBurn2' and item:CanActivate() then
-                    enemy.bot:OrderItem(item)
-                end
-            end
-        end)
-
-        local units = WaitFor('the copies', 5, function()
-            local found = FindLookalikes(enemy)
-
-            return #found == 3 and found
-        end)
+        local units = MakeCopies(enemy)
 
         WaitSteps(5)
 
@@ -613,6 +620,46 @@ function checks.Illusion_Is_Not_Taken_For_The_Hero_Once_It_Is_Known()
         WaitFor('the copy to be taken away', 60, function() return not onCopy.target:IsValid() end)
         Expect('whether a use can be written down whose target is gone', object.casting.Describe(onCopy):find('state:failed,targetIsCopy', 1, true) ~= nil, true)
     end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Guess_Ends_With_The_Last_Copy()
+    local own, enemies = Begin('Hero_Frosty')
+    local enemy, ability = enemies[1], FindAbility(own, 'Ability_Frosty2')
+    local memory = HoN.GetTeamBotBrain().memory.GetEnemy(enemy.hero:GetTypeName())
+
+    local function IsGuess()
+        Put(own, arena)
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+        WaitSteps(3)
+
+        return select(2, FindHit(Ask(own, ability)[1], enemy.hero)).isGuess
+    end
+
+    Meet(enemies, { At(400, 0) })
+    Expect('whether a hero without copies is a guess', IsGuess(), false)
+    MakeCopies(enemy)
+    WaitFor('the team to guess', 5, function() return memory.guessTime > 0 end)
+
+    local guessTime = memory.guessTime
+
+    -- Whoever Is Left Can Still Be A Copy, Since Nobody Saw How They Were Made
+    WaitFor('the copies to be over', 60, function()
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+
+        return #FindLookalikes(enemy) == 1
+    end)
+    Expect('whether the last one is still a guess', IsGuess(), true)
+    WaitFor('the longest life of a copy to be over', 100, function()
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(enemy.entityID)
+
+        return HoN.GetGameTime() - guessTime > 76000
+    end)
+    Expect('whether the team has guessed again, or has seen the hero cast', memory.guessTime ~= guessTime or memory.isKnown, false)
+    Expect('whether the last one is a guess after that', IsGuess(), false)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
@@ -702,6 +749,62 @@ function checks.Use_Meets_When_And_As_Hard_As_Foretold()
 
             if names[3] then
                 ExpectWithin('how much more than foretold ' .. what .. 'takes', loss - use.hits[1].damage, -3, 3)
+            end
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.An_Area_Hurts_As_Long_As_Somebody_Stays()
+    -- One That Anybody Can Leave, One That Slows Down With A State Which Begins Anew, And One That Holds Whoever Is In It Until It Is Over
+    for _, names in ipairs({ { 'Hero_Ellonia', 'Ability_Ellonia2', { false, true } }, { 'Hero_Bephelgor', 'Ability_Bephelgor1', { true } }, { 'Hero_Tempest', 'Ability_Tempest4', { false } } }) do
+        local own, enemies = Begin(names[1])
+        local enemy, ability = enemies[1], FindAbility(own, names[2])
+
+        for _, isStunned in ipairs(names[3]) do
+            local what = names[2] .. ' on an enemy that is stunned before ' .. tostring(isStunned)
+
+            Put(own, arena)
+            LookEast(own)
+            Testing.Refresh(own.entityID)
+            Meet(enemies, { At(250, 0) })
+            Testing.ClearStates(enemy.entityID)
+
+            -- At Its Own Speed, It Would Leave At About The Same Time At Which The Next Part Of The Damage Comes
+            if isStunned then
+                Testing.Stun(enemy.entityID, 10000)
+            else
+                Testing.ApplyState(enemy.entityID, 'State_Chronos_Ability1_Enemy', 10000)
+            end
+
+            WaitSteps(2)
+
+            local GetLoss = WatchHealth({ enemy })
+            local use = StartUse(own, ability)
+            local _, hit = FindHit(use, enemy.hero)
+            local isLeaving = false
+
+            Expect('how ' .. what .. ' ends', Play(own, use, function()
+                -- By The Shortest Way As Soon As It Is Hurt, As Often As Its State Allows
+                if not isStunned and GetLoss(enemy) ~= nil and not isLeaving then
+                    isLeaving = true
+                    Testing.OrderMove(enemy.entityID, arena.x + 1000, arena.y)
+                end
+            end), 'done')
+
+            if not isStunned then
+                WaitFor(what .. ' to hurt', 5, function() return GetLoss(enemy) end)
+                Testing.OrderMove(enemy.entityID, arena.x + 1000, arena.y)
+            end
+
+            WaitSteps(100)
+
+            local _, _, sum = GetLoss(enemy)
+
+            ExpectWithin('which part of the damage foretold ' .. what .. ' takes', sum / hit.damage, 0.8, 1.25)
+
+            if names[1] == 'Hero_Tempest' then
+                Expect('for how long ' .. names[2] .. ' is said to stun', hit.disables.stunned, ability:GetChannelTime())
             end
         end
     end

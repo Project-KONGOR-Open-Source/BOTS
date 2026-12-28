@@ -6,7 +6,7 @@ local shared = object.casting.shared
 local stepLength, CountSteps = object.attack.stepLength, object.attack.CountSteps
 local Expect, GetChance = shared.Expect, shared.GetChance
 
-local abs, atan2, deg, huge, max, min, sqrt = math.abs, math.atan2, math.deg, math.huge, math.max, math.min, math.sqrt
+local abs, atan2, deg, floor, huge, max, min, sqrt = math.abs, math.atan2, math.deg, math.floor, math.huge, math.max, math.min, math.sqrt
 
 -- The Kinds Of Effects That Somebody Has To Be Met By
 local meetingKinds = { block = true, damage = true, dispel = true, heal = true, interrupt = true, mana = true, push = true, state = true }
@@ -380,26 +380,38 @@ local function GetPassingShare(kind, unit)
     return kind == 'Physical' and unit:IsPhysicalImmune() and 0 or 1 - unit:GetPhysicalResistance()
 end
 
--- Returns How Much Of An Amount Somebody Gets Who Leaves By The Shortest Way As Soon As It Can Walk, If The Amount Comes Bit By Bit To Those Who Are In An Area
-local function GetStayingFactor(effect, meeting, heldTime)
-    local isOfPlace = effect.on ~= 'target' and effect.on ~= 'self' and effect.state == nil
-    local duration = effect.isPerSecond and (effect.areaDuration or effect.duration) or effect.duration
+-- Returns How Long Somebody Stays In An Area, Which An Enemy Leaves By The Shortest Way As Soon As It Can Walk, And An Ally Does Not
+local function GetStay(person, margin, heldTime)
+    local stride = person.course.stride
 
-    if not isOfPlace or not effect.isPerSecond and (duration == nil or duration <= 0) then
+    return (person.isOwn or stride <= 0) and huge or heldTime + margin / stride * stepLength
+end
+
+-- Returns How Often Somebody Gets An Amount That An Area Gives Only As Long As It Is There, Or Which Part Of It
+local function GetStayingFactor(effect, stay)
+    if effect.on == 'target' or effect.on == 'self' then
         return 1
     end
 
-    local course = meeting.person.course
-    local stay = heldTime + (course.stride > 0 and meeting.margin / course.stride * stepLength or huge)
+    local duration = effect.duration or 0
+    local areaDuration = not effect.isOnce and effect.areaDuration or nil
 
     if effect.isPerSecond then
-        local time = min(stay, duration or huge)
+        local time = min(stay, areaDuration or effect.state == nil and duration > 0 and duration or huge)
 
         -- Nobody Knows For How Long At All, So Only What Is Certain Counts
-        return time == huge and 1 or time / 1000
+        return (areaDuration ~= nil or effect.state == nil) and time < huge and time / 1000 or 1
+    elseif duration <= 0 then
+        return 1
+    elseif effect.state ~= nil then
+        -- The State Goes On Without The Area, Which Begins It Anew As Long As Somebody Is There
+        return areaDuration ~= nil and max(1, min(stay, areaDuration) / duration) or 1
+    elseif effect.hits ~= nil and effect.hits > 1 then
+        -- The First Part Comes At Once, And The Others After Equal Times
+        return min(1, (floor(stay * (effect.hits - 1) / duration) + 1) / effect.hits)
     end
 
-    return min(1, (stay + duration / (effect.hits or huge)) / duration)
+    return min(1, stay / duration)
 end
 
 -- Returns How Long A Disable Holds Altogether That Comes In Parts, Which Can Overlap
@@ -423,7 +435,8 @@ function shared.DescribeHits(plan, shape, met, damageError, doubts)
     for _, one in ipairs(met) do
         local person, unit = one.person, one.person.unit
         local hit = { unit = unit, typeName = unit:GetTypeName(), chance = max(one.chance, one.harm), time = one.time, movement = person.course.kind, isGuess = person.isGuess, damage = 0, healing = 0, disables = {}, effects = {}, possible = {} }
-        local parts, heldTime = {}, 0
+        -- Whoever Is Under A Stun Already Stays Until It Is Over
+        local parts, heldTime = {}, max(0, person.course.freeTime - one.time)
         local deltaX, deltaY = person.course.x - shape.x, person.course.y - shape.y
 
         hit.distance = sqrt(deltaX * deltaX + deltaY * deltaY)
@@ -441,23 +454,31 @@ function shared.DescribeHits(plan, shape, met, damageError, doubts)
                 else
                     -- All Of This Counts For The Case That The Unit Is Met At All
                     local weight = meeting.chance / hit.chance * (effect.chance or 1)
-                    local amount = GetAmount(effect, shape.context.user, unit, doubts)
+                    local amount, duration = GetAmount(effect, shape.context.user, unit, doubts), effect.duration or 0
+                    local holds = effect.disables ~= nil and (effect.disables.stunned or effect.disables.immobilised)
+
+                    -- A State Without A Time Of Its Own Lasts As Long As Somebody Is In The Area, And Nobody Leaves One That Holds It
+                    if duration <= 0 and effect.areaDuration ~= nil and not effect.isOnce then
+                        duration = holds and effect.areaDuration or min(effect.areaDuration, GetStay(person, meeting.margin, heldTime))
+                    end
+
+                    if holds then
+                        heldTime = max(heldTime, duration)
+                    end
+
+                    local factor = GetStayingFactor(effect, GetStay(person, meeting.margin, heldTime))
 
                     table.insert(hit.effects, effect)
 
                     if effect.kind == 'damage' then
-                        hit.damage = hit.damage + weight * amount * GetPassingShare(effect.type, unit) * GetStayingFactor(effect, meeting, heldTime) * (1 + damageError)
+                        hit.damage = hit.damage + weight * amount * GetPassingShare(effect.type, unit) * factor * (1 + damageError)
                     elseif effect.kind == 'heal' then
-                        hit.healing = hit.healing + weight * amount * GetStayingFactor(effect, meeting, heldTime)
+                        hit.healing = hit.healing + weight * amount * factor
                     end
 
                     for disable in pairs(effect.disables or {}) do
                         parts[disable] = parts[disable] or {}
-                        table.insert(parts[disable], { start = meeting.time, finish = meeting.time + (effect.duration or 0), weight = weight })
-
-                        if disable == 'stunned' or disable == 'immobilised' then
-                            heldTime = max(heldTime, effect.duration or 0)
-                        end
+                        table.insert(parts[disable], { start = meeting.time, finish = meeting.time + duration, weight = weight })
                     end
                 end
             end
