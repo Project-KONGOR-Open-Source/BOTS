@@ -42,7 +42,7 @@ local sideStep = 100
 -- On Which Sides Of A Creep The Hero Can Stand, As Shares Of The Direction Home And Of The One Across It
 local sides = { { along = 1, beside = 0 }, { along = 0.5, beside = 0.866 }, { along = 0.5, beside = -0.866 } }
 
--- Towers Farther Away Than This Do Not Matter Yet, In Game Units
+-- Towers And Camps Of The Jungle Farther Away Than This Do Not Matter Yet, In Game Units
 local seeingDistance = 3000
 
 -- How Much Nearer To A Creep Than Its Reach The Hero Stands, And Into Which Pieces It Divides A Way, In Game Units
@@ -256,7 +256,7 @@ local function LookAtDangers(scene, heroActor)
     end
 
     for _, actor in ipairs(scene.bystanders) do
-        if actor.canStrike then
+        if actor.canStrike and sqrt((actor.startX - heroX) ^ 2 + (actor.startY - heroY) ^ 2) < seeingDistance then
             -- Nobody Knows Whether One That Is Out Of Sight Still Comes
             if actor.time >= scene.time and IsComing(actor, heroActor) then
                 NotePursuit(actor)

@@ -562,10 +562,15 @@ function checks.Creep_Of_The_Jungle_Counts_Where_It_Notices_The_Hero()
         Expect('how much damage it takes on one that leads by a little farther away from ' .. typeName, GetDamagePast(reach + 50), 0)
     end
 
-    -- Nobody Of The Team Sees The Creep Any More, Which The Bot Remembers For A Moment
+    -- Nobody Of The Team Sees The Creep Any More, Which The Bot Remembers For A Moment, But It Matters Only To Heroes Nearby
     Testing.SetPosition(heroID, arena.x - 6000, arena.y)
     WaitFor('the creep to go out of sight', 1, function() return creep:GetHealth() == nil end)
     LookAgain()
+    Expect('how many creeps the bot remembers', #object.forecast.GetScene().bystanders, 1)
+    Expect('what it costs a hero far away', GetLossAt(reach - 50), 0)
+    Testing.SetPosition(heroID, arena.x - 1500, arena.y)
+    LookAgain()
+    Expect('whether the creep is out of the sight of the hero', creep:GetHealth() == nil, true)
     Expect('whether it still costs something to stand at the creep a moment later', GetLossAt(reach - 50) > 0, true)
     WaitUntil(HoN.GetGameTime() + object.sight.horizon + 500)
     Expect('what it costs in the end', GetLossAt(reach - 50), 0)
