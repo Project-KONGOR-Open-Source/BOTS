@@ -581,14 +581,16 @@ function checks.Walks_To_The_Next_Creep_Before_It_Needs_The_Hit()
     WaitFor('the swing', 10, function()
         local swing = object.brain.plan[1]
 
-        if arrivalTime == nil and swing ~= nil and Vector3.Distance2D(hero:GetPosition(), creep:GetPosition()) <= swing.reach then
+        -- The Hero Does Not Walk On When It Is As Near To Its Place As This, Which Can Leave It A Little Out Of Reach
+        if arrivalTime == nil and swing ~= nil and Vector3.Distance2D(hero:GetPosition(), creep:GetPosition()) <= swing.reach + object.positioning.tolerance then
             arrivalTime = HoN.GetGameTime()
         end
 
         return hero:GetAttackTiming().impactTime ~= nil
     end)
 
-    if arrivalTime == nil or HoN.GetGameTime() - arrivalTime < 150 then
+    -- Longer Than The Hero Needs For The Rest Of The Way
+    if arrivalTime == nil or HoN.GetGameTime() - arrivalTime < 300 then
         error('the hero comes only ' .. (arrivalTime ~= nil and HoN.GetGameTime() - arrivalTime or 0) .. ' milliseconds before it swings')
     end
 
