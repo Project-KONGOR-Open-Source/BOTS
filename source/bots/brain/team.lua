@@ -3,6 +3,11 @@
 local object = getfenv(0).object
 
 runfile '/bots/brain/map.lua'
+runfile '/bots/brain/knowledge.lua'
+runfile '/bots/brain/memory.lua'
+runfile '/bots/brain/memory_traces.lua'
+runfile '/bots/brain/memory_cooldowns.lua'
+runfile '/bots/brain/memory_uses.lua'
 
 -- The Bots Ask Their Team Brain, Which Has Nobody Else To Ask
 object.map.GetCreepMeeting = object.map.FindCreepMeeting
@@ -54,10 +59,11 @@ local function AssignLanes()
 end
 
 function object:onthink()
-    if HoN.GetGameTime() < nextAssigningTime then
-        return
+    if HoN.GetGameTime() >= nextAssigningTime then
+        nextAssigningTime = HoN.GetGameTime() + assigningInterval
+        AssignLanes()
     end
 
-    nextAssigningTime = HoN.GetGameTime() + assigningInterval
-    AssignLanes()
+    object.memory.Update()
+    object.memory.UpdateUses()
 end
