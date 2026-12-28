@@ -320,8 +320,8 @@ local function Watch(use, now)
     end
 
     if reason ~= nil then
-        -- The Hero Would Try Again After A Stun, Run After Its Target, Or Go On Until The Moment Of The Effect
-        if isRunning or isWindingUp then
+        -- The Hero Would Try Again After A Stun, Run After Its Target, Or Go On Until The Moment Of The Effect, But Beside A Use That Leaves It Alone, It Can Be Busy With An Earlier Order
+        if not making.leavesAlone and (isRunning or isWindingUp) then
             orders.Give('Order', user, 'Stop')
         end
 
@@ -370,6 +370,7 @@ function casting.Cast(use)
     -- Some Are Used A Second Time While Their Cooldown Runs
     making.hadCooldown, making.charges = shared.GetCooldown(use.ability) > 0, use.ability:GetCharges()
     making.order, making.orderedTime, making.latestTime = orders.count, now, GetLatestTime(use, now)
+    making.leavesAlone = orders.LeavesAlone(use.ability)
     use.state = 'casting'
 
     return 'casting'

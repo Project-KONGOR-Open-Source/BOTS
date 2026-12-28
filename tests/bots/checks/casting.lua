@@ -1527,6 +1527,41 @@ function checks.Only_What_Breaks_Off_A_Channel_Ends_Its_Use()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.What_Leaves_The_Hero_Alone_Never_Stops_It()
+    local own, enemies = Begin('Hero_Devourer')
+    local switch, well = FindAbility(own, 'Ability_Devourer2'), FindWell(object:GetTeam())
+
+    -- While The Hero Still Turns To Teleport, And While It Does
+    for _, stepCount in ipairs({ 1, 20 }) do
+        local what = ' ' .. stepCount .. ' steps after the order to teleport'
+
+        Put(own, arena)
+        Testing.ClearStates(own.entityID)
+
+        local item = FindGivenItem(own, 'Item_HomecomingStone')
+
+        Testing.OrderMove(own.entityID, 2 * arena.x - well.x, 2 * arena.y - well.y)
+        WaitSteps(20)
+        Put(own, arena)
+        Meet(enemies, { At(150, 0) })
+
+        local use = Ask(own, switch)[1]
+
+        object.orders.Give('OrderItemPosition', item, well)
+        WaitSteps(stepCount)
+
+        local ending, reason = Follow(own, use, function(step)
+            if step == 0 then
+                Testing.Silence(own.entityID, 500)
+            end
+        end)
+
+        Expect('how a switch ends that is silenced' .. what, ending .. ' ' .. tostring(reason), 'failed silenced')
+        WaitFor('the hero to be at the well after a switch that is silenced' .. what, 5, function() return Vector3.Distance2D(own.hero:GetPosition(), well) < 400 end)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.What_Works_Under_A_Stun_Is_Offered()
     local own, enemies = Begin('Hero_Berzerker')
     local ability = FindAbility(own, 'Ability_Berzerker4')
