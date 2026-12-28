@@ -1250,6 +1250,7 @@ function checks.Tower_Waits_For_Its_Next_Look_When_Its_Target_Is_Gone()
     local nextTarget, nextTargetID = SpawnCreep(object:GetTeam(), 'Melee', place + direction * 480 + Vector3.Create(-direction.y, direction.x) * 150)
 
     Testing.Stun(nextTargetID, 60000)
+    WaitFor('the next swing at the target', 5, function() return tower:GetAttackTarget() == target and IsSwinging(tower) end)
     WaitFor('the launch', 5, function() return not IsSwinging(tower) end)
     object.forecast.Look()
 
