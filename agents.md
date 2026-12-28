@@ -10,6 +10,12 @@
    - RIGHT: swingTime = swingTime + object.levels.GetDelay(act)
    - WRONG: if level == 1 then swingTime = swingTime + 200 end
 
+ - nothing in "source/bots/brain" uses "Testing", "Cmd", "Exec", or "Cvar", because no player can change the match or the match server
+
+ - the brain keeps nothing about a match in a global table, because every bot of a match shares the global tables, those of the enemy team too
+
+ - the brain only tells the journal what it decides and why; it never reads the journal, and never decides otherwise because of it
+
  - read what an ability, an item, or a unit does from the game wherever the bot API offers it, rather than copying the numbers into a script, so that a balance change needs no change here
 
  - everything under "source" ships with the game, laid out as in the game's resources; nothing else belongs there, and the checks and their bots are under "tests"
