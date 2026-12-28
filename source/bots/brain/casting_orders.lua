@@ -205,16 +205,17 @@ local function IsChannelling(use)
     -- What The Hero Channelled When It Got The Order Goes On While It Turns
     making.wasChannelling = making.wasChannelling and isChannelling
 
-    if not isChannelling or not making.context.isChannelled then
+    -- Any Other Order Breaks It Off, But What Is Channelled At Once Follows Without A Step Between, And The Time Of The Ability Runs On
+    if not isChannelling or IsReplaced(use) or not making.context.isChannelled then
         return false
     elseif ability:IsValid() and ability.GetActiveChannelTime ~= nil and ability:GetChannelTime() > 0 then
         -- The Hero Only Stops In The Step After The Time Is Over, In Which An Effect That Waits For The End Comes
-        making.isChannelling = ability:GetActiveChannelTime() > 0 or making.isChannelling == true and not IsReplaced(use)
+        making.isChannelling = ability:GetActiveChannelTime() > 0 or making.isChannelling == true
 
         return making.isChannelling
     end
 
-    return not making.wasChannelling and not IsReplaced(use)
+    return not making.wasChannelling
 end
 
 -- Returns Whether A Use That Was Ordered Has Taken Effect, Which The Game Tells With An Event; If Something Blocks It, Only What It Has Cost Shows That It Is Over, And So It Does If The Effect Waits For The End Of The Channelling

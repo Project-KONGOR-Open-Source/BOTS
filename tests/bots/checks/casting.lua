@@ -1288,6 +1288,26 @@ function checks.What_Another_Part_Of_The_Brain_Orders_Goes_On()
         WaitSteps(3)
         Expect('whether the ability is still ready' .. what, ability:CanActivate(), wantedEnding ~= 'done nil')
     end
+
+    -- The Hero Goes On Channelling, But Not This Use
+    ability = FindAbility(own, 'Ability_Frosty4')
+    Put(own, arena)
+    Testing.ClearStates(enemies[1].entityID)
+
+    local item = FindGivenItem(own, 'Item_HomecomingStone')
+
+    Meet(enemies, { At(200, 0) })
+
+    local ending, reason, stepCount = Follow(own, StartUse(own, ability), function(step)
+        if step == 40 then
+            object.orders.Give('OrderItemPosition', item, FindWell(object:GetTeam()))
+        end
+    end)
+
+    Expect('how a use ends when the hero channels an item instead', ending .. ' ' .. tostring(reason), 'failed otherOrder')
+    ExpectWithin('how many steps it lasts when the hero channels an item instead', stepCount, 40, 46)
+    WaitSteps(5)
+    Expect('whether the hero channels the item instead', own.hero:IsChanneling(), true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
