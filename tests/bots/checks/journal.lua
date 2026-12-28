@@ -1022,9 +1022,17 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     end), 'unsure')
 
     Expect('the reason for a creep that is out of reach', GiveUp(function()
-        Testing.SetPosition(heroID, arena.x - 6000, arena.y)
+        local friend = GetBots(object:GetTeam())[2]
+        local home = friend:GetHeroUnit():GetPosition()
 
-        return function() Testing.SetPosition(heroID, arena.x, arena.y) end
+        Testing.SetPosition(heroID, arena.x - 6000, arena.y)
+        -- Only What The Team Sees Can Be Seen To Die
+        Testing.SetPosition(GetHeroID(friend), arena.x - 500, arena.y)
+
+        return function()
+            Testing.SetPosition(heroID, arena.x, arena.y)
+            Testing.SetPosition(GetHeroID(friend), home.x, home.y)
+        end
     end), 'away')
 
     Expect('the reason of a hero that is stunned', GiveUp(function()
