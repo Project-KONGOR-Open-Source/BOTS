@@ -183,7 +183,7 @@ end
 
 -- Returns How Likely A Unit Is Met At A Time By What Reaches So Far From A Place, Or, With A Direction, From A Line That Begins There
 -- Somebody Who Walks Turns Now And Then For Reasons Of Its Own, And After That, It Rather Comes Back Than Goes On; How Often It Is Met Then Was Measured On Bots On Their Lanes
--- Somebody Who Has Noticed What Comes Can Be Anywhere That It Can Reach Until Then, So The Chance Is The Share Of That Which Is Covered; Nobody Turns Away From What It Has Not Noticed
+-- Somebody Who Has Noticed What Comes Goes On For A Moment, And Can Be Anywhere That It Can Reach From There, So The Chance Is The Share Of That Which Is Covered; Nobody Turns Away From What It Has Not Noticed
 function shared.GetChance(course, time, noticedTime, x, y, reach, directionX, directionY, length)
     local prospect = Foresee(course, time)
     local straight, chance = prospect.straight, GetShare(prospect.x, prospect.y, 0, x, y, reach, directionX, directionY, length)
@@ -192,10 +192,12 @@ function shared.GetChance(course, time, noticedTime, x, y, reach, directionX, di
         chance = straight * chance + (1 - straight) * GetShare(prospect.strayX, prospect.strayY, prospect.straySize, x, y, reach, directionX, directionY, length)
     end
 
-    local timeToLeave = noticedTime ~= nil and time - max(noticedTime + reactionTime, course.freeTime) or 0
+    local leavingTime = noticedTime ~= nil and max(noticedTime + reactionTime, course.freeTime) or time
 
-    if timeToLeave > 0 and chance > 0 then
-        chance = min(chance, GetShare(prospect.x, prospect.y, course.stride * timeToLeave / stepLength, x, y, reach, directionX, directionY, length))
+    if leavingTime < time and chance > 0 then
+        local former = Foresee(course, leavingTime)
+
+        chance = min(chance, GetShare(former.x, former.y, course.stride * (time - leavingTime) / stepLength, x, y, reach, directionX, directionY, length))
     end
 
     return chance

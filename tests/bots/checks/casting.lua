@@ -2130,47 +2130,59 @@ function checks.The_Chance_Is_The_Share_Of_Where_Somebody_Can_Be()
     local own, enemies = Begin('Hero_Frosty')
     local shared, enemy = object.casting.shared, enemies[1].hero
 
-    Meet(enemies, { At(400, 0) })
+    -- For How Long An Enemy That Has Noticed The Use Goes On As It Did, And For How Long It Can Leave Then
+    local waitingTime, fleeingTime = 500, 1000
 
-    local now, place = HoN.GetGameTime(), enemy:GetPosition()
+    for _, walks in ipairs({ false, true }) do
+        Meet(enemies, { At(400, 0) })
 
-    -- Somebody Who Is Held Until Now Has No Reason Of Its Own To Leave Before It Can, So Only The Flight From What It Sees Is Left, Which Begins A Moment Later
-    local course = shared.GetCourse(enemy)
-    local fleeingTime = 1000
-    local size = course.stride * fleeingTime / stepLength
-    local time = now + 10000
-
-    Replace(course, 'freeTime', time - fleeingTime)
-
-    -- Returns Which Part Of The Circle Around The Enemy Is Met, By Counting Places In It
-    local function Count(IsMet)
-        local count, all = 0, 0
-
-        for east = -50, 50 do
-            for north = -50, 50 do
-                if east * east + north * north <= 50 * 50 then
-                    all = all + 1
-                    count = count + (IsMet(place.x + size * east / 50, place.y + size * north / 50) and 1 or 0)
-                end
-            end
+        if walks then
+            Testing.OrderMove(enemies[1].entityID, arena.x + 1100, arena.y)
+            WaitSteps(10)
         end
 
-        return count / all
-    end
+        local now, place, course = HoN.GetGameTime(), enemy:GetPosition(), shared.GetCourse(enemy)
+        local size = course.stride * fleeingTime / stepLength
+        local time = now + waitingTime + fleeingTime
 
-    -- Areas And Lines Smaller And Larger Than That Circle, In Its Middle And Beside It; Nobody Flees Into What It Would Not Be Met By If It Stayed
-    for _, reach in ipairs({ size * 0.3, size * 0.8, size * 1.5 }) do
-        for _, side in ipairs({ 0, size * 0.5, size }) do
-            local what = ' that reaches ' .. reach .. ' and lies ' .. side .. ' beside an enemy which can be ' .. size .. ' away'
-            local area = Count(function(x, y) return (x - place.x - side) ^ 2 + (y - place.y) ^ 2 <= reach * reach end)
-            local line = Count(function(x) return math.abs(x - place.x - side) <= reach end)
-            local half = Count(function(x, y) return math.abs(x - place.x - side) <= reach and y <= place.y end)
+        Expect('whether the enemy walks', course.kind == 'walks', walks)
+        Replace(course, 'freeTime', time - fleeingTime)
 
-            local lowest = side < reach and 1 or 0
+        -- Whoever Walks Has Got Further Until It Can Turn
+        local middleX, middleY = place.x + course.stepX * waitingTime / stepLength, place.y + course.stepY * waitingTime / stepLength
 
-            ExpectWithin('how likely it is met by an area' .. what, shared.GetChance(course, time, now, place.x + side, place.y, reach), lowest * (area - 0.02), area + 0.02)
-            ExpectWithin('how likely it is met by a line' .. what, shared.GetChance(course, time, now, place.x + side, place.y - 3000, reach, 0, 1, 6000), lowest * (line - 0.02), line + 0.02)
-            ExpectWithin('how likely it is met by a line that ends there' .. what, shared.GetChance(course, time, now, place.x + side, place.y - 3000, reach, 0, 1, 3000), lowest * (half - 0.02), half + 0.02)
+        -- Returns Which Part Of The Circle That The Enemy Can Reach Is Met, By Counting Places In It
+        local function Count(IsMet)
+            local count, all = 0, 0
+
+            for east = -50, 50 do
+                for north = -50, 50 do
+                    if east * east + north * north <= 50 * 50 then
+                        all = all + 1
+                        count = count + (IsMet(size * east / 50, size * north / 50) and 1 or 0)
+                    end
+                end
+            end
+
+            return count / all
+        end
+
+        -- Areas And Lines Smaller And Larger Than That Circle, In Its Middle And Beside It, Where The Enemy Would Be If It Walked On
+        for _, reach in ipairs({ size * 0.3, size * 0.8, size * 1.5 }) do
+            for _, side in ipairs({ 0, size * 0.5, size }) do
+                local what = ' that reaches ' .. reach .. ' and lies ' .. side .. ' beside where an enemy can turn that can be ' .. size .. ' away from there, walking ' .. tostring(walks)
+
+                -- Nobody Is Met More Often Because It Has Noticed Something
+                local function ExpectShare(whom, share, ...)
+                    local wanted = math.min(share, shared.GetChance(course, time, nil, ...))
+
+                    ExpectWithin('how likely it is met by ' .. whom .. what, shared.GetChance(course, time, now, ...), wanted - 0.02, wanted + 0.02)
+                end
+
+                ExpectShare('an area', Count(function(east, north) return (east - side) ^ 2 + north ^ 2 <= reach * reach end), middleX + side, middleY, reach)
+                ExpectShare('a line', Count(function(east) return math.abs(east - side) <= reach end), middleX + side, middleY - 3000, reach, 0, 1, 6000)
+                ExpectShare('a line that ends there', Count(function(east, north) return math.abs(east - side) <= reach and north <= 0 end), middleX + side, middleY - 3000, reach, 0, 1, 3000)
+            end
         end
     end
 
