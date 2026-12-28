@@ -34,9 +34,10 @@ local function PutHero(position, itemNames)
             Testing.Kill(id)
             coroutine.yield()
 
-            -- The Creeps Of Earlier Checks Have Made The Hero Stronger
-            Testing.ResetExperience(id)
             Testing.RespawnHero(id)
+
+            -- The Creeps Of Earlier Checks Have Made The Hero Stronger; One That Forgets That While It Is Dead Comes Back Hurt
+            Testing.ResetExperience(id)
         end
     end
 

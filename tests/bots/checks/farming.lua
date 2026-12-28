@@ -56,9 +56,10 @@ local function SendToArena(player)
         for _, bot in ipairs(GetBots(team)) do
             local heroID = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
 
-            -- The Creeps Of Earlier Checks Have Made The Hero Stronger
-            Testing.ResetExperience(heroID)
             Testing.RespawnHero(heroID)
+
+            -- The Creeps Of Earlier Checks Have Made The Hero Stronger; One That Forgets That While It Is Dead Comes Back Hurt
+            Testing.ResetExperience(heroID)
 
             if bot == player then
                 Testing.SetPosition(heroID, arena.x, arena.y)

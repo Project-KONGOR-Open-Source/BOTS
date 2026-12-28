@@ -40,9 +40,10 @@ local function PutHero(player, position, GetMeeting)
 
     for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
         for _, bot in ipairs(GetBots(team)) do
-            -- The Creeps Of Earlier Checks Have Made The Hero Stronger
-            Testing.ResetExperience(GetHeroID(bot))
             Testing.RespawnHero(GetHeroID(bot))
+
+            -- The Creeps Of Earlier Checks Have Made The Hero Stronger; One That Forgets That While It Is Dead Comes Back Hurt
+            Testing.ResetExperience(GetHeroID(bot))
         end
     end
 
