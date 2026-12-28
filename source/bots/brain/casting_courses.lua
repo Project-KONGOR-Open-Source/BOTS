@@ -212,13 +212,6 @@ local function GetSightRange(typeName, isNight)
     return tonumber((text:match('^[^,]+'))) or 0
 end
 
--- Returns Whether It Is Night, Which The Bot Tells By How Far Its Own Hero Sees
-local function IsNight(user)
-    local typeName, range = user:GetTypeName(), user:GetSightRange()
-
-    return abs(range - GetSightRange(typeName, true)) < abs(range - GetSightRange(typeName, false))
-end
-
 -- Returns Whether The Enemies Whom The Bot Sees Would See The Hero At Its Place, And So What It Does There; The Scene Can Be A Step Old, So Some Of Them Can Have Gone Out Of Sight Since
 function shared.IsWatched(user)
     local current = GetPresent()
@@ -227,7 +220,7 @@ function shared.IsWatched(user)
         return current.isWatched
     end
 
-    local position, scene, isNight = user:GetPosition(), object.forecast.GetScene(), IsNight(user)
+    local position, scene, isNight = user:GetPosition(), object.forecast.GetScene(), HoN.IsNight()
 
     current.isWatched = false
 
