@@ -271,6 +271,17 @@ function attack.CountStepsOfTurning(attacker, target)
     return CountTurningSteps(GetAngle(attacker, position, targetPosition), attacker:GetActionAngle(), unitAttack.turningPerStep)
 end
 
+-- Returns In How Many Steps A Unit Has Turned Far Enough To Do Something At A Position, Or Nothing If The Bot Cannot Know It
+function attack.CountStepsUntilFacing(unit, targetPosition)
+    local unitAttack, position = GetUnitAttack(unit), unit:GetPosition()
+
+    if unitAttack == nil or position == nil or unitAttack.turningPerStep <= 0 then
+        return nil
+    end
+
+    return CountTurningSteps(GetAngle(unit, position, targetPosition), unit:GetActionAngle(), unitAttack.turningPerStep)
+end
+
 -- Returns When A Hit Would Do Its Damage If The Attack Were Ordered Now And The Target Stayed Where It Is, Or Nothing If The Bot Cannot Know It
 function attack.GetLandingTime(attacker, target)
     local timing, targetPosition = attacker:GetAttackTiming(), target:GetPosition()
