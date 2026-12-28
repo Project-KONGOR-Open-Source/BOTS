@@ -75,6 +75,9 @@ local walkers = {}
 -- How Many Units Attacked The Hero At The Last Look, How Many Looks There Were, And When Somebody Who Can Walk Has Attacked It Last
 local attackerCount, lookCount, chasedTime = 0, 0, -huge
 
+-- When Each Of Them Has Done So, Or Has Come After The Hero, As Long As Anybody Still Knows The Unit
+local pursuitTimes = setmetatable({}, { __mode = 'k' })
+
 -- The Place That Was Chosen Last, For Which Act The Hero Misjudges It, Where It Goes Because Of That, And Whether It Dies Wherever It Stands
 local chosen, act, place
 local isDeadly = false
@@ -145,6 +148,11 @@ local function IsComing(actor, heroActor)
     return stride > 0 and distance <= limit and wayX * actor.movementX + wayY * actor.movementY > comingShare * distance * stride
 end
 
+-- Notes That Somebody Who Can Walk Is After The Hero
+local function NotePursuit(actor)
+    chasedTime, pursuitTimes[actor] = now, now
+end
+
 -- Notes A Unit That Could Attack The Hero, And Returns What Is Known About It As A Danger; "damages" Holds What A Hit Of Each Kind Of Unit Does
 local function AddDanger(scene, heroActor, actor, isAttacking, damages)
     -- Units Of A Kind Do The Same Damage, And Working It Out Is Dear
@@ -153,8 +161,6 @@ local function AddDanger(scene, heroActor, actor, isAttacking, damages)
 
         damages[actor.kind] = highest
     end
-
-    chasedTime = isAttacking and not actor.isBuilding and scene.time or chasedTime
 
     -- A Unit That Fights Stays Where It Is, And One Of The Jungle Only Walks To Attack Somebody Or To Return To Its Camp
     local isPassing = actor.isOfLane and actor.targetUnit == nil
@@ -220,6 +226,10 @@ local function LookAtDangers(scene, heroActor)
             end
 
             attackerCount = attackerCount + (isAttacking and 1 or 0)
+
+            if isAttacking and not actor.isBuilding then
+                NotePursuit(actor)
+            end
         elseif actor.isOwn and actor.isOfLane and actor.targetUnit == nil then
             local stride = sqrt(actor.movementX ^ 2 + actor.movementY ^ 2)
 
@@ -238,11 +248,16 @@ local function LookAtDangers(scene, heroActor)
 
     for _, actor in ipairs(scene.bystanders) do
         if actor.canStrike then
-            local isComing = IsComing(actor, heroActor)
-            local danger = AddDanger(scene, heroActor, actor, isComing, damages)
+            if IsComing(actor, heroActor) then
+                NotePursuit(actor)
+            end
+
+            -- A Creep That Has Just Given Up Would Otherwise Look Like One That Stands In Its Camp, Right Beside The Hero
+            local isFollowing = now - (pursuitTimes[actor] or -huge) < chasingTime
+            local danger = AddDanger(scene, heroActor, actor, isFollowing, damages)
 
             -- A Creep That Stands In Its Camp Is Like A Tower, Which Reaches As Far As The Creep Notices Somebody
-            if not isComing then
+            if not isFollowing then
                 danger.isWaiting, danger.speed, danger.range, danger.limit = true, nil, actor.aggroRange, actor.aggroRange
             end
         end

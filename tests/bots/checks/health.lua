@@ -1278,30 +1278,49 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_Of_The_Jungle_That_Follows_The_Hero_Brings_No_Detour()
     local place = Vector3.Create(7600, 4500)
+    local detours, onlookers = {}, {}
 
-    -- One That Shoots At The Hero From Behind, And One That Runs After It
-    for _, case in ipairs { { typeName = 'Neutral_Dragon', x = 0, y = -250 }, { typeName = 'Neutral_Catman', x = -90, y = 230 } } do
-        local hero, heroID = PutHero(place, {})
-        local Act = object.brain.Act
+    -- One That Shoots At The Hero, And One That Runs After It, From All Sides
+    for _, typeName in ipairs { 'Neutral_Dragon', 'Neutral_Catman' } do
+        for angle = 0, 315, 45 do
+            local hero, heroID = PutHero(place, {})
+            local Act = object.brain.Act
 
-        Replace(object.brain, 'Act', function() end)
-        object:Order(hero, 'Hold')
-        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+            Replace(object.brain, 'Act', function() end)
+            object:Order(hero, 'Hold')
+            LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
 
-        local creepID = Testing.SpawnUnit(case.typeName, -1, HoN.GetNeutralTeam(), place.x + case.x, place.y + case.y)
+            local creepID = Testing.SpawnUnit(typeName, -1, HoN.GetNeutralTeam(), place.x + math.cos(math.rad(angle)) * 250, place.y + math.sin(math.rad(angle)) * 250)
 
-        WaitFor(case.typeName .. ' to chase the hero', 3, function() return object.positioning.IsChased() end)
-        object.brain.Act = Act
-        WaitFor('the hero to go home', 3, function() return object.health.IsGoingHome() end)
+            object.brain.Act = Act
+            WaitFor('the hero to go home', 3, function() return object.health.IsGoingHome() end)
 
-        local goal = object.health.GetWayHome()
-        local start = HoN.GetGameTime()
+            local goal = object.health.GetWayHome()
+            local start = HoN.GetGameTime()
+            local name = typeName .. ' at ' .. angle .. ' degrees'
+            local isChased = false
 
-        while HoN.GetGameTime() < start + 8000 do
-            Expect('how far away from its first goal the hero goes, chased by ' .. case.typeName, Vector3.Distance2D(object.health.GetWayHome(), goal), 0)
-            coroutine.yield()
+            while HoN.GetGameTime() < start + 8000 do
+                isChased = isChased or object.positioning.IsChased()
+
+                if Vector3.Distance2D(object.health.GetWayHome(), goal) > 0 then
+                    table.insert(detours, name)
+
+                    break
+                end
+
+                coroutine.yield()
+            end
+
+            if not isChased then
+                table.insert(onlookers, name)
+            end
+
+            Testing.Delete(creepID)
+            WaitFor('nobody to chase the hero any more', 3, function() return not object.positioning.IsChased() end)
         end
-
-        Testing.Delete(creepID)
     end
+
+    Expect('the creeps for which the hero left its way', table.concat(detours, ', '), '')
+    Expect('the creeps that did not chase the hero at all', table.concat(onlookers, ', '), '')
 end
