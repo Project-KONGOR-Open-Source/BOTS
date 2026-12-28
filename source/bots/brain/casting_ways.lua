@@ -15,6 +15,9 @@ local aimingRounds = 2
 -- Two Places That Are No Farther Apart Than This Are The Same, And So Far Inside Its Bounds A Place Has To Be, In Game Units
 local tolerance = 1
 
+-- Two Chances That Differ By No More Than This Are The Same
+local equalChance = 0.01
+
 -- How Far Behind The Last Hero A Line Ends, In Game Units
 local lineMargin = 100
 
@@ -32,7 +35,7 @@ local function MakeShape(context, aimX, aimY)
         length = sqrt(directionX * directionX + directionY * directionY)
 
         if context.turns and length > 0 then
-            turningSteps = attack.CountStepsUntilFacing(context.user, Vector3.Create(aimX, aimY)) or 0
+            turningSteps = context.CountTurningSteps(aimX, aimY)
         end
     end
 
@@ -70,7 +73,7 @@ end
 -- Adds A Use Of This Shape To Those That Were Found
 local function AddUse(context, uses, shape, use)
     use.shape = shape
-    use.met, use.count = FindMet(context.plan, shape, context.people)
+    use.met, use.count, use.metPeople = FindMet(context, shape)
     insert(uses, use)
 end
 
@@ -239,6 +242,26 @@ local function AddAim(context, uses, people, FindPlace)
     end
 end
 
+-- Returns Whether One Of The Uses Meets All Of Some Heroes As Likely As The Use That Is Aimed At Each Of Them Alone, So That There Is No Better Place For Them
+local function AreMetTogether(uses, alone, ...)
+    for _, use in ipairs(uses) do
+        local areMet = true
+
+        for index = 1, select('#', ...) do
+            local person = select(index, ...)
+            local one = use.metPeople[person]
+
+            areMet = areMet and one ~= nil and one.balance + equalChance >= (alone[person] or 0)
+        end
+
+        if areMet then
+            return true
+        end
+    end
+
+    return false
+end
+
 -- Tries All Places That Can Be The Best, Which For A Circle Are Those In The Middle Of One, Two, Or Three Heroes, And For A Line Those Behind One Or Two
 local function FindAims(context, uses)
     local people, isLine = context.wanted, context.mainGroup.on == 'line'
@@ -249,15 +272,29 @@ local function FindAims(context, uses)
         return isLine or (first.course.x - second.course.x) ^ 2 + (first.course.y - second.course.y) ^ 2 <= (2 * radius + first.course.size + second.course.size) ^ 2
     end
 
-    for first = 1, #people do
-        AddAim(context, uses, { people[first] }, GetPlaceItself)
+    -- How Likely Each Is Met By What Is Aimed At It Alone
+    local alone = {}
 
+    for _, person in ipairs(people) do
+        local number = #uses
+
+        AddAim(context, uses, { person }, GetPlaceItself)
+
+        local one = #uses > number and uses[#uses].metPeople[person] or nil
+
+        alone[person] = one ~= nil and one.balance or 0
+    end
+
+    for first = 1, count do
         for second = first + 1, count do
             if CanBeMetTogether(people[first], people[second]) then
-                AddAim(context, uses, { people[first], people[second] }, isLine and GetPlaceBehind or GetMiddle)
+                -- A Line Through Two Often Meets A Third
+                if isLine or not AreMetTogether(uses, alone, people[first], people[second]) then
+                    AddAim(context, uses, { people[first], people[second] }, isLine and GetPlaceBehind or GetMiddle)
+                end
 
                 for third = second + 1, isLine and 0 or count do
-                    if CanBeMetTogether(people[first], people[third]) and CanBeMetTogether(people[second], people[third]) then
+                    if CanBeMetTogether(people[first], people[third]) and CanBeMetTogether(people[second], people[third]) and not AreMetTogether(uses, alone, people[first], people[second], people[third]) then
                         AddAim(context, uses, { people[first], people[second], people[third] }, GetCentre)
                     end
                 end

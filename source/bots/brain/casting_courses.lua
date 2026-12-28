@@ -70,7 +70,7 @@ function shared.GetCourse(unit)
 
     local position, stride, state = unit:GetPosition(), unit:GetMoveSpeed() * stepLength / 1000, unit:GetActionState()
 
-    course = { x = position.x, y = position.y, stepX = 0, stepY = 0, stride = stride, time = time, freeTime = time, size = unit:GetBoundsRadius(), kind = 'stands', isCreep = not unit:IsHero() }
+    course = { x = position.x, y = position.y, stepX = 0, stepY = 0, stride = stride, time = time, freeTime = time, size = unit:GetBoundsRadius(), kind = 'stands', isCreep = not unit:IsHero(), prospects = {} }
     courses[unit] = course
 
     if unit:IsStunned() or unit:IsImmobilized() then
@@ -99,11 +99,36 @@ function shared.GetCourse(unit)
     return course
 end
 
+-- Returns What Is Expected Of A Unit At A Time: Where It Is If It Goes On As It Does, How Likely It Does, And In Which Circle It Is Otherwise; Many Uses Of A Step Ask For The Same Times
+local function Foresee(course, time)
+    local prospects = course.prospects
+    local prospect = prospects[time]
+
+    if prospect ~= nil then
+        return prospect
+    end
+
+    local steps, since = (time - course.time) / stepLength, time - max(course.time, course.freeTime)
+
+    prospect = { x = course.x + course.stepX * steps, y = course.y + course.stepY * steps, straight = 1 }
+    prospects[time] = prospect
+
+    -- Creeps Go On As They Do
+    if since > 0 and course.stride > 0 and not course.isCreep then
+        prospect.straight = exp(-since / (course.kind == 'walks' and walkingTime or standingTime))
+        prospect.strayX = course.x + (prospect.x - course.x) * strayingShift
+        prospect.strayY = course.y + (prospect.y - course.y) * strayingShift
+        prospect.straySize = course.stride * since / stepLength * strayingSize
+    end
+
+    return prospect
+end
+
 -- Returns Where A Unit Is Expected To Be At A Time
 function shared.Expect(course, time)
-    local steps = (time - course.time) / stepLength
+    local prospect = Foresee(course, time)
 
-    return course.x + course.stepX * steps, course.y + course.stepY * steps
+    return prospect.x, prospect.y
 end
 
 -- Returns The Part Of A Circle That Lies In Another One, Whose Middle Is So Far Away; A Circle Without A Size Is A Place, Which Lies In It Or Not
@@ -129,7 +154,7 @@ function shared.GetShareBetween(size, first, second)
         return 0
     end
 
-    first, second = min(1, first / size), min(1, second / size)
+    first, second = first >= size and 1 or first / size, second >= size and 1 or second / size
 
     return (asin(first) + first * sqrt(1 - first * first) + asin(second) + second * sqrt(1 - second * second)) / pi
 end
@@ -144,28 +169,33 @@ local function GetShare(placeX, placeY, size, x, y, reach, directionX, direction
         return GetShareInCircle(size, sqrt(deltaX * deltaX + deltaY * deltaY), reach)
     end
 
-    local along, aside = deltaX * directionX + deltaY * directionY, deltaX * directionY - deltaY * directionX
+    local along, aside = deltaX * directionX + deltaY * directionY, abs(deltaX * directionY - deltaY * directionX)
+
+    -- Most Are Far Away, Or Far From The Ends
+    if aside >= reach + size then
+        return 0
+    elseif along >= size and length - along >= size then
+        return GetShareBetween(size, reach - aside, reach + aside)
+    end
 
     return GetShareBetween(size, reach - aside, reach + aside) * GetShareBetween(size, along, length - along)
 end
 
 -- Returns How Likely A Unit Is Met At A Time By What Reaches So Far From A Place, Or, With A Direction, From A Line That Begins There
--- Somebody Who Walks Turns Now And Then For Reasons Of Its Own, And After That, It Rather Comes Back Than Goes On; How Often It Is Met Then Was Measured On Bots On Their Lanes; Creeps Go On As They Do
+-- Somebody Who Walks Turns Now And Then For Reasons Of Its Own, And After That, It Rather Comes Back Than Goes On; How Often It Is Met Then Was Measured On Bots On Their Lanes
 -- Somebody Who Has Noticed What Comes Can Be Anywhere That It Can Reach Until Then, So The Chance Is The Share Of That Which Is Covered; Nobody Turns Away From What It Has Not Noticed
 function shared.GetChance(course, time, noticedTime, x, y, reach, directionX, directionY, length)
-    local placeX, placeY = shared.Expect(course, time)
-    local chance, since = GetShare(placeX, placeY, 0, x, y, reach, directionX, directionY, length), time - max(course.time, course.freeTime)
+    local prospect = Foresee(course, time)
+    local straight, chance = prospect.straight, GetShare(prospect.x, prospect.y, 0, x, y, reach, directionX, directionY, length)
 
-    if since > 0 and course.stride > 0 and not course.isCreep then
-        local straight, way = exp(-since / (course.kind == 'walks' and walkingTime or standingTime)), course.stride * since / stepLength
-
-        chance = straight * chance + (1 - straight) * GetShare(course.x + (placeX - course.x) * strayingShift, course.y + (placeY - course.y) * strayingShift, way * strayingSize, x, y, reach, directionX, directionY, length)
+    if straight < 1 then
+        chance = straight * chance + (1 - straight) * GetShare(prospect.strayX, prospect.strayY, prospect.straySize, x, y, reach, directionX, directionY, length)
     end
 
     local timeToLeave = noticedTime ~= nil and time - max(noticedTime + reactionTime, course.freeTime) or 0
 
-    if timeToLeave > 0 then
-        chance = min(chance, GetShare(placeX, placeY, course.stride * timeToLeave / stepLength, x, y, reach, directionX, directionY, length))
+    if timeToLeave > 0 and chance > 0 then
+        chance = min(chance, GetShare(prospect.x, prospect.y, course.stride * timeToLeave / stepLength, x, y, reach, directionX, directionY, length))
     end
 
     return chance
@@ -264,6 +294,7 @@ function shared.GetHeroes()
         if unit:GetPosition() ~= nil then
             table.insert(isCopy and current.copies or current.heroes, {
                 unit = unit,
+                typeName = unit:GetTypeName(),
                 isOwn = isOwn,
                 course = shared.GetCourse(unit),
                 canTurnAway = not isOwn,

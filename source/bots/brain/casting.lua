@@ -118,6 +118,7 @@ function shared.Refresh(context)
     local actionTime = context.isItem and ability:GetCastActionTime() or not context.isItem and ability:GetAdjustedActionTime() or 0
 
     context.x, context.y = position.x, position.y
+    context.CountTurningSteps = attack.GetTurningCounter(context.user)
     context.castSteps = orderSteps + attack.CountSteps(actionTime)
     context.places = {}
 end
@@ -198,7 +199,7 @@ local function LookAround(context)
 
     for index, person in ipairs(shared.GetHeroes()) do
         if person.unit == user then
-            person = { unit = user, isOwn = true, isUser = true, course = { x = context.x, y = context.y, stepX = 0, stepY = 0, stride = 0, time = HoN.GetGameTime(), freeTime = 0, size = context.userSize, kind = 'casts' } }
+            person = { unit = user, typeName = person.typeName, isOwn = true, isUser = true, course = { x = context.x, y = context.y, stepX = 0, stepY = 0, stride = 0, time = HoN.GetGameTime(), freeTime = 0, size = context.userSize, kind = 'casts', prospects = {} } }
         end
 
         context.people[index] = person
@@ -207,6 +208,8 @@ local function LookAround(context)
             insert(context.wanted, person)
         end
     end
+
+    shared.FindCandidates(context)
 end
 
 -----------------------------------------------------------------------------
@@ -220,7 +223,7 @@ local function IsOfUse(context, use)
     end
 
     for _, one in ipairs(use.met) do
-        if not one.person.isUser and one.chance > one.harm then
+        if not one.person.isUser and one.balance > 0 then
             return true
         end
     end
@@ -234,22 +237,16 @@ end
 
 -- Returns Whether A Use Is At Least As Good As Another One For Everybody
 local function IsAsGood(use, other)
-    local chances = {}
-
-    for _, one in ipairs(use.met) do
-        chances[one.person] = one.chance - one.harm
-    end
-
     for _, one in ipairs(other.met) do
-        if (chances[one.person] or 0) + equalChance < one.chance - one.harm then
+        local same = use.metPeople[one.person]
+
+        if (same ~= nil and same.balance or 0) + equalChance < one.balance then
             return false
         end
-
-        chances[one.person] = nil
     end
 
-    for _, chance in pairs(chances) do
-        if chance < 0 then
+    for _, one in ipairs(use.met) do
+        if one.balance < 0 and other.metPeople[one.person] == nil then
             return false
         end
     end
@@ -305,12 +302,12 @@ local function Complete(context, use)
     local firstPerson = use.people ~= nil and use.people[1] or nil
 
     -- The Same Act Is Weighed In Many Frames, And Must Not Get Another Error Each Time
-    local act = context.typeName .. ' ' .. (firstPerson ~= nil and firstPerson.unit:GetTypeName() or use.way)
+    local act = context.typeName .. ' ' .. (firstPerson ~= nil and firstPerson.typeName or use.way)
     local hits = shared.DescribeHits(plan, shape, use.met, levels.GetDamageError(act), doubts)
 
     -- A Use On A Unit Is Meant For That One, The Way Home For Nobody Else, And Any Other For All Whom It Meets, Besides The Hero Itself And Those Whom It Only Harms By The Way
     for _, one in ipairs((use.target ~= nil or use.isWayHome) and {} or use.met) do
-        if not one.person.isUser and one.chance > one.harm then
+        if not one.person.isUser and one.balance > 0 then
             insert(meant, one.person.unit)
         end
     end

@@ -24,9 +24,9 @@
 local object = getfenv(0).object
 local casting = object.casting
 local shared = casting.shared
-local attack, levels, orders = object.attack, object.levels, object.orders
+local levels, orders = object.levels, object.orders
 
-local stepLength = attack.stepLength
+local stepLength = object.attack.stepLength
 
 local concat, insert = table.concat, table.insert
 local floor, max = math.floor, math.max
@@ -356,7 +356,7 @@ end
 -- Returns The Latest Time At Which A Use That Is Ordered Now Can Take Effect Or Begin To Be Channelled, After Which Nothing Comes Of It Any More
 local function GetLatestTime(use, now)
     local context, place = use.making.context, use.target ~= nil and use.target:GetPosition() or use.position
-    local turningSteps = context.turns and place ~= nil and attack.CountStepsUntilFacing(context.user, place) or 0
+    local turningSteps = context.turns and place ~= nil and context.CountTurningSteps(place.x, place.y) or 0
 
     return now + (turningSteps + context.castSteps) * stepLength + patience
 end
