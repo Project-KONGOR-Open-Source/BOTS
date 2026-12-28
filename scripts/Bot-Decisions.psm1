@@ -100,7 +100,7 @@ function Format-Seconds {
 function Format-Count {
     param([int] $Count)
 
-    return $Count -eq 1 ? 'once' : "$Count times"
+    return $Count -eq 1 ? 'once' : $Count -eq 2 ? 'twice' : "$Count times"
 }
 
 # Returns The Parts As An Enumeration
@@ -416,14 +416,20 @@ function Format-Worth {
     return [double]::IsInfinity($Worth) ? 'its life' : [Math]::Round($Worth) -eq 0 ? 'nothing' : "$([Math]::Round($Worth)) gold"
 }
 
-# Returns Who Does How Much Damage To The Hero Of A Player, The Most First
+# Returns Who Does How Much Damage To The Hero Of A Player, The Most First; With "Taken" As What The Hero Has Taken From Whom
 function Format-Damage {
-    param([object] $Match, [object] $Player, [object] $Damages)
+    param([object] $Match, [object] $Player, [object] $Damages, [switch] $Taken)
 
     $byName = @{}
     $Damages.GetEnumerator() | ForEach-Object { $byName[(Get-AttackerName -Match $Match -Player $Player -Type $_.Name)] += $_.Value }
 
-    return Join-Words -Words @($byName.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, Name | ForEach-Object { "$([Math]::Round($_.Value)) by $($_.Name)" })
+    $link = $Taken ? 'damage from' : 'by'
+
+    return Join-Words -Words @($byName.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, Name | ForEach-Object {
+        "$([Math]::Round($_.Value)) $link $($_.Name)"
+        # Only The First Of Them Has To Say What Is Counted
+        $link = $link -replace 'damage ', ''
+    })
 }
 
 # Returns Who Did How Much Damage, By The Names In The Game's Files, As It Stands Behind A Name In The Text Of A Decision
@@ -518,9 +524,9 @@ function Get-RefusalSentence {
         switch ($creep[5]) {
             'flying' { "its shot at $phrase is in the air already" }
             'danger' { "$phrase costs more than it brings" }
-            'late'   { "$phrase is dead before a hit of its own can land" }
+            'late'   { "$phrase will be dead before its own hit can land" }
             'strong' { "$phrase does not get weak enough to be taken soon" }
-            'unsure' { "a hit would take $phrase too seldom for what it costs" }
+            'unsure' { "its hit would take $phrase too seldom to be worth what it costs" }
         }
     })
 
@@ -560,7 +566,7 @@ function Get-CreepSentence {
     $creep = "$(Get-CreepPhrase -Match $Match -Creep $creeps[0]) in $(Format-Seconds $landing)"
     $rival = Get-Field -Text $Decision.Text -Name 'rival'
     # The Bot Looks Ahead In Steps, So It Cannot Tell Such Times Apart
-    $order = [Math]::Abs([int] $rival - $landing) -le 100 ? 'at about the same time' : [int] $rival -lt $landing ? 'first' : 'too, but not before that'
+    $order = [Math]::Abs([int] $rival - $landing) -le 100 ? 'at about the same time' : [int] $rival -lt $landing ? 'first' : 'only later'
 
     if ((Get-ChoiceKind $Decision.Choice) -eq 'prepare') {
         "wants to hit $creep, to take it with a later hit.$($rival ? " An enemy hero could take it in $(Format-Seconds $rival)." : '')"
@@ -575,7 +581,7 @@ function Get-CreepSentence {
     $creeps | Where-Object { $_[5] -eq 'flying' } | ForEach-Object { "Its shot at $(Get-CreepPhrase -Match $Match -Creep $_) is in the air already." }
 
     if ($later) {
-        "After that, it wants $(Join-Words -Words $later): it expects the most in all from this order."
+        "After that, it wants $(Join-Words -Words $later): in this order, it expects to earn the most in all."
     }
 
     if ($leftOut) {
@@ -585,8 +591,8 @@ function Get-CreepSentence {
     Get-ErrorPhrase $Decision.Text
 }
 
-# Returns What A Place Brings, And What It Can Cost, And Because Of Whom
-function Get-PlacePhrase {
+# Returns What A Place Brings, And What It Can Cost, And Because Of Whom, As Parts Of A Sentence, Of Which The First Is What It Brings
+function Get-PlacePhrases {
     param([object] $Match, [object] $Player, [string] $Text, [string] $Name)
 
     $gain, $loss, $kept, $blockingCost = (Get-Field -Text $Text -Name $Name) -split ','
@@ -594,30 +600,36 @@ function Get-PlacePhrase {
     $damages = Get-Damage -Text $Text -Name "$Name-damage"
     $damage = $damages.Count -gt 0 ? " (damage: up to $(Format-Damage -Match $Match -Player $Player -Damages $damages))" : ''
 
-    $phrases = @(
+    return @(
         $gain -gt 0 ? "brings $(Format-Worth $gain)" : 'brings nothing'
         # It Is Too Far From The Creeps
         $gain -lt 0 ? "costs time that is worth $(Format-Worth (-$gain))" : $null
         $blockingCost ? "costs $(Format-Worth (ConvertTo-Number $blockingCost)) because it is in the way of its own creeps" : $null
         $loss -eq 'tower' ? 'is at a tower that it does not see, or behind one' : $loss -eq 'death' ? "can cost its life$damage" : $loss -ne '0' ? "can cost health that is worth $(Format-Worth (ConvertTo-Number $loss))$damage" : $null
     ) | Where-Object { $_ }
-
-    return Join-Words -Words $phrases
 }
 
 # Returns What A Decision About The Place Of The Hero Says
 function Get-PlaceSentence {
     param([object] $Match, [object] $Player, [object] $Decision)
 
-    $here = (Get-Field -Text $Decision.Text -Name 'here') ? (Get-PlacePhrase -Match $Match -Player $Player -Text $Decision.Text -Name 'here') : $null
-    $there = (Get-Field -Text $Decision.Text -Name 'there') ? (Get-PlacePhrase -Match $Match -Player $Player -Text $Decision.Text -Name 'there') : $null
+    $parts = @((Get-Field -Text $Decision.Text -Name 'here') ? (Get-PlacePhrases -Match $Match -Player $Player -Text $Decision.Text -Name 'here') : $null)
+    $here = Join-Words -Words $parts
+    $there = (Get-Field -Text $Decision.Text -Name 'there') ? (Join-Words -Words @(Get-PlacePhrases -Match $Match -Player $Player -Text $Decision.Text -Name 'there')) : $null
 
     $isKept = ((Get-Field -Text $Decision.Text -Name 'here') -split ',')[2] -eq 'kept'
 
     switch ($Decision.Choice) {
-        'back'    { return "stays away from a place that $there. The place $($isKept ? 'where it is, or is going already,' : 'it takes instead') $here." }
-        'best'    { return "$($isKept ? 'keeps the place where it is or is going already' : 'takes another place'), which $here." }
-        'nowhere' { return "finds no place that it can walk to and survive at$($there ? ": the one that is worth most $there" : '')." }
+        'back'    { return "stays away from a place that $there. The place $($isKept ? 'where it is, or is going already,' : 'that it takes instead') $here." }
+        'best'    {
+            $brought = $parts[0] -ne 'brings nothing' ? "which $here"
+                : $parts.Count -eq 1 ? 'where it expects to earn nothing'
+                : "where it expects to earn nothing, and which $(Join-Words -Words $parts[1..($parts.Count - 1)])"
+
+            return "$($isKept ? 'stays at the place that it has chosen' : 'moves to another place'), $brought."
+        }
+
+        'nowhere' { return "finds no place within its reach where it would survive$($there ? ": the one that is worth most $there" : '')." }
         default   { return "chooses the place ""$($Decision.Choice)""." }
     }
 }
@@ -645,7 +657,7 @@ function Get-HealthSentence {
 
     switch -Regex ($Decision.Choice) {
         '^healthy$' { return 'has nearly all of its health, and thinks neither of an item nor of the way home.' }
-        '^stay$'    { return "does not go home$($null -ne $worth ? ", because that would cost it $(Format-Worth ([Math]::Max(0, -$worth))) more than the health is worth: it expects to have $health" : '')." }
+        '^stay$'    { return "does not go home$($null -ne $worth ? ", because the trip would cost it $(Format-Worth ([Math]::Max(0, -$worth))) more than the health that it would get there is worth. It expects to have $health" : '')." }
         '^home$'    { return "wants to go home, because that is worth $(Format-Worth $worth) more than to stay with $health." }
         '^flee$'    { return 'wants to run home, because it expects to die at every place that it has looked at.' }
         '^use#(.*)' { return "wants to use its $(Split-Name $Matches[1]), which gives back $healed health and is worth $(Format-Worth (ConvertTo-Number $itemWorth)): it expects to have $health." }
@@ -948,7 +960,7 @@ function Get-MistakeSentence {
             $damages = Get-LastDamage -Match $Match -Decision $Decision
             $deathTime = Get-MistakeTime -Match $Match -Decision $Decision
             $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $deathTime
-            $damage = $damages.Count -gt 0 ? "has died of this damage in the last $lastSeconds seconds: $(Format-Damage -Match $Match -Player $Player -Damages $damages)." : 'has died, and did not notice who hurt it.'
+            $damage = $damages.Count -gt 0 ? "has died. In its last $lastSeconds seconds, it took $(Format-Damage -Match $Match -Player $Player -Damages $damages -Taken)." : 'has died, and did not notice who hurt it.'
 
             # What Kept The Hero From Acting Is Often Half Of The Reason Why It Did Not Get Away
             $hindrance = Get-LastHindrancePhrase -Match $Match -PlayerNumber $Player.Number -DeathTime $deathTime
@@ -1274,7 +1286,7 @@ function Get-MistakeSummary {
     param([object[]] $Mistakes, [int] $CauseLimit = [int]::MaxValue, [int] $TimeLimit = 12, [switch] $Short)
 
     $matchCount = @($Mistakes.Match.Name | Select-Object -Unique).Count
-    $headings = [ordered] @{ death = 'Deaths'; creep = 'Creeps That The Bots Meant To Take And Lost'; other = 'Other Mistakes' }
+    $headings = [ordered] @{ death = 'Deaths'; creep = 'Creeps That The Bots Had Planned For And Did Not Get'; other = 'Other Mistakes' }
 
     foreach ($kind in $headings.Keys) {
         $rows = @($Mistakes | Where-Object { $_ -and ($headings.Contains($_.Kind) ? $_.Kind -eq $kind : $kind -eq 'other' -and $_.Kind -ne 'teammate') })
@@ -1293,7 +1305,7 @@ function Get-MistakeSummary {
         foreach ($cause in $causes | Select-Object -First $CauseLimit) {
             $lates = @($cause.Group.Late | Where-Object { $null -ne $_ } | Sort-Object)
             $middle = $lates.Count -gt 0 ? $lates[$lates.Count -shr 1] : 0
-            "    $($cause.Count): $($cause.Name)$($middle -gt 0 ? " (half of the bots' own hits were at least $(Format-Seconds $middle -Exact) late)" : '')"
+            "    $($cause.Count): $($cause.Name)$($middle -gt 0 ? " (half of the bots' own hits would have landed at least $(Format-Seconds $middle -Exact) after the creep died)" : '')"
 
             if ($Short) {
                 continue
@@ -1304,7 +1316,7 @@ function Get-MistakeSummary {
             }
 
             if ($kind -eq 'death') {
-                "        Stunned Or Immobilised For At Least Half A Second Of The Last Three: $(@($cause.Group | Where-Object WasHeld).Count) of $($cause.Count)"
+                "        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: $(@($cause.Group | Where-Object WasHeld).Count) of $($cause.Count)"
             }
 
             "        What They Had Decided Before: $(Join-Counts $cause.Group.Before)"
@@ -1498,7 +1510,7 @@ function Get-SceneLimits {
     param([string] $Text)
 
     'What It Remembered: Whom It Had Seen Elsewhere, How The Others Had Moved, And When They Had Struck'
-    'The Plan It Was Following, Instead Of Which It Makes A New One'
+    'The Plan That It Was Following: It Makes A New One'
     'Cooldowns, Swings That Had Begun, And Shots That Were In The Air'
     'The Mana, The Abilities, The Effects On Anybody Else, And What The Other Heroes Carried'
 
@@ -1595,5 +1607,5 @@ function Get-SceneComparison {
     'What This Scene Could Not Restore:'
     $Outcomes.Missing | Select-Object -Unique | ForEach-Object { "    The $_, Which Could Not Be Put There" }
     Get-SceneLimits -Text $Text | ForEach-Object { "    $_" }
-    'One Difference Proves Nothing, Because The Same Brain Can Decide The Same Scene Differently. Play It With The Unchanged Brain As Well, And Compare How Often Each Decision Comes.'
+    'One Difference Proves Nothing, Because The Same Brain Can Decide The Same Scene Differently. Play It With The Unchanged Brain As Well, And Compare How Often It Makes Each Decision.'
 }

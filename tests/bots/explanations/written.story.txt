@@ -7,41 +7,41 @@
 1:06  Glacius (Legion) cannot attack any creep that gets weak enough soon, because it is immobilised, and has none of them in its reach. [It has 590 of 600 health]
 1:06  Glacius (Legion) is immobilised for 2.00 seconds.
 1:09  Glacius (Legion) cannot attack any creep, but this log does not tell what keeps it from that. [It has 590 of 600 health]
-1:10  Glacius (Legion) takes no creep, because a hit would take the Hellbourne ranged creep with 90 health (worth 86 gold, at the cost of health that is worth up to 60 gold) too seldom for what it costs. [It has 590 of 600 health]
+1:10  Glacius (Legion) takes no creep, because its hit would take the Hellbourne ranged creep with 90 health (worth 86 gold, at the cost of health that is worth up to 60 gold) too seldom to be worth what it costs. [It has 590 of 600 health]
 1:11  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 1.0 seconds. An enemy hero could take it at about the same time, in 1.1 seconds. [It has 590 of 600 health]
-1:12  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 1.4 seconds. An enemy hero could take it too, but not before that, in 1.6 seconds. [It has 590 of 600 health]
+1:12  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 1.4 seconds. An enemy hero could take it only later, in 1.6 seconds. [It has 590 of 600 health]
 1:13  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 1.6 seconds. An enemy hero could take it first, in 1.4 seconds. [It has 590 of 600 health]
-1:14  Glacius (Legion) stays away from a place that brings 90 gold and is at a tower that it does not see, or behind one. The place it takes instead brings 20 gold. [It has 590 of 600 health]
-1:15  Glacius (Legion) does not go home, because that would cost it 120 gold more than the health is worth: it expects to have 300 health (40 damage by shots in the air is taken off and 50 of it is still to come from what it has used). [It has 290 of 600 health]
+1:14  Glacius (Legion) stays away from a place that brings 90 gold and is at a tower that it does not see, or behind one. The place that it takes instead brings 20 gold. [It has 590 of 600 health]
+1:15  Glacius (Legion) does not go home, because the trip would cost it 120 gold more than the health that it would get there is worth. It expects to have 300 health (40 damage by shots in the air is taken off and 50 of it is still to come from what it has used). [It has 290 of 600 health]
 1:16  Glacius (Legion) wants to go home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
 1:16  Glacius (Legion) wants to go home around the danger, which can cost it up to 45 gold on the first part of the way. [It has 100 of 600 health]
 1:17  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
-1:17  Glacius (Legion) has died of this damage in the last 10 seconds: 300 by Magmus. It decided to go home 1.00 seconds before its death, which was too late. It was immobilised from 11.00 to 9.00 seconds before its death.
+1:17  Glacius (Legion) has died. In its last 10 seconds, it took 300 damage from Magmus. It decided to go home 1.00 seconds before its death, which was too late. It was immobilised from 11.00 to 9.00 seconds before its death.
 1:26  Predator (Legion) is disarmed for 1.50 seconds.
 1:30  Predator (Legion) wants to go home, because that is worth 100 gold more than to stay with 200 health. [It has 200 of 800 health]
 1:30  Predator (Legion) wants to go straight home, because it is chased, and every other way leads back. [It has 200 of 800 health]
 1:30  Predator (Legion) is stunned for 0.80 seconds, until it dies.
 1:31  Predator (Legion) IS KILLED by Magmus (Hellbourne).
-1:31  Predator (Legion) has died of this damage in the last 10 seconds: 200 by Magmus. It decided to go home 1.05 seconds before its death, but could move for only 0.25 seconds of that time. It was disarmed from 5.05 to 3.55 seconds before its death and stunned for the last 0.80 seconds.
+1:31  Predator (Legion) has died. In its last 10 seconds, it took 200 damage from Magmus. It decided to go home 1.05 seconds before its death, but could move for only 0.25 seconds of that time. It was disarmed from 5.05 to 3.55 seconds before its death and stunned for the last 0.80 seconds.
 1:35  Glacius (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]
 1:40  Glacius (Legion) cannot attack any creep, because it is stunned. [It has 300 of 600 health]
 1:40  Glacius (Legion) is stunned for 1.00 seconds, until it dies.
 1:41  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
-1:41  Glacius (Legion) has died of this damage in the last 10 seconds: 300 by Magmus. It was stunned for the last 1.00 seconds.
+1:41  Glacius (Legion) has died. In its last 10 seconds, it took 300 damage from Magmus. It was stunned for the last 1.00 seconds.
 1:45  Predator (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 800 of 800 health]
 1:48  Glacius (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]
 1:48  Glacius (Legion) takes no creep, because it sees none that gets weak enough soon. [It has 600 of 600 health]
-1:48  Glacius (Legion) stays away from a place that brings 90 gold and is at a tower that it does not see, or behind one. The place it takes instead brings 20 gold. [It has 590 of 600 health]
+1:48  Glacius (Legion) stays away from a place that brings 90 gold and is at a tower that it does not see, or behind one. The place that it takes instead brings 20 gold. [It has 590 of 600 health]
 1:49  Glacius (Legion) is stunned for 0.25 seconds.
 1:51  Glacius (Legion) is immobilised for 0.25 seconds.
 1:52  Glacius (Legion) IS KILLED by the Hellbourne tower.
-1:52  Glacius (Legion) has died of this damage in the last 10 seconds: 300 by the Hellbourne tower. It was stunned from 2.90 to 2.65 seconds before its death and immobilised from 1.00 to 0.75 seconds before its death.
+1:52  Glacius (Legion) has died. In its last 10 seconds, it took 300 damage from the Hellbourne tower. It was stunned from 2.90 to 2.65 seconds before its death and immobilised from 1.00 to 0.75 seconds before its death.
 1:53  Predator (Legion) wants to go home, because that is worth 100 gold more than to stay with 200 health. [It has 200 of 800 health]
 1:53  Predator (Legion) wants to go straight home, and expects to lose nothing on the first part of the way. [It has 200 of 800 health]
 1:53  Predator (Legion) is stunned for 0.60 seconds.
 1:54  Predator (Legion) is immobilised for 0.60 seconds, until it dies.
 1:55  Predator (Legion) IS KILLED by Magmus (Hellbourne).
-1:55  Predator (Legion) has died of this damage in the last 10 seconds: 200 by Magmus and 100 by the Hellbourne tower. It decided to go home 2.00 seconds before its death, but could move for only 0.80 seconds of that time. It was stunned from 1.60 to 1.00 seconds before its death and immobilised for the last 0.60 seconds.
+1:55  Predator (Legion) has died. In its last 10 seconds, it took 200 damage from Magmus and 100 from the Hellbourne tower. It decided to go home 2.00 seconds before its death, but could move for only 0.80 seconds of that time. It was stunned from 1.60 to 1.00 seconds before its death and immobilised for the last 0.60 seconds.
 1:58  Glacius (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]
 2:00  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to Magmus (Hellbourne), who denies it. It had not begun its swing yet, and its own hit would have landed 0.40 seconds later.
 2:01  Glacius (Legion) loses the Legion melee creep, which was worth 62 gold to it, to the Hellbourne tower. It still had to come 150 units closer, although its own hit had been due 0.10 seconds earlier.
@@ -62,7 +62,7 @@
 2:12  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, because it could not tell how the health of the creep would go on.
 2:12  Predator (Legion) is immobilised for 0.20 seconds, until it dies.
 2:12  Predator (Legion) IS KILLED by Magmus (Hellbourne).
-2:12  Predator (Legion) has died of this damage in the last 10 seconds: 500 by Magmus. It was stunned from 3.40 to 2.75 seconds before its death, silenced from 2.00 to 1.00 seconds before its death, and immobilised for the last 0.20 seconds.
+2:12  Predator (Legion) has died. In its last 10 seconds, it took 500 damage from Magmus. It was stunned from 3.40 to 2.75 seconds before its death, silenced from 2.00 to 1.00 seconds before its death, and immobilised for the last 0.20 seconds.
 2:13  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, but this log does not tell why.
 2:14  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it. It had given this one up, but this log does not tell why.
 2:15  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, because it expected the creep to be dead before its own hit could land.
@@ -75,16 +75,16 @@
 2:22  Glacius (Legion) loses the Legion melee creep, which was worth 62 gold to it, to Magmus (Hellbourne). Its own hit would have landed 0.30 seconds later, and its level delays this one by 0.35 seconds.
 2:22  Glacius (Legion) loses the Legion melee creep, which was worth 62 gold to it, to the Hellbourne tower. Its own shot was in the air already, and would have landed 0.50 seconds later.
 2:22  Glacius (Legion) wants to hit the Hellbourne melee creep with 120 health (worth 107 gold) in 1.0 seconds, to take it with a later hit. An enemy hero could take it in 1.5 seconds. [It has 590 of 600 health]
-2:23  Glacius (Legion) finds no place that it can walk to and survive at: the one that is worth most brings 77 gold and can cost its life (damage: up to 161 by Magmus). [It has 400 of 600 health]
+2:23  Glacius (Legion) finds no place within its reach where it would survive: the one that is worth most brings 77 gold and can cost its life (damage: up to 161 by Magmus). [It has 400 of 600 health]
 2:23  Glacius (Legion) carries Health Potion and Runes of the Blight (2).
-2:24  Glacius (Legion) does not go home, because that would cost it 451 gold more than the health is worth: it expects to have all of its health (up to 300 of it is still to come from what it has used). [It has 400 of 600 health]
+2:24  Glacius (Legion) does not go home, because the trip would cost it 451 gold more than the health that it would get there is worth. It expects to have all of its health (up to 300 of it is still to come from what it has used). [It has 400 of 600 health]
 2:25  Predator (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 800 of 800 health]
 2:26  Glacius (Legion) takes no creep, because it sees none that gets weak enough soon. [It has 500 of 600 health]
 2:29  Predator (Legion) is stunned for 1.55 seconds, until it dies.
 2:30  Predator (Legion) wants to go home, because that is worth 100 gold more than to stay with 200 health. [It has 200 of 800 health]
 2:30  Predator (Legion) wants to go straight home, and expects to die on the first part of the way. [It has 200 of 800 health]
 2:31  Predator (Legion) IS KILLED by Magmus (Hellbourne).
-2:31  Predator (Legion) has died of this damage in the last 10 seconds: 200 by Magmus and 100 by the creatures of Magmus. It decided to go home 1.05 seconds before its death, when it already expected to die on the way, but could not move any more. It was stunned for the last 1.55 seconds.
+2:31  Predator (Legion) has died. In its last 10 seconds, it took 200 damage from Magmus and 100 from the creatures of Magmus. It decided to go home 1.05 seconds before its death, when it already expected to die on the way, but could not move any more. It was stunned for the last 1.55 seconds.
 2:45  Predator (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 800 of 800 health]
 2:50  Predator (Legion) wants to run home, because it expects to die at every place that it has looked at. [It has 100 of 800 health]
 2:50  Predator (Legion) wants to go straight home, and expects to lose nothing on the first part of the way. [It has 100 of 800 health]
@@ -92,16 +92,16 @@
 2:50  Predator (Legion) is immobilised for 0.75 seconds.
 2:51  Predator (Legion) is stunned for 0.50 seconds, until it dies.
 2:51  Predator (Legion) IS KILLED by Magmus (Hellbourne).
-2:51  Predator (Legion) has died of this damage in the last 10 seconds: 100 by Magmus. It decided to go home 1.50 seconds before its death, but could move for only 0.25 seconds of that time. It was stunned, silenced, or immobilised for the last 1.50 seconds.
+2:51  Predator (Legion) has died. In its last 10 seconds, it took 100 damage from Magmus. It decided to go home 1.50 seconds before its death, but could move for only 0.25 seconds of that time. It was stunned, silenced, or immobilised for the last 1.50 seconds.
 2:59  Glacius (Legion) wants to go home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
 2:59  Glacius (Legion) wants to go straight home, and expects to die on the first part of the way. [It has 100 of 600 health]
 2:59  Glacius (Legion) is stunned for 0.80 seconds.
 3:00  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
-3:00  Glacius (Legion) has died of this damage in the last 10 seconds: 100 by Magmus and 20 by summoned creatures. It decided to go home 1.60 seconds before its death, when it already expected to die on the way, which was too late, and could move for 0.80 seconds of that time. It was stunned from 1.20 to 0.40 seconds before its death.
+3:00  Glacius (Legion) has died. In its last 10 seconds, it took 100 damage from Magmus and 20 from summoned creatures. It decided to go home 1.60 seconds before its death, when it already expected to die on the way, which was too late, and could move for 0.80 seconds of that time. It was stunned from 1.20 to 0.40 seconds before its death.
 3:05  Predator (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 800 of 800 health]
 3:10  Glacius (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]
 3:12  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 1.0 seconds. [It has 600 of 600 health]
-3:14  Glacius (Legion) takes another place, which brings 20 gold. [It has 600 of 600 health]
+3:14  Glacius (Legion) moves to another place, which brings 20 gold. [It has 600 of 600 health]
 3:15  Glacius (Legion) takes no creep, because it sees none that gets weak enough soon. [It has 600 of 600 health]
 3:16  Predator (Legion) takes no creep, because it sees none that gets weak enough soon. [It has 800 of 800 health]
 3:19  Predator (Legion) is immobilised for 0.65 seconds.
@@ -109,7 +109,7 @@
 3:19  Predator (Legion) wants to go straight home, and expects to lose nothing on the first part of the way. [It has 200 of 800 health]
 3:20  Glacius (Legion) is stunned for 1.00 seconds.
 3:20  Predator (Legion) IS KILLED by Magmus (Hellbourne).
-3:20  Predator (Legion) has died of this damage in the last 10 seconds: 200 by Magmus. It decided to go home 1.05 seconds before its death, and could move for 0.60 seconds of that time. It was immobilised from 1.25 to 0.60 seconds before its death.
+3:20  Predator (Legion) has died. In its last 10 seconds, it took 200 damage from Magmus. It decided to go home 1.05 seconds before its death, and could move for 0.60 seconds of that time. It was immobilised from 1.25 to 0.60 seconds before its death.
 3:22  Glacius (Legion) wants to go home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
 3:22  Glacius (Legion) wants to go home around the danger, which can cost it up to 45 gold on the first part of the way. [It has 100 of 600 health]
 3:22  Glacius (Legion) leaves the creeps alone, because it wants to go home.
@@ -120,7 +120,7 @@
 3:40  Glacius (Legion) wants to run home, because it expects to die at every place that it has looked at. [It has 60 of 600 health]
 3:40  Glacius (Legion) wants to go straight home, and expects to die on the first part of the way. [It has 60 of 600 health]
 3:40  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
-3:40  Glacius (Legion) has died of this damage in the last 10 seconds: 60 by Magmus. It decided to go home at the moment of its death, when it already expected to die on the way, but could not move any more. It was stunned for the last 1.00 seconds.
+3:40  Glacius (Legion) has died. In its last 10 seconds, it took 60 damage from Magmus. It decided to go home at the moment of its death, when it already expected to die on the way, but could not move any more. It was stunned for the last 1.00 seconds.
 3:46  Predator (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 800 of 800 health]
 3:50  Predator (Legion) wants to go home, because that is worth 100 gold more than to stay with 200 health. [It has 200 of 800 health]
 3:50  Predator (Legion) wants to go straight home, and expects to lose nothing on the first part of the way. [It has 200 of 800 health]

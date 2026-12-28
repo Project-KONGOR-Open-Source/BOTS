@@ -412,7 +412,7 @@ function Get-Summary {
         if ($rows) {
             foreach ($period in @{ Title = 'Whole Match'; Suffix = '' }, @{ Title = $firstTenTitle; Suffix = 'InFirstTen' }) {
                 $lastHits, $denies, $neutralCreeps = 'LastHitsPerMinute', 'DeniesPerMinute', 'NeutralCreepsPerMinute' | ForEach-Object { [Math]::Round(($rows | Measure-Object "$_$($period.Suffix)" -Average).Average, 2) }
-                "    Each Bot For Each Minute Of The $($period.Title): $lastHits Last Hits, $denies Denies, And $neutralCreeps Neutral Creeps"
+                "    Each Bot, In A Minute Of The $($period.Title): $lastHits Last Hits, $denies Denies, And $neutralCreeps Neutral Creeps"
                 Get-LaneLine -Rows @($laneRows | Where-Object { $_.LineUp -eq $lineUp.Name -and $_.Match -in $playedMatches.Match }) -Suffix $period.Suffix -Title $period.Title
             }
         }
