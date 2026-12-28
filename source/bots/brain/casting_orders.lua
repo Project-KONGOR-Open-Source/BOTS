@@ -29,7 +29,7 @@ local levels, orders = object.levels, object.orders
 local stepLength = object.attack.stepLength
 
 local concat, insert = table.concat, table.insert
-local floor, max = math.floor, math.max
+local floor, max, min = math.floor, math.max, math.min
 
 -- What A Hero Does By Itself Once It Has No Order
 local idleTypes = { Aggro = true, Guard = true }
@@ -39,6 +39,9 @@ local shortestDelta = 100
 
 -- How Much Longer Than It Needs To Turn And To Wind Up The Hero Has For A Use, In Milliseconds
 local patience = 1000
+
+-- How Long A Use Waits At Most For What The Hero Was Winding Up Before It, In Milliseconds, Which Is Far Longer Than Any Wind-Up That Comes To An End
+local longestWait = 10000
 
 -----------------------------------------------------------------------------
 -- What Can Go Wrong
@@ -339,7 +342,7 @@ local function Watch(use, now)
     making.hasBegun = making.hasBegun or isOwnWindUp or isChannelling
 
     if making.waits then
-        making.earliestTime, making.latestTime = now, making.latestTime + stepLength
+        making.earliestTime, making.latestTime = now, min(making.latestTime + stepLength, making.startTime + longestWait)
     elseif isChannelling then
         making.latestTime = now + patience
     end
@@ -353,8 +356,8 @@ local function Watch(use, now)
     if reason ~= nil then
         -- The Hero Would Try Again After A Stun, Run After Its Target, Or Go On Until The Moment Of The Effect, But Beside A Use That Leaves It Alone, It Can Be Busy With An Earlier Order
         if not making.leavesAlone and (isRunning or isWindingUp) then
-            -- An Order To Hold Only Takes Back What Has Not Begun, And Lets An Earlier Wind-Up Go On
-            orders.Give('Order', user, making.waits and 'Hold' or 'Stop')
+            -- An Order To Hold Only Takes Back What Has Not Begun, And Lets An Earlier Wind-Up Go On, Unless That Has No End
+            orders.Give('Order', user, making.waits and reason ~= 'neverBegun' and 'Hold' or 'Stop')
         end
 
         return Finish(use, 'failed', reason)

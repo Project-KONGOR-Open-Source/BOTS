@@ -1790,6 +1790,39 @@ function checks.A_Use_That_Is_Given_Up_Before_It_Begins_Leaves_The_One_Before_It
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.No_Use_Waits_For_Ever_For_The_One_Before_It()
+    local own, enemies = Begin('Hero_Frosty')
+    local former, ability = FindAbility(own, 'Ability_Frosty2'), FindAbility(own, 'Ability_Frosty1')
+
+    Meet(enemies, { At(-300, 0) })
+    LookEast(own)
+
+    local formerUse, use = Ask(own, former)[1], Ask(own, ability)[1]
+
+    -- The Hero Turns For Ever After Somebody Who Is Always Behind It
+    local function GoBehind()
+        local heading = own.hero:GetHeading()
+
+        Testing.SetPosition(enemies[1].entityID, arena.x - heading.x * 300, arena.y - heading.y * 300)
+    end
+
+    own.Run(function() object.casting.Cast(formerUse) return true end)
+    GoBehind()
+    WaitSteps(1)
+    GoBehind()
+
+    local ending, reason, stepCount = Follow(own, use, GoBehind)
+
+    Expect('how a use ends that waits for a wind-up without an end', ending .. ' ' .. tostring(reason), 'failed neverBegun')
+
+    -- No Wind-Up In The Game Takes Longer Than Four Seconds
+    ExpectWithin('how many steps it waits', stepCount, 100, 300)
+    WaitSteps(2)
+    Expect('whether the hero is free after that', (GetWindUp(own)), false)
+    Expect('whether the former is still ready', former:CanActivate(), true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.What_Works_Under_A_Stun_Is_Offered()
     local own, enemies = Begin('Hero_Berzerker')
     local ability = FindAbility(own, 'Ability_Berzerker4')
