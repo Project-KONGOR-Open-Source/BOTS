@@ -1098,6 +1098,7 @@ function checks.Bot_Copes_Without_Its_Team_Brain()
     end
 end
 
+-- Match At Its End: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Enemy_Tower_Reaches_As_Far_As_It_Attacks()
     local map = object.map
     local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
