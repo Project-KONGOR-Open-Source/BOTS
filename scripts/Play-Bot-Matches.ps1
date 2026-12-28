@@ -490,6 +490,11 @@ $culture = [System.Globalization.CultureInfo]::CurrentCulture
 
 Write-Output "The Report And The Servers' Files Go To ""$reportFolder"""
 
+# A Single Match Is Only A Look At How The Bots Play
+if ($MatchCount -gt 1 -and $MatchCount % 2 -eq 1) {
+    Write-Warning 'The Number Of Matches Is Odd, So One Line-Up Plays Once More Than The Other On The Better Side'
+}
+
 try {
     # Otherwise A Decimal Comma Would Get Into The Report On Computers Set To Some Regions
     [System.Globalization.CultureInfo]::CurrentCulture = [System.Globalization.CultureInfo]::InvariantCulture
