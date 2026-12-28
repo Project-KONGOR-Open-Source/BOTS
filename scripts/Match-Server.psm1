@@ -19,11 +19,18 @@ function Find-MatchServer {
     return $executablePath
 }
 
-# Returns The First Port That None Of The Running Match Servers Has, When Each Takes Two, One For The Game And One For Voice
+# Returns The First Port From "StartPort" On That Is Free, As The One After It Is, Since Each Match Server Takes Two, One For The Game And One For Voice
 function Get-NextPort {
     param([int] $StartPort, [object[]] $Servers)
 
-    for ($port = $StartPort; $port -in $Servers.Port; $port += 2) { }
+    # A Match Server That Has Just Been Started Has Not Opened Its Ports Yet
+    $takenPorts = @($Servers | ForEach-Object { $_.Port; $_.Port + 1 }) + [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveUdpListeners().Port
+
+    for ($port = $StartPort; $port -in $takenPorts -or $port + 1 -in $takenPorts; $port += 2) { }
+
+    if ($port -ge [System.Net.IPEndPoint]::MaxPort) {
+        throw "There Are Not Enough Free Ports From $StartPort On, Where ""-StartPort"" Has The Match Servers Begin"
+    }
 
     return $port
 }
