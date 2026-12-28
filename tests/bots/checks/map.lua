@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceSetting, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ResetHeroes
+local Expect, WaitFor, Replace, ReplaceSetting, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ClearMap, checking.ResetHeroes
 local GetBots, GetEnemyTeam, GetHeroID, ReloadScripts = checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.ReloadScripts
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
@@ -541,6 +541,7 @@ function checks.Creeps_Are_Met_No_Farther_Back_Than_The_Own_Tower()
     local inFront = map.GetLanePosition('middle', towerDistance + 500)
 
     ResetHeroes()
+    WaitForWaveToLeave()
     Testing.KillCreeps()
     Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), inFront.x, inFront.y)
     WaitForNextLook()
@@ -554,6 +555,7 @@ function checks.Creeps_Are_Met_No_Farther_Out_Than_The_Enemy_Tower()
     local inFront = map.GetLanePosition('middle', towerDistance - 500)
 
     ResetHeroes()
+    WaitForWaveToLeave()
     Testing.KillCreeps()
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), inFront.x, inFront.y)
     WaitForNextLook()
@@ -659,6 +661,7 @@ function checks.Creeps_That_Have_Passed_Each_Other_Do_Not_Meet()
     local own, enemy = map.GetLanePosition(lane, length * 0.6), map.GetLanePosition(lane, tolerance / 2)
 
     ResetHeroes()
+    WaitForWaveToLeave()
     Testing.KillCreeps()
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), own.x, own.y)
     Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), enemy.x, enemy.y)
@@ -692,6 +695,9 @@ function checks.Creep_In_A_Base_Counts_Only_For_Its_Own_Lane()
     local lanes = map.GetLanes()
     local openLane, closedLane = lanes[1], lanes[#lanes]
 
+    -- A Wave That Leaves Meanwhile Would Be Met As Well, And So Would The Creeps That The Team Remembers
+    ClearMap()
+    ReloadScripts()
     ResetHeroes()
 
     -- Creeps Can Come Into A Base By This Lane, Since None Of The Towers That Stand On It In Front Of The Bases Is Left
