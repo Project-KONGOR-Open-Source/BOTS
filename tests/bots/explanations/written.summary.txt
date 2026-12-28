@@ -1,6 +1,6 @@
 Deaths: 11
     5: after the bot had decided to go home, but could not move for most or all of the time left
-        Killed By: heroes (4 times), a tower and heroes (once)
+        Killed By: heroes (3 times), a tower and heroes (once), heroes and summoned creatures (once)
         Stunned Or Immobilised For At Least Half A Second Of The Last Three: 5 of 5
         What They Had Decided Before: going home with a quarter to a half of its health left (3 times), running home with less than a quarter of its health left (2 times)
         When: Glacius (Legion) At 3:40; Predator (Legion) At 1:31, 1:55, 2:31, 2:51
@@ -35,7 +35,7 @@ Creeps That The Bots Meant To Take And Lost: 24
         What They Had Decided Before: going home (2 times)
         When: Glacius (Legion) At 2:16, 2:17
     2: after the bot had given the creep up, for a reason that the log does not tell
-        Taken By: nobody that the log tells (once), other creeps (once)
+        Taken By: other creeps (once), somebody that the log does not tell (once)
         What They Had Decided Before: hitting another creep (once), taking no creep (once)
         When: Glacius (Legion) At 2:13, 2:14
     2: after the bot had seen that its own hit would come too late

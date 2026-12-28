@@ -16,8 +16,8 @@ $latestRetreat = 1000
 # The Summary Counts In How Many Deaths The Hero Was Stunned Or Immobilised For At Least Half A Second Of Its Last Three, In Milliseconds
 $leastHeldTime, $lastMoments = 500, 3000
 
-# What A Place Brings Comes From The Creeps Around It, And A New Wave Of Them Comes Within This Time, In Milliseconds
-$placeLifetime = 30000
+# Why A Hero Stays Or Goes Home, And What A Place Brings, Is Out Of Date After This Time, In Which A New Wave Of Creeps Comes, In Milliseconds
+$reasonLifetime = 30000
 
 $teamNames = @{ 1 = 'Legion'; 2 = 'Hellbourne' }
 
@@ -149,6 +149,21 @@ function Get-EnemyName {
     $isShared = $Match.Players.Values | Where-Object { $_.Team -eq $Player.Team -and $_.Hero -eq $Type }
 
     return $isShared ? "$name ($($teamNames[3 - $Player.Team]))" : $name
+}
+
+# Returns The Name Of Whoever Hurts The Hero Of A Player, Which All Creeps Of A Kind Share, And All Creatures Of A Hero
+function Get-AttackerName {
+    param([object] $Match, [object] $Player, [string] $Type)
+
+    if ($Type -match '^(?:Pet|Gadget)_(.+)') {
+        # The Game's Files Put The Name Of A Hero In Front Of What It Summons
+        $creature = $Matches[1]
+        $summoner = $Match.HeroNames.Keys | Where-Object { $creature.StartsWith("$($_ -replace '^Hero_', '')_") } | Select-Object -First 1
+
+        return $summoner ? "the creatures of $(Get-EnemyName -Match $Match -Player $Player -Type $summoner)" : 'summoned creatures'
+    }
+
+    return $Type -match '^Hero_' ? (Get-EnemyName -Match $Match -Player $Player -Type $Type) : (Get-UnitPhrase -Match $Match -Type $Type) -replace ' creep$', ' creeps'
 }
 
 # Returns The Name Of A Unit With "the" In Front Of It, Unless It Is A Hero
@@ -342,6 +357,17 @@ function Read-BotMatch {
     return $match
 }
 
+# Returns That The Log Of A Match Ends Before A Time, In A Sentence, Or Nothing If It Goes On Until Then; Whether The Match Went On, The Log Cannot Tell
+function Get-LogEnd {
+    param([object] $Match, [long] $Time)
+
+    if ($Time -gt $Match.End) {
+        $name = $Match.Name ? "the match ""$($Match.Name)""" : 'this match'
+
+        return "The log of $name ends at $(ConvertTo-MatchClock $Match.End), so it tells nothing about $(ConvertTo-MatchClock $Time)."
+    }
+}
+
 # Returns What Is Missing In What The Bots Wrote About A Match, In A Sentence, Or Nothing If All Of It Is There
 function Get-LogGap {
     param([object] $Match)
@@ -390,14 +416,14 @@ function Format-Worth {
     return [double]::IsInfinity($Worth) ? 'its life' : [Math]::Round($Worth) -eq 0 ? 'nothing' : "$([Math]::Round($Worth)) gold"
 }
 
-# Returns Who Does How Much Damage To The Hero Of A Player, Where All Creeps Of A Kind Are Counted Together
+# Returns Who Does How Much Damage To The Hero Of A Player, The Most First
 function Format-Damage {
     param([object] $Match, [object] $Player, [object] $Damages)
 
-    return Join-Words -Words @($Damages.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, Name | ForEach-Object {
-        $name = $_.Name -match '^Hero_' ? (Get-EnemyName -Match $Match -Player $Player -Type $_.Name) : (Get-UnitPhrase -Match $Match -Type $_.Name) -replace ' creep$', ' creeps'
-        "$([Math]::Round($_.Value)) by $name"
-    })
+    $byName = @{}
+    $Damages.GetEnumerator() | ForEach-Object { $byName[(Get-AttackerName -Match $Match -Player $Player -Type $_.Name)] += $_.Value }
+
+    return Join-Words -Words @($byName.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, Name | ForEach-Object { "$([Math]::Round($_.Value)) by $($_.Name)" })
 }
 
 # Returns Who Did How Much Damage, By The Names In The Game's Files, As It Stands Behind A Name In The Text Of A Decision
@@ -1080,14 +1106,16 @@ function Find-LastingEvent {
         $Match.DecisionsBySubject["$($Player.Number) mistake"] | Where-Object { $_.Choice -eq 'death' -and (Get-MistakeTime -Match $Match -Decision $_) -eq $deathTime }
     }
 
-    # Why A Hero Stays Is Soon Out Of Date, And A Way Is Only Taken Until The Hero No Longer Wants To Go Home
+    # A Way Is Only Taken Until The Hero No Longer Wants To Go Home
     if ($decisions.health.Choice -notin 'home', 'flee') {
-        $decisions.Remove('health')
         $decisions.Remove('way')
     }
 
-    if ($decisions.place.Time -lt $Time - $placeLifetime) {
-        $decisions.Remove('place')
+    # That A Hero Has Nearly All Of Its Health Gives No Reason For Anything
+    foreach ($subject in 'health', 'place') {
+        if ($decisions[$subject].Choice -eq 'healthy' -or $decisions[$subject].Time -lt $Time - $reasonLifetime) {
+            $decisions.Remove($subject)
+        }
     }
 
     $decisions.Values
@@ -1098,8 +1126,10 @@ function Find-LastingEvent {
 function Get-MatchStory {
     param([object] $Match, [object[]] $Players, [long] $From, [long] $To, [switch] $WithTeams)
 
-    if ($From -gt $Match.End) {
-        return "The match was over by then: it ended at $(ConvertTo-MatchClock $Match.End)."
+    $logEnd = Get-LogEnd -Match $Match -Time $From
+
+    if ($logEnd) {
+        return $logEnd
     }
 
     $byNumber = @{}
@@ -1142,12 +1172,13 @@ function Get-AttackerKind {
     param([string] $Type)
 
     switch -Regex ($Type) {
-        '^Hero_'     { return 'heroes' }
-        '^Building_' { return 'a tower' }
-        '^Creep_'    { return 'lane creeps' }
-        '^Neutral_'  { return 'neutral creeps' }
-        '^unseen$'   { return 'somebody the bot did not see' }
-        default      { return 'something else' }
+        '^Hero_'         { return 'heroes' }
+        '^Building_'     { return 'a tower' }
+        '^Creep_'        { return 'lane creeps' }
+        '^Neutral_'      { return 'neutral creeps' }
+        '^(Pet|Gadget)_' { return 'summoned creatures' }
+        '^unseen$'       { return 'somebody the bot did not see' }
+        default          { return 'something else' }
     }
 }
 
@@ -1191,7 +1222,7 @@ function Get-Mistakes {
             'creep' {
                 $row.Kind = $loss.Taker -eq 'teammate' ? 'teammate' : 'creep'
                 $row.Cause = $lossReasons[$loss.Reason].Cause
-                $row.By = @{ enemy = 'an enemy hero'; denier = 'an enemy hero with a deny'; teammate = 'a teammate'; tower = 'a tower'; creeps = 'other creeps'; unknown = 'nobody that the log tells' }[$loss.Taker]
+                $row.By = @{ enemy = 'an enemy hero'; denier = 'an enemy hero with a deny'; teammate = 'a teammate'; tower = 'a tower'; creeps = 'other creeps'; unknown = 'somebody that the log does not tell' }[$loss.Taker]
                 # A Hit That Was Given Up, Or May Have Been, Would Not Have Come At All
                 $row.Late = $loss.IsGivenUp -or $loss.Reason -eq 'unplanned' ? $null : [Math]::Max(0, $loss.Late)
                 $row.Before = $intentions["$($loss.Plan)"] ?? 'something that the log does not tell'
@@ -1421,7 +1452,7 @@ function Get-Scene {
 
     if (-not $isPlanTold) {
         # The Picture Has The Plan, But Not What Spoke For It
-        "--     At $(ConvertTo-MatchClock $picture.Time): It was set on $(Get-SceneCreepPhrase -Match $Match -Choice $plan -Type "$targetName" -Number $target). The log does not say why, because it was changing its mind too often."
+        "--     At $(ConvertTo-MatchClock $picture.Time): It was set on $(Get-SceneCreepPhrase -Match $Match -Choice $plan -Type "$targetName" -Number $target). The log does not say why, because it wanted this only for a moment, or was changing its mind."
     }
 
     foreach ($subject in 'creep', 'place', 'health', 'way') {

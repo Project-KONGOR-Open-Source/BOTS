@@ -80,7 +80,7 @@ DECISION time:146000 player:0 hero:"Hero_Frosty" creep none refused:none health:
 DECISION time:150000 player:2 hero:"Hero_Predator" health home expected:200 worth:100 health:200/800
 DECISION time:150000 player:2 hero:"Hero_Predator" way straight cost:death health:200/800
 DECISION time:151100 player:2 hero:"Hero_Predator" hindered stunned held:1600
-DECISION time:151100 player:2 hero:"Hero_Predator" mistake death hurt:Hero_Magmar,200 health:0/800
+DECISION time:151100 player:2 hero:"Hero_Predator" mistake death hurt:Hero_Magmar,200;Pet_Magmar_Ability4_Other,60;Gadget_Magmar_Ability2,40 health:0/800
 DECISION time:165000 player:2 hero:"Hero_Predator" health healthy weighed:no health:800/800
 DECISION time:170000 player:2 hero:"Hero_Predator" health flee weighed:no health:100/800
 DECISION time:170000 player:2 hero:"Hero_Predator" way straight cost:0 health:100/800
@@ -91,7 +91,7 @@ DECISION time:171600 player:2 hero:"Hero_Predator" mistake death hurt:Hero_Magma
 DECISION time:179200 player:0 hero:"Hero_Frosty" health home expected:100 worth:200 health:100/600
 DECISION time:179200 player:0 hero:"Hero_Frosty" way straight cost:death health:100/600
 DECISION time:180400 player:0 hero:"Hero_Frosty" hindered stunned held:800
-DECISION time:180900 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,100 health:0/600
+DECISION time:180900 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,100;Pet_PuzzleBox_Melee,20 health:0/600
 DECISION time:185000 player:2 hero:"Hero_Predator" health healthy weighed:no health:800/800
 DECISION time:190000 player:0 hero:"Hero_Frosty" health healthy weighed:no health:600/600
 DECISION time:192000 player:0 hero:"Hero_Frosty" creep take#301 creeps:Creep_HellbourneMelee,120,560,107,0,1000 health:600/600
@@ -114,3 +114,7 @@ DECISION time:220000 player:0 hero:"Hero_Frosty" health flee weighed:no health:6
 DECISION time:220000 player:0 hero:"Hero_Frosty" way straight cost:death health:60/600
 DECISION time:220000 player:0 hero:"Hero_Frosty" hindered stunned held:1000
 DECISION time:220100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,60 health:0/600
+DECISION time:226000 player:2 hero:"Hero_Predator" health healthy weighed:no health:800/800
+DECISION time:230000 player:2 hero:"Hero_Predator" health home expected:200 worth:100 health:200/800
+DECISION time:230000 player:2 hero:"Hero_Predator" way straight cost:0 health:200/800
+DECISION time:230000 player:2 hero:"Hero_Predator" creep home

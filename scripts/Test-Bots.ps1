@@ -120,7 +120,8 @@ function Get-ExplanationProblem {
         # A Time In The Name Is The One From Which On The Match Is Told, Such As "3-25" For 3:25, Or The One Of A Scene, With The Hero Behind It
         $name, $kind, $time, $hero = $file.BaseName -split '\.'
         $time = $time -replace '-', ':'
-        $logPath = Join-Path $explanationsFolder "$name.bots.log"
+        # A Summary Can Also Count All Logs Of A Folder
+        $logPath = $name -eq 'all' ? $explanationsFolder : (Join-Path $explanationsFolder "$name.bots.log")
         $expected = @(Get-Content -LiteralPath $file.FullName)
 
         if ($kind -eq 'scene') {

@@ -71,12 +71,19 @@ if ($logPaths.Count -eq 0) {
 }
 
 $heroCount = 0
+$logEnds = [System.Collections.Generic.List[string]]::new()
 
 $mistakes = foreach ($path in $logPaths) {
     # Every Match Server Writes Into Folders With The Same Names, Which Tell No Match From Another
     $match = Read-BotMatch -LogPath $path -Name ($path -eq $folder ? '' : [System.IO.Path]::GetRelativePath($folder, $path) -replace '([\\/]server[\\/]logs[\\/]game_\d+)?\.bots\.log$', '')
     $writers = @(Find-Player -Match $match -Name $Hero -Optional:($logPaths.Count -gt 1))
     $heroCount += $writers.Count
+    $logEnd = Get-LogEnd -Match $match -Time $firstTime
+
+    if ($logEnd) {
+        $logEnds.Add($logEnd)
+        continue
+    }
 
     Get-LogGap -Match $match | Write-Warning
     Get-Mistakes -Match $match -Players $writers -From $firstTime -To $lastTime
@@ -86,4 +93,9 @@ if ($Hero -and $heroCount -eq 0) {
     throw "No Bot Named ""$Hero"" Wrote Decisions In Any Of The $($logPaths.Count) Matches In ""$LogPath"""
 }
 
-Get-MistakeSummary -Mistakes $mistakes
+$logEnds
+
+# Where No Log Goes On Until Then, Nobody Knows Whether Anything Went Wrong
+if ($logEnds.Count -lt $logPaths.Count) {
+    Get-MistakeSummary -Mistakes $mistakes
+}
