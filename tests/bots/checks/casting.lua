@@ -246,6 +246,15 @@ local function StartUse(own, ability)
     end)
 end
 
+-- Returns Whether The Hero Winds Something Up, And Whether It Is Still Busy With It After The Moment Of The Effect
+local function GetWindUp(own)
+    local behaviour = own.hero:GetBehavior()
+    local actionState = behaviour ~= nil and behaviour:IsValid() and behaviour:GetCastingActionState() or nil
+    local isActive = actionState ~= nil and actionState:IsActive()
+
+    return isActive and not actionState:IsCompleted(), isActive and actionState:IsCompleted()
+end
+
 -- Has The Hero Look To The East, As It Does Not After Its Last Use, Or To The West
 local function LookEast(own, isWest)
     Testing.OrderMove(own.entityID, arena.x + (isWest and -5 or 5), arena.y)
@@ -1591,14 +1600,15 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.A_Use_Waits_For_What_The_Hero_Winds_Up_Before_It()
-    -- The Hero, What It Winds Up, What It Uses After That, Which Leaves It Alone Or Not, And How Far It Is Pushed Then; One Winds Up For Longer Than A Use Has To Begin
+    -- The Hero, What It Winds Up, What It Uses After That, Which Leaves It Alone Or Not, How Far It Is Pushed Then, And Whether It Only Uses That When The First Is "done"; One Winds Up For Longer Than A Use Has To Begin
     for _, case in ipairs({
         { 'Hero_Frosty', 'Ability_Frosty2', 'Item_BarrierIdol' },
         { 'Hero_Frosty', 'Ability_Frosty2', 'Ability_Frosty1' },
         { 'Hero_Soulstealer', 'Ability_Soulstealer4', 'Item_Immunity' },
-        { 'Hero_Frosty', 'Ability_Frosty2', 'Ability_Frosty1', 1000 }
+        { 'Hero_Frosty', 'Ability_Frosty2', 'Ability_Frosty1', 1000 },
+        { 'Hero_Frosty', 'Ability_Frosty1', 'Ability_Frosty2', 400, true }
     }) do
-        local heroName, formerName, usedName, pushDistance = unpack(case)
+        local heroName, formerName, usedName, pushDistance, isAfterwards = unpack(case)
         local what = ' of ' .. usedName .. ' ends after ' .. formerName .. ' and a push by ' .. tostring(pushDistance)
         local own, enemies = Begin(heroName)
         local former = FindAbility(own, formerName)
@@ -1610,15 +1620,19 @@ function checks.A_Use_Waits_For_What_The_Hero_Winds_Up_Before_It()
         Testing.Stun(watcherID, 60000)
         Meet(enemies, { At(-300, 0) })
         LookEast(own)
-        StartUse(own, former)
-        WaitSteps(1)
+
+        local use = StartUse(own, former)
+
+        if isAfterwards then
+            Follow(own, use)
+            Expect('whether the hero is still busy with the former when the use' .. what, select(2, GetWindUp(own)), true)
+        else
+            WaitSteps(1)
+        end
 
         local ending, reason = Follow(own, Ask(own, used)[1], function()
-            local behaviour = own.hero:GetBehavior()
-            local actionState = behaviour ~= nil and behaviour:IsValid() and behaviour:GetCastingActionState()
-
-            -- From The First Step Of Its Own Wind-Up On, The Game Takes A Use At A Place From Anywhere
-            if pushDistance ~= nil and not former:CanActivate() and actionState and actionState:IsActive() and not actionState:IsCompleted() then
+            -- From The First Step Of Its Own Wind-Up On, The Game Takes A Use At A Place From Anywhere, And One On A Unit From A Bit Farther Away
+            if pushDistance ~= nil and not former:CanActivate() and GetWindUp(own) then
                 Testing.SetPosition(own.entityID, arena.x + pushDistance, arena.y)
                 pushDistance = nil
             end

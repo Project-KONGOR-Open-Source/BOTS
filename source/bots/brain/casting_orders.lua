@@ -383,7 +383,7 @@ function casting.Cast(use)
 
     local _, isWindingUp, isTooLate = GetActivity(making.context.user)
 
-    making.waits = isWindingUp or isTooLate
+    making.waits, making.wasTooLate = isWindingUp or isTooLate, isTooLate
     use.state = 'casting'
 
     return 'casting'
