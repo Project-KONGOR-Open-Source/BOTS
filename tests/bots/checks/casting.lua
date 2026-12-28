@@ -1456,26 +1456,73 @@ function checks.A_Use_Breaks_Off_What_The_Hero_Channels()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
-function checks.A_Switch_Leaves_Alone_What_The_Hero_Does()
-    local own, enemies = Begin('Hero_Devourer')
-    local switch = FindAbility(own, 'Ability_Devourer2')
+function checks.Only_What_Breaks_Off_A_Channel_Ends_Its_Use()
+    local own, enemies, items
 
-    for _, name in ipairs({ 'Ability_Devourer4', 'Item_HomecomingStone' }) do
+    local function Find(name)
+        if name:find('^Item') == nil then
+            return FindAbility(own, name)
+        end
+
+        -- There Is No Room For One More Each Time
+        items[name] = items[name] ~= nil and items[name]:IsValid() and items[name] or FindGivenItem(own, name)
+
+        return items[name]
+    end
+
+    -- The Hero, What It Uses, What It Uses Meanwhile And When, Whether That Leaves The First Alone, And What Changes It Before
+    for _, case in ipairs({
+        { 'Hero_Devourer', 'Ability_Devourer4', 'Ability_Devourer2', 20, true },
+        { 'Hero_Devourer', 'Item_HomecomingStone', 'Ability_Devourer2', 20, true },
+        { 'Hero_Devourer', 'Ability_Devourer4', 'Item_Immunity', 1, true },
+        { 'Hero_Devourer', 'Ability_Devourer4', 'Item_Freeze', 1, false },
+        { 'Hero_Frosty', 'Ability_Frosty4', 'Item_Immunity', 20, true },
+        { 'Hero_Frosty', 'Ability_Frosty4', 'Item_BarrierIdol', 20, true },
+        { 'Hero_Frosty', 'Ability_Frosty4', 'Item_Freeze', 20, false },
+        { 'Hero_Frosty', 'Ability_Frosty2', 'Item_Immunity', 1, true },
+        { 'Hero_Frosty', 'Ability_Frosty2', 'Item_Immunity', 5, true },
+        { 'Hero_Yogi', 'Item_HomecomingStone', 'Ability_Yogi4', 20, false },
+        { 'Hero_Yogi', 'Item_HomecomingStone', 'Ability_Yogi1', 20, false },
+        { 'Hero_Yogi', 'Item_HomecomingStone', 'Ability_Yogi1', 20, true, 'Yogi_BoobooAlive' }
+    }) do
+        local heroName, usedName, otherName, otherStep, leavesAlone, modifierKey = unpack(case)
+        local what = ' of ' .. usedName .. ' with ' .. otherName .. ' in step ' .. otherStep .. ' and ' .. tostring(modifierKey)
+
+        if own == nil or own.hero:GetTypeName() ~= heroName then
+            own, enemies = Begin(heroName)
+            items = {}
+        end
+
         Put(own, arena)
+        Testing.ClearStates(own.entityID)
 
-        local ability = name:find('^Item') and FindGivenItem(own, name) or FindAbility(own, name)
+        local used, other = Find(usedName), Find(otherName)
 
-        Meet(enemies, { At(150, 0) })
+        if modifierKey ~= nil then
+            Testing.SetPersistentModifier(own.entityID, modifierKey)
+        end
 
-        local wasOn = switch:IsAutoCasting()
-        local ending, reason = Follow(own, StartUse(own, ability), function(step)
-            if step == 20 then
-                object.orders.Give('OrderAbility', switch)
+        Testing.Refresh(own.entityID)
+        Meet(enemies, { At(-150, 0) })
+        LookEast(own)
+
+        local wasOn, count = other:IsAutoCasting()
+        local ending, reason = Follow(own, StartUse(own, used), function(step)
+            if step == otherStep then
+                count = object.orders.count
+                Expect('whether the other can be used in the middle' .. what, other:CanActivate(), true)
+                object.orders.Give(otherName:find('^Item') and 'OrderItem' or 'OrderAbility', other)
+                count = object.orders.count - count
             end
         end)
 
-        Expect('how the use of ' .. name .. ' ends when something is switched meanwhile', ending .. ' ' .. tostring(reason), 'done nil')
-        Expect('whether it was switched during ' .. name, switch:IsAutoCasting(), not wasOn)
+        Expect('how the use ends' .. what, ending .. ' ' .. tostring(reason), leavesAlone and 'done nil' or 'failed otherOrder')
+        Expect('how many orders count in the middle' .. what, count, leavesAlone and 0 or 1)
+
+        -- In The Other Cases, The End Of The Channel Shows It, And A Wind-Up Comes First
+        if leavesAlone then
+            WaitFor(otherName .. ' to be used in the middle' .. what, 1, function() return other:IsAutoCasting() ~= wasOn or not other:CanActivate() end)
+        end
     end
 end
 

@@ -9,9 +9,9 @@ local brain = object.brain
 
 runfile '/bots/brain/levels.lua'
 runfile '/bots/brain/map.lua'
-runfile '/bots/brain/orders.lua'
 runfile '/bots/brain/attack.lua'
 runfile '/bots/brain/knowledge.lua'
+runfile '/bots/brain/orders.lua'
 runfile '/bots/brain/sight.lua'
 runfile '/bots/brain/forecast.lua'
 runfile '/bots/brain/casting.lua'

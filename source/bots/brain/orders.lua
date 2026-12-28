@@ -4,11 +4,24 @@ local object = getfenv(0).object
 
 object.orders = { count = 0 }
 
-local orders = object.orders
+local orders, shared = object.orders, object.knowledge.shared
 
--- Gives An Order By The Function Of The Bot With This Name, And Counts It In "count"; A Switch Does Not Count, Because It Leaves Alone What The Hero Does
+-- Returns Whether The Order To Use An Ability Or An Item Lets What The Hero Does Go On, A Channel Included, As The Definition Says With The Modifiers That Hold
+function orders.LeavesAlone(ability)
+    local function Holds(modifier)
+        return modifier.attributes.key ~= nil and ability:HasModifierKey(modifier.attributes.key)
+    end
+
+    local attributes = shared.ApplyModifiers(shared.GetDefinition(ability:GetTypeName()), Holds).attributes
+
+    return attributes.frontqueue == 'true' and attributes.noninterrupting == 'true' and attributes.nobreakchannel == 'true'
+end
+
+-- Gives An Order By The Function Of The Bot With This Name, And Counts It In "count" Unless It Leaves The Hero Alone
 function orders.Give(name, target, ...)
-    if name ~= 'OrderAbility' and name ~= 'OrderItem' or object.knowledge.GetUse(target) ~= 'toggle' then
+    local isUse = name:find('^OrderAbility') ~= nil or name:find('^OrderItem') ~= nil
+
+    if not isUse or not orders.LeavesAlone(target) then
         orders.count = orders.count + 1
     end
 
