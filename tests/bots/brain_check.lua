@@ -398,7 +398,7 @@ local function EndCheck(result)
 
     BrainCheck.replaced = {}
     BrainCheck.running, BrainCheck.thinkerID = nil, BrainCheck.playerID
-    Echo('BOT CHECK ' .. result)
+    Echo('BOT CHECK ' .. BrainCheck.frameCount * object.attack.stepLength .. ' ' .. result)
 end
 
 -- Runs The Present Check Up To Where It Waits For The Next Frame
@@ -410,6 +410,8 @@ function BrainCheck.RunChecks()
             return
         end
 
+        BrainCheck.frameCount = 0
+
         if checks[BrainCheck.name] == nil then
             EndCheck('FAIL ' .. BrainCheck.name .. ': its file does not put it into "object.checks"')
 
@@ -417,6 +419,11 @@ function BrainCheck.RunChecks()
         end
 
         BrainCheck.running = coroutine.create(checks[BrainCheck.name])
+    end
+
+    -- The Wait For The Match To Begin Is Not The Doing Of The First Check, And A Scene Turns The Clock Of The Match Forward
+    if HoN.GetMatchTime() > 0 then
+        BrainCheck.frameCount = BrainCheck.frameCount + 1
     end
 
     local succeeded, reason = coroutine.resume(BrainCheck.running)

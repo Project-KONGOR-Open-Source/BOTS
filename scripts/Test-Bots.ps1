@@ -177,13 +177,15 @@ function Get-MatchResult {
     $console = Read-ServerLog -LogsPath $Server.LogsPath -Filter 'Slave*.log'
 
     $reports = foreach ($name in $Server.Checks) {
-        $report = [regex]::Match($console, "BOT CHECK (?:(?<passed>PASS) $name|FAIL ${name}: (?<reason>.*?))\r?\n")
+        $report = [regex]::Match($console, "BOT CHECK (?<duration>\d+) (?:(?<passed>PASS) $name|FAIL ${name}: (?<reason>.*?))\r?\n")
 
         [pscustomobject] @{
             Name        = $name
             HasReported = $report.Success
             HasPassed   = $report.Groups['passed'].Success
             Reason      = $report.Success ? $report.Groups['reason'].Value : 'It Never Reported'
+            # In Seconds Of The Match
+            Duration    = $report.Success ? [int] $report.Groups['duration'].Value / 1000 : 0
         }
     }
 
@@ -198,7 +200,7 @@ function Get-MatchResult {
         }
 
         elseif ($Server.Clock.Elapsed.TotalSeconds -ge $TimeLimitSeconds) {
-            $problems = @("The Match Reached Its Limit Of $TimeLimitSeconds Seconds")
+            $problems = @("The Match Reached Its Limit Of $TimeLimitSeconds Seconds, Which ""-TimeLimitSeconds"" Sets")
         }
 
         else {
@@ -248,22 +250,29 @@ $copyScript = Join-Path $PSScriptRoot 'Copy-Bots-To-Match-Server.ps1'
 $serversFolder = Join-Path ([System.IO.Path]::GetTempPath()) "bot-checks-$(Get-Date -Format 'yyyyMMdd-HHmmss')-$PID"
 $servers = [System.Collections.Generic.List[object]]::new()
 $outcomes = [System.Collections.Generic.List[object]]::new()
+$allReports = [System.Collections.Generic.List[object]]::new()
+$failures = [System.Collections.Generic.List[string]]::new()
+$filePassCount = 0
 $nextMatch = 1
-$failures = 0
 
 if ($chosenFileChecks) {
     Write-Output 'The Files'
 }
 
 foreach ($name in $chosenFileChecks) {
-    $problems = @(& $fileChecks[$name])
-    $failures += $problems.Count
-    $problems.Count -eq 0 ? "    PASS $name" : ($problems | ForEach-Object { "    FAIL ${name}: $_" })
+    $problems = @(& $fileChecks[$name] | ForEach-Object { "    FAIL ${name}: $_" })
+    $problems | ForEach-Object { $failures.Add($_) }
+    $filePassCount += $problems.Count -eq 0 ? 1 : 0
+    $problems.Count -eq 0 ? "    PASS $name" : $problems
 }
 
 # Only A Check Of The Files Was Asked For, So No Match Server Has To Be Touched
 if ($groups.Count -eq 0) {
-    exit ($failures -gt 0 ? 1 : 0)
+    exit ($failures.Count -gt 0 ? 1 : 0)
+}
+
+if ($Shuffle) {
+    Write-Output "The Order Is Random, And ""-Seed $Seed"" Plays It Again"
 }
 
 # A Folder That Somebody Else Put There Ends The Run Here, Before Anything Has To Be Taken Away Again
@@ -311,28 +320,43 @@ try {
             Stop-MatchServer -Server $server
             $servers.Remove($server) | Out-Null
 
-            $newFailures = $result.Problems.Count + @($result.Reports | Where-Object HasPassed -eq $false).Count
-            $failures += $newFailures
+            $lines = @(
+                $result.Reports | ForEach-Object { $_.HasPassed ? "    PASS $($_.Name)" : "    FAIL $($_.Name): $($_.Reason)" }
+                $result.Problems | ForEach-Object { "    ERROR $_" }
+            )
+            $newFailures = @($lines | Where-Object { $_ -notlike '    PASS *' })
+            $newFailures | ForEach-Object { $failures.Add($_) }
+            $result.Reports | ForEach-Object { $allReports.Add($_) }
 
-            if ($ScenePath -and $newFailures -eq 0) {
-                $outcomes.Add((Get-SceneOutcome -Text $scene -Match (Read-BotMatch -LogPath (Get-ChildItem -LiteralPath $server.LogsPath -Filter '*.bots.log').FullName)))
+            if ($ScenePath -and $newFailures.Count -eq 0) {
+                $botsLog = Get-ChildItem -LiteralPath $server.LogsPath -Filter '*.bots.log'
+
+                if (-not $botsLog) {
+                    throw 'This Match Server Did Not Write What The Bots Decided, So There Is Nothing To Compare. It Writes That Only While "sv_botDecisionLog" And "sv_autosaveGameLog" Are On, And An Old One Cannot'
+                }
+
+                $outcomes.Add((Get-SceneOutcome -Text $scene -Match (Read-BotMatch -LogPath $botsLog.FullName)))
                 continue
             }
 
             Write-Output $server.Settings
-            $result.Reports | ForEach-Object { $_.HasPassed ? "    PASS $($_.Name)" : "    FAIL $($_.Name): $($_.Reason)" }
-            $result.Problems | ForEach-Object { "    ERROR $_" }
+            $lines
         }
     }
 
     if ($outcomes.Count -gt 0) {
         Get-SceneComparison -Text $scene -Outcomes $outcomes
     }
+
+    elseif ($allReports.Count -gt 10) {
+        Write-Output '' 'The Checks That Took The Longest, In Seconds Of The Match'
+        $allReports | Sort-Object Duration -Descending -Top 10 | ForEach-Object { "    $($_.Duration.ToString('0.0', [cultureinfo]::InvariantCulture)) $($_.Name)" }
+    }
 }
 
 catch {
     # The Logs May Say Why The Tool Itself Could Not Go On; Ctrl+C Does Not Run This Block
-    $failures++
+    $failures.Add("    ERROR $($_.Exception.Message)")
     throw
 }
 
@@ -344,7 +368,7 @@ finally {
     & $copyScript -MatchServerPath $MatchServerPath -Remove | Out-Null
 
     # The Logs Are Only Of Use When They Can Say Why Something Failed
-    if ($failures -eq 0 -and (Test-Path -LiteralPath $serversFolder)) {
+    if ($failures.Count -eq 0 -and (Test-Path -LiteralPath $serversFolder)) {
         Remove-Item -LiteralPath $serversFolder -Recurse
     }
 
@@ -354,6 +378,15 @@ finally {
     }
 }
 
-if ($failures -gt 0) {
+if (-not $ScenePath) {
+    $passCount = $filePassCount + @($allReports | Where-Object HasPassed).Count
+    $errorCount = @($failures -like '    ERROR *').Count
+    $order = $Shuffle ? ", In The Order Of ""-Seed $Seed""" : ''
+
+    Write-Output '' "$passCount Passed, $($failures.Count - $errorCount) Failed, $errorCount Errors$order"
+    $failures
+}
+
+if ($failures.Count -gt 0) {
     exit 1
 }
