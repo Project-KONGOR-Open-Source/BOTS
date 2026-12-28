@@ -1,10 +1,13 @@
-Deaths: 3
-    1: killed by heroes after it had set out for home too late
-        What They Had Decided Before: going home with less than a quarter of its health left (once)
-        When: Glacius (Legion) At 1:17
-    1: killed by heroes on its way home
+Deaths: 8
+    4: killed by heroes after it had decided to go home, but could not move for most or all of the time left
+        What They Had Decided Before: going home with a quarter to a half of its health left (2 times), running home with less than a quarter of its health left (2 times)
+        When: Glacius (Legion) At 3:40; Predator (Legion) At 1:31, 2:31, 2:51
+    2: killed by heroes after it had decided too late to go home
+        What They Had Decided Before: going home with less than a quarter of its health left (2 times)
+        When: Glacius (Legion) At 1:17, 3:00
+    1: killed by heroes after it had decided to go home, but before it got there
         What They Had Decided Before: going home with a quarter to a half of its health left (once)
-        When: Predator (Legion) At 1:31
+        When: Predator (Legion) At 3:20
     1: killed by heroes while it could not attack
         What They Had Decided Before: not to go home (once)
         When: Glacius (Legion) At 1:41

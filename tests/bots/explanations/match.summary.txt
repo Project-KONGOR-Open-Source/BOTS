@@ -1,10 +1,10 @@
 Deaths: 2
-    1: killed by heroes after it had set out for home too late
-        What They Had Decided Before: running home with less than a quarter of its health left (once)
-        When: Witch Slayer (Legion) At 5:58
-    1: killed by heroes on its way home
+    1: killed by heroes after it had decided to go home, but before it got there
         What They Had Decided Before: going home with less than a quarter of its health left (once)
         When: Flint Beastwood (Legion) At 5:47
+    1: killed by heroes after it had decided too late to go home
+        What They Had Decided Before: running home with less than a quarter of its health left (once)
+        When: Witch Slayer (Legion) At 5:58
 Creeps That The Bots Meant To Take And Lost: 4
     2: an enemy hero took it during the bot's own swing (half of the bots' own hits were at least 0.75 seconds late)
         What They Had Decided Before: hitting another creep (once), taking this creep next (once)

@@ -34,3 +34,8 @@ KILL time:141000 x:1000 y:1000 z:128 player:1 team:2 target:"Creep_LegionMelee" 
 KILL time:142000 x:1100 y:1000 z:128 team:2 target:"Creep_LegionMelee" attacker:"Creep_HellbourneMelee" lane:"middle"
 KILL time:142000 x:1001 y:1000 z:128 player:1 team:2 target:"Creep_LegionMelee" attacker:"Hero_Magmar" lane:"middle"
 KILL time:142300 x:1000 y:1000 z:128 team:2 target:"Creep_LegionMelee" attacker:"Building_HellbourneTower" lane:"middle"
+KILL time:151050 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Predator" attacker:"Hero_Magmar" owner:2
+KILL time:171500 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Predator" attacker:"Hero_Magmar" owner:2
+KILL time:180800 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+KILL time:200500 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Predator" attacker:"Hero_Magmar" owner:2
+KILL time:220000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0

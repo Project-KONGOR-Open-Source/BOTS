@@ -26,7 +26,7 @@ $lossReasons = @{
     unplanned   = @{ Sentence = 'It had not begun a swing at it, and this log does not tell whether it still meant to.'; Cause = 'before the bot began a swing at it, and the log does not tell whether it still meant to' }
 
     # What The Brain Had Found Against The Creep When The Bot Gave It Up
-    home        = @{ Sentence = 'It was going home, and left the creeps alone.'; Cause = 'after the bot had decided to go home' }
+    home        = @{ Sentence = 'It wanted to go home, and left the creeps alone.'; Cause = 'after the bot had decided to go home' }
     late        = @{ Sentence = 'It had given this one up, because it expected the creep to be dead before its own hit could land.'; Cause = 'after the bot had seen that its own hit would come too late' }
     strong      = @{ Sentence = 'It had given this one up, because it no longer expected the creep to get weak enough soon.'; Cause = 'after the bot had seen that it would not get weak enough soon' }
     danger      = @{ Sentence = 'It had given this one up, because the creep would have cost more than it brings.'; Cause = 'after the bot had found that it cost more than it brought' }
@@ -39,6 +39,13 @@ $lossReasons = @{
     away        = @{ Sentence = 'It had given this one up, because the creep was too far away, or out of its sight.'; Cause = 'after it had got out of the reach or the sight of the bot' }
     unknown     = @{ Sentence = 'It had given this one up, because it could not tell how the health of the creep would go on.'; Cause = 'after the bot could no longer tell how its health would go on' }
     untold      = @{ Sentence = 'It had given this one up, but this log does not tell why.'; Cause = 'after the bot had given it up, for a reason that the log does not tell' }
+}
+
+# Why A Hero That Had Decided To Go Home Did Not Get Away, As A Part Of A Sentence About Many Deaths
+$retreatReasons = @{
+    held   = 'after it had decided to go home, but could not move for most or all of the time left'
+    late   = 'after it had decided too late to go home'
+    caught = 'after it had decided to go home, but before it got there'
 }
 
 # What A Bot Meant To Do When It Lost A Creep
@@ -505,7 +512,7 @@ function Get-CreepSentence {
     switch ($Decision.Choice) {
         'none'   { return Get-RefusalSentence -Match $Match -Decision $Decision }
         'unable' { return Get-InabilitySentence -Decision $Decision }
-        'home'   { return 'leaves the creeps alone on its way home.' }
+        'home'   { return 'leaves the creeps alone, because it wants to go home.' }
     }
 
     $creeps = @(Get-Rows -Text $Decision.Text -Name 'creeps')
@@ -604,8 +611,8 @@ function Get-HealthSentence {
     switch -Regex ($Decision.Choice) {
         '^healthy$' { return 'has nearly all of its health, and thinks neither of an item nor of the way home.' }
         '^stay$'    { return "does not go home$($null -ne $worth ? ", because that would cost it $(Format-Worth ([Math]::Max(0, -$worth))) more than the health is worth: it expects to have $health" : '')." }
-        '^home$'    { return "goes home, because that is worth $(Format-Worth $worth) more than to stay with $health." }
-        '^flee$'    { return 'runs home, because it expects to die at every place that it has looked at.' }
+        '^home$'    { return "wants to go home, because that is worth $(Format-Worth $worth) more than to stay with $health." }
+        '^flee$'    { return 'wants to run home, because it expects to die at every place that it has looked at.' }
         '^use#(.*)' { return "wants to use its $(Split-Name $Matches[1]), which gives back $healed health and is worth $(Format-Worth (ConvertTo-Number $itemWorth)): it expects to have $health." }
         default     { return "decides ""$($Decision.Choice)"" about its health." }
     }
@@ -615,7 +622,7 @@ function Get-HealthSentence {
 function Get-WaySentence {
     param([object] $Decision)
 
-    $way = $Decision.Choice -eq 'around' ? 'goes home around the danger' : 'goes straight home'
+    $way = $Decision.Choice -eq 'around' ? 'wants to go home around the danger' : 'wants to go straight home'
 
     switch (Get-Field -Text $Decision.Text -Name 'cost') {
         'unknown' { return "$way, because it is chased, and every other way leads back." }
@@ -713,7 +720,28 @@ function Find-Decision {
     }
 }
 
-# Returns Since When A Hero That Died Had Been On Its Way Home, As The Decision To Go, And Whether That Was Too Late To Get Away, Or Nothing If It Had Not Set Out
+# Returns What Hindered A Hero, From When To When, And Whether It Kept The Hero From Walking
+function Get-Hindrance {
+    param([object] $Decision)
+
+    $names = $Decision.Choice -split ','
+
+    return [pscustomobject] @{
+        Names           = $names
+        Start           = $Decision.Time
+        End             = $Decision.Time + [long] (Get-Field -Text $Decision.Text -Name 'held')
+        PreventsWalking = 'stunned' -in $names -or 'immobilised' -in $names
+    }
+}
+
+# Returns All That Hindered A Hero For Some Of The Time Between Two Times
+function Find-Hindrance {
+    param([object] $Match, [int] $PlayerNumber, [long] $From, [long] $To)
+
+    return $Match.DecisionsBySubject["$PlayerNumber hindered"] | Where-Object { $_ } | ForEach-Object { Get-Hindrance -Decision $_ } | Where-Object { $_.Start -lt $To -and $_.End -gt $From }
+}
+
+# Returns When A Hero That Died Had Decided To Go Home, As That Decision, For How Much Of The Time Until Its Death It Could Move, And What Kept It From Getting Away, Or Nothing If It Had Not Decided So
 function Get-Retreat {
     param([object] $Match, [int] $PlayerNumber, [long] $DeathTime)
 
@@ -735,18 +763,17 @@ function Get-Retreat {
     $duration = $DeathTime - $start.Time
     $isDeadly = $way -and (Get-Field -Text $way.Text -Name 'cost') -eq 'death'
 
-    return [pscustomobject] @{ Start = $start; Duration = $duration; IsDeadly = $isDeadly; IsTooLate = $isDeadly -or $duration -le $latestRetreat }
-}
+    # A Hero That Decides At The Very Moment Of Its Death Has No Time Left, But Can Have Been Unable To Move Before
+    $holds = @(Find-Hindrance -Match $Match -PlayerNumber $PlayerNumber -From ($duration -gt 0 ? $start.Time : $DeathTime - 1) -To $DeathTime | Where-Object PreventsWalking)
+    $isHeld = $holds.Count -gt 0
+    $freeTime = $duration - ($holds | ForEach-Object { [Math]::Min($_.End, $DeathTime) - [Math]::Max($_.Start, $start.Time) } | Measure-Object -Sum).Sum
 
-# Returns What Hindered A Hero, And From When To When
-function Get-Hindrance {
-    param([object] $Decision)
+    # The First Of These That Holds Is What Somebody Would Have To Change
+    $reason = $isHeld -and ($duration -eq 0 -or $freeTime * 2 -lt $duration) ? 'held'
+        : $isDeadly -or $duration -le $latestRetreat ? 'late'
+        : 'caught'
 
-    return [pscustomobject] @{
-        Names = $Decision.Choice -split ','
-        Start = $Decision.Time
-        End   = $Decision.Time + [long] (Get-Field -Text $Decision.Text -Name 'held')
-    }
+    return [pscustomobject] @{ Start = $start; Duration = $duration; IsDeadly = $isDeadly; IsHeld = $isHeld; FreeTime = $freeTime; Reason = $reason }
 }
 
 # Returns What Has Kept A Hero From Acting As It Likes, And For How Long, Or Nothing If It Has Died Of The Same Blow
@@ -768,7 +795,7 @@ function Get-HindranceSentence {
 function Get-LastHindrancePhrase {
     param([object] $Match, [int] $PlayerNumber, [long] $DeathTime)
 
-    $hindrances = @($Match.DecisionsBySubject["$PlayerNumber hindered"] | Where-Object { $_ } | ForEach-Object { Get-Hindrance -Decision $_ } | Where-Object { $_.Start -lt $DeathTime -and $_.End -gt $DeathTime - $lastSeconds * 1000 })
+    $hindrances = @(Find-Hindrance -Match $Match -PlayerNumber $PlayerNumber -From ($DeathTime - $lastSeconds * 1000) -To $DeathTime)
 
     if ($hindrances.Count -eq 0) {
         return ''
@@ -890,8 +917,12 @@ function Get-MistakeSentence {
             }
 
             $since = $retreat.Duration -gt 0 ? "$(Format-Seconds $retreat.Duration -Exact) before its death" : 'at the moment of its death'
+            $freeTime = "$(Format-Seconds $retreat.FreeTime -Exact) of that time"
+            $outcome = $retreat.Reason -eq 'held' ? ($retreat.FreeTime -gt 0 ? ", but could move for only $freeTime" : ', but could not move any more')
+                : "$($retreat.Reason -eq 'late' ? ', which was too late' : '')$($retreat.IsHeld ? ", and could move for $freeTime" : '')"
 
-            return "$damage It set out for home $since$($retreat.IsDeadly ? ', when it already expected to die on the way' : '')$($retreat.IsTooLate ? ', which was too late' : '').$hindrance"
+            # The Log Tells What The Hero Decided, And Not Whether It Got Anywhere
+            return "$damage It decided to go home $since$($retreat.IsDeadly ? ', when it already expected to die on the way' : '')$outcome.$hindrance"
         }
 
         default {
@@ -1114,7 +1145,7 @@ function Get-Mistakes {
                 $retreat = Get-Retreat -Match $Match -PlayerNumber $player.Number -DeathTime $time
                 $creepChoice, $placeChoice = 'creep', 'place' | ForEach-Object { "$((Find-Decision -Match $Match -PlayerNumber $player.Number -Subject $_ -Time $time).Choice)" }
 
-                $doing = $retreat ? ($retreat.IsTooLate ? 'after it had set out for home too late' : 'on its way home')
+                $doing = $retreat ? $retreatReasons[$retreat.Reason]
                     : $creepChoice -match '#' ? 'while it went for a creep'
                     : $creepChoice -eq 'unable' ? 'while it could not attack'
                     : $placeChoice -in 'back', 'nowhere' ? 'while it kept away from danger'

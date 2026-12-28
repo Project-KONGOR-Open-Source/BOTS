@@ -159,13 +159,13 @@ A bot plans several hits at once, and takes the order that brings the most in al
 
 A bot often gives up a creep before somebody else takes it. The tool then tells what the bot had found against the creep at that moment: that its own hit would come too late, that the creep would not get weak enough, that it would cost more than it brings, that the hero could not attack, or that another creep was the better choice.
 
-The tool also tells when a hero was stunned, silenced, disarmed, or immobilised, and for how long, and repeats this at a death that comes soon afterwards. When a log lacks a reason, as an older one can, the tool says that the log does not tell it.
+The tool also tells when a hero was stunned, silenced, disarmed, or immobilised, and for how long, and repeats this at a death that comes soon afterwards. If the hero had decided to go home, but was stunned or immobilised, the tool says for how much of the time until its death it could move at all. When a log lacks a reason, as an older one can, the tool says that the log does not tell it.
 
 The bots compare everything they could do by its worth in gold. A creep is worth the gold and the experience that it gives, and health, a walk, and a death cost what the bot could have earned otherwise. So these figures say what a bot expected, and not what it got.
 
 ### Counting What Went Wrong
 
-`-Summary` counts the deaths and the lost creeps instead, by what caused them, the commonest first. It tells what the bots had decided before, how often that was, and at which times, so that you can look at them one by one. `-LogPath` can also be a folder, such as the report of `Play-Bot-Matches.ps1`, and the tool then counts all matches in it together:
+`-Summary` counts the deaths and the lost creeps instead, by what caused them, the commonest first. It tells what the bots had decided before, how often that was, and at which times, so that you can look at them one by one. A hero that had decided to go home, but could not move for most or all of the time left, counts apart from one that decided too late, because the two need different changes to the brain. `-LogPath` can also be a folder, such as the report of `Play-Bot-Matches.ps1`, and the tool then counts all matches in it together:
 
 ```powershell
 # In The Context Of The Repository Root
