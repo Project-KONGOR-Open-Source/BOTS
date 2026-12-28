@@ -1766,3 +1766,35 @@ function checks.Bot_That_Takes_Over_In_A_Fight_Plans_At_Once_And_Takes_The_Creep
     Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
     End()
 end
+
+-- Everywhere Else, A Hero Meets Creeps That The Check Has Put There, But This Is A Lane As It Is
+-- Match From Its Beginning: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
+function checks.Two_Masters_Take_Creeps_On_A_Real_Lane()
+    -- The Gold Standard Asks For Far More, But Chance Decides A Lot In So Short A Time, And This Shows Only Whether The Bots Play At All As They Should
+    local lowestCount = 7
+    local bots = { object, GetBots(GetEnemyTeam())[1] }
+
+    WaitFor('the first minutes of the match', 300, function()
+        for _, bot in ipairs(bots) do
+            local hero = bot:GetHeroUnit()
+
+            if hero ~= nil and hero:IsAlive() == false then
+                error('the hero of ' .. bot:GetName() .. ' has died after ' .. HoN.GetMatchTime() / 1000 .. ' seconds')
+            end
+        end
+
+        return HoN.GetMatchTime() >= 180000
+    end)
+
+    for _, bot in ipairs(bots) do
+        -- Only Its Own Team Is Told How Many Creeps A Hero Has Taken
+        checking.ThinkAs(bot)
+
+        local hero = bot:GetHeroUnit()
+        local count = hero:GetCreepKills() + hero:GetCreepDenies()
+
+        if count < lowestCount then
+            error('the hero of ' .. bot:GetName() .. ' has taken only ' .. count .. ' creeps')
+        end
+    end
+end
