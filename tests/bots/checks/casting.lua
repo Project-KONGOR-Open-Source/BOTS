@@ -637,10 +637,25 @@ function checks.A_Guess_Ends_With_The_Last_Copy()
         return select(2, FindHit(Ask(own, ability)[1], enemy.hero)).isGuess
     end
 
+    -- Lets So Much Time Go By Since The Team Has Guessed, With Both Heroes Alive
+    local function OutliveGuess()
+        WaitFor('the longest life of a copy to be over', 100, function()
+            Testing.Refresh(own.entityID)
+            Testing.Refresh(enemy.entityID)
+
+            return memory.guessTime == 0 or HoN.GetGameTime() - memory.guessTime > 76000
+        end)
+    end
+
+    -- Another Check Can Have Made Copies Of It Shortly Before
+    OutliveGuess()
     Meet(enemies, { At(400, 0) })
     Expect('whether a hero without copies is a guess', IsGuess(), false)
     MakeCopies(enemy)
-    WaitFor('the team to guess', 5, function() return memory.guessTime > 0 end)
+    WaitFor('the team to guess', 5, function() return HoN.GetGameTime() - memory.guessTime < 1000 end)
+
+    -- They Do Not All Come At Once, And The Team Guesses Again For Each
+    WaitSteps(20)
 
     local guessTime = memory.guessTime
 
@@ -652,13 +667,9 @@ function checks.A_Guess_Ends_With_The_Last_Copy()
         return #FindLookalikes(enemy) == 1
     end)
     Expect('whether the last one is still a guess', IsGuess(), true)
-    WaitFor('the longest life of a copy to be over', 100, function()
-        Testing.Refresh(own.entityID)
-        Testing.Refresh(enemy.entityID)
-
-        return HoN.GetGameTime() - guessTime > 76000
-    end)
-    Expect('whether the team has guessed again, or has seen the hero cast', memory.guessTime ~= guessTime or memory.isKnown, false)
+    OutliveGuess()
+    Expect('whether the team has guessed again', memory.guessTime - guessTime, 0)
+    Expect('whether the team has seen the hero cast', memory.isKnown, false)
     Expect('whether the last one is a guess after that', IsGuess(), false)
 end
 
@@ -1361,5 +1372,65 @@ function checks.A_Teleport_Home_Is_Followed_To_Its_End()
         end
 
         WaitSteps(20)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Walking_Heroes_Are_Met_As_Often_As_Foretold()
+    local shared = object.casting.shared
+    local times, margins = { 250, 500, 1000, 2000 }, { 50, 100, 200, 400 }
+    local pending, foretold, met, counts = {}, {}, {}, {}
+    local number = 0
+
+    WaitFor('the bots to be on their lanes', 180, function() return HoN.GetMatchTime() > 60000 end)
+
+    local ending = HoN.GetGameTime() + 300000
+
+    while HoN.GetGameTime() < ending do
+        local now = HoN.GetGameTime()
+
+        for _, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
+            if hero:IsAlive() and now / stepLength % 7 == 0 and shared.GetCourse(hero).kind == 'walks' then
+                number = number + 1
+
+                for _, time in ipairs(times) do
+                    table.insert(pending, { hero = hero, course = shared.GetCourse(hero), start = now, time = time, lineDirection = GetDirection(number * evenTurn) })
+                end
+            end
+        end
+
+        for index = #pending, 1, -1 do
+            local item = pending[index]
+
+            if now >= item.start + item.time then
+                table.remove(pending, index)
+
+                if item.hero:IsAlive() then
+                    local x, y = shared.Expect(item.course, now)
+                    local deviation = item.hero:GetPosition() - Vector3.Create(x, y)
+                    local distances = {
+                        area = math.sqrt(deviation.x * deviation.x + deviation.y * deviation.y),
+                        line = math.abs(deviation.x * item.lineDirection.y - deviation.y * item.lineDirection.x)
+                    }
+
+                    for _, margin in ipairs(margins) do
+                        for shape, distance in pairs(distances) do
+                            local case = shape .. ' with a margin of ' .. margin .. ' after ' .. item.time .. ' ms'
+
+                            foretold[case] = (foretold[case] or 0) + shared.GetChance(item.course, margin, now, nil, shape == 'line')
+                            met[case] = (met[case] or 0) + (distance <= margin and 1 or 0)
+                            counts[case] = (counts[case] or 0) + 1
+                        end
+                    end
+                end
+            end
+        end
+
+        coroutine.yield()
+    end
+
+    -- One Match Differs From Another By A Good Part Of This
+    for case, count in pairs(counts) do
+        ExpectWithin('how much more often than foretold a walking hero is met by a ' .. case, (met[case] - foretold[case]) / count, -0.2, 0.2)
     end
 end

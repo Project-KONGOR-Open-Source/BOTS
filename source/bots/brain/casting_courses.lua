@@ -5,12 +5,15 @@ local shared = object.casting.shared
 
 local stepLength = object.attack.stepLength
 
-local asin, huge, max, min, pi, sqrt = math.asin, math.huge, math.max, math.min, math.pi, math.sqrt
+local asin, exp, huge, max, min, pi, sqrt = math.asin, math.exp, math.huge, math.max, math.min, math.pi, math.sqrt
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, heroes, alive = 0x01, 0x04, 0x20
 
 local everywhere = Vector3.Create()
+
+-- After This Time, In Milliseconds, About A Third Of Those Who Walk Have Not Turned Yet
+local straightTime = 500
 
 -- How Long It Takes Somebody To Do Something About What It Sees, In Milliseconds
 local reactionTime = 300
@@ -100,8 +103,8 @@ function shared.Expect(course, time)
     return course.x + course.stepX * steps, course.y + course.stepY * steps
 end
 
--- Returns How Likely A Unit Is Still No Farther Than "margin" From Where It Is Expected At This Time
--- Somebody Who Walks Turns Now And Then For Reasons Of Its Own, So That It Is Within Any Part Of The Way That It Could Have Walked About As Often As That Part Is Large, Which Was Measured On Bots On Their Lanes; Who Stands Hardly Ever Leaves
+-- Returns How Likely A Unit Is Still No Farther Than "margin" From Where It Is Expected At This Time, Or From A Line Through That Place
+-- Somebody Who Walks Turns Now And Then For Reasons Of Its Own, And After That, It Rather Comes Back Than Goes On; How Often It Is Met Then Was Measured On Bots On Their Lanes; Who Stands Hardly Ever Leaves
 -- Somebody Who Has Noticed What Comes Can Be Anywhere That It Can Reach Until Then, So The Chance Is The Share Of That Which Is Covered, By A Strip Across It Or By A Circle; Nobody Turns Away From What It Has Not Noticed
 function shared.GetChance(course, margin, time, noticedTime, isStrip)
     if margin <= 0 then
@@ -110,8 +113,11 @@ function shared.GetChance(course, margin, time, noticedTime, isStrip)
 
     local chance = 1
 
-    if course.kind == 'walks' then
-        chance = min(1, margin / max(1, course.stride * (time - course.time) / stepLength))
+    if course.kind == 'walks' and time > course.time then
+        local straight = exp((course.time - time) / straightTime)
+        local share = min(1, margin / max(1, course.stride * (time - course.time) / stepLength))
+
+        chance = straight + (1 - straight) * (isStrip and share or share ^ 3)
     end
 
     if noticedTime ~= nil then
