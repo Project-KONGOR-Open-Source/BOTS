@@ -78,18 +78,18 @@ function Get-Scene {
 
     $picture = Find-Picture -Match $Match -Player $Player -Time $Time
     $units = @(Get-PictureUnits -Picture $picture)
-    $x, $y, $health, $maximum, $level = $picture.Hero
+    $hero = $picture.Hero
     $decisions = @{}
 
     foreach ($subject in 'creep', 'place', 'health', 'way', 'level', 'lane', 'items') {
         $decisions[$subject] = Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $subject -Time $picture.Time
     }
 
-    $plan, $target = $picture.Plan ? $picture.Plan : 'none', $null
+    $plan, $target = ($picture.Plan.Choice ?? 'none'), $picture.Plan.Unit
     $targetName = $target ? $units[[int] $target - 1].Name : $null
     # A Bot That Goes Home Or Cannot Attack Takes No Creep Either
     $toldPlan = "$($decisions.creep.Choice)" -match '#' ? (Get-ChoiceKind $decisions.creep.Choice) : 'none'
-    $toldName = Get-Rows -Text "$($decisions.creep.Text)" -Name 'creeps' | Select-Object -First 1 | ForEach-Object { $_[0] }
+    $toldName = (Get-Row -Text "$($decisions.creep.Text)" -Name 'creeps').Type
     $isPlanTold = $decisions.creep -and $plan -eq $toldPlan -and "$toldName" -eq "$targetName"
 
     "-- $($Player.Label) At $(ConvertTo-MatchClock $picture.Time)"
@@ -138,18 +138,18 @@ function Get-Scene {
     "    lane = '$(Get-ScriptWord $decisions.lane.Choice)',"
 
     if ($picture.Meeting) {
-        "    meeting = { x = $($x + $picture.Meeting[0]), y = $($y + $picture.Meeting[1]) },"
+        "    meeting = { x = $($hero.X + $picture.Meeting.X), y = $($hero.Y + $picture.Meeting.Y) },"
     }
 
-    "    hero = { name = '$(Get-ScriptWord $Player.Hero)', level = $level, x = $x, y = $y, health = $health, maximum = $maximum },"
+    "    hero = { name = '$(Get-ScriptWord $Player.Hero)', level = $($hero.Level), x = $($hero.X), y = $($hero.Y), health = $($hero.Health), maximum = $($hero.Maximum) },"
     "    heroNames = { $((@($Player.Hero) + $units.Name | Where-Object { $_ -match '^Hero_' -and (Get-UnitName -Match $Match -Type $_) -notmatch '\\' } | Select-Object -Unique | ForEach-Object { "$(Get-ScriptWord $_) = '$((Get-UnitName -Match $Match -Type $_) -replace "'", "\'")'" }) -join ', ') },"
-    "    items = { $(($decisions.items.Choice -split ';' | Where-Object { $_ -and $_ -ne 'nothing' } | ForEach-Object { $name, $charges = $_ -split ',' | ForEach-Object { Get-ScriptWord $_ }; "{ name = '$name'$($charges ? ", charges = $charges" : '') }" }) -join ', ') },"
-    "    states = { $(($picture.States | ForEach-Object { "{ name = '$(Get-ScriptWord $_[0])', remainingTime = $(Get-ScriptWord $_[1]) }" }) -join ', ') },"
-    "    decided = { health = '$(("$($decisions.health.Choice)" -split '#' | ForEach-Object { Get-ScriptWord $_ }) -join '#')'$($picture.Plan ? ", creep = '$(Get-ScriptWord $picture.Plan[0])', target = $(Get-ScriptWord $picture.Plan[1])" : ", creep = 'none'")$($picture.Place ? ", x = $($x + $picture.Place[0]), y = $($y + $picture.Place[1])" : '') },"
+    "    items = { $((Get-Items $decisions.items.Choice | ForEach-Object { "{ name = '$(Get-ScriptWord $_.Name)'$($_.Charges ? ", charges = $(Get-ScriptWord $_.Charges)" : '') }" }) -join ', ') },"
+    "    states = { $(($picture.States | ForEach-Object { "{ name = '$(Get-ScriptWord $_.Name)', remainingTime = $(Get-ScriptWord $_.RemainingTime) }" }) -join ', ') },"
+    "    decided = { health = '$(("$($decisions.health.Choice)" -split '#' | ForEach-Object { Get-ScriptWord $_ }) -join '#')'$($picture.Plan ? ", creep = '$(Get-ScriptWord $picture.Plan.Choice)', target = $(Get-ScriptWord $picture.Plan.Unit)" : ", creep = 'none'")$($picture.Place ? ", x = $($hero.X + $picture.Place.X), y = $($hero.Y + $picture.Place.Y)" : '') },"
     '    units = {'
 
     ($units | ForEach-Object {
-        "        { name = '$(Get-ScriptWord $_.Name)', side = '$($_.Side)', level = $($_.Level), x = $($x + $_.X), y = $($y + $_.Y)$($_.Health ? ", health = $(Get-ScriptWord $_.Health)" : '')$($_.Target ? ", target = $(Get-ScriptWord $_.Target)" : '')$($_.Age ? ", age = $(Get-ScriptWord $_.Age)" : '') }"
+        "        { name = '$(Get-ScriptWord $_.Name)', side = '$($_.Side)', level = $($_.Level), x = $($hero.X + $_.X), y = $($hero.Y + $_.Y)$($_.Health ? ", health = $(Get-ScriptWord $_.Health)" : '')$($_.Target ? ", target = $(Get-ScriptWord $_.Target)" : '')$($_.Age ? ", age = $(Get-ScriptWord $_.Age)" : '') }"
     }) -join ",`n"
 
     '    }'
@@ -210,9 +210,8 @@ function Get-SceneOutcome {
     $end = $Match.Decisions | Where-Object { $_.Subject -eq 'scene' -and $_.Choice -eq 'ends' } | Select-Object -Last 1
     $player = $Match.Players[$end.Player]
 
-    $formerCreep, $creep = (Get-Field -Text $end.Text -Name 'creep') -split ';' | ForEach-Object {
-        $choice, $number = $_ -split ','
-        Get-SceneCreepPhrase -Match $Match -Choice $choice -Type ($number ? $names[[int] $number - 1] : '') -Number $number
+    $formerCreep, $creep = Get-Rows -Text $end.Text -Name 'creep' | ForEach-Object {
+        Get-SceneCreepPhrase -Match $Match -Choice $_.Choice -Type ($_.Unit ? $names[[int] $_.Unit - 1] : '') -Number $_.Unit
     }
 
     $formerHealth, $health = (Get-Field -Text $end.Text -Name 'health') -split ';' | ForEach-Object { Get-ChoicePhrase -Subject 'health' -Choice $_ }

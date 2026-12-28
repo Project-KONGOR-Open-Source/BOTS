@@ -9,6 +9,30 @@ Import-Module (Join-Path $PSScriptRoot 'Match-Server.psm1') -Scope Local -Force
 
 $teamNames = @{ 1 = 'Legion'; 2 = 'Hellbourne' }
 
+# What The Values Of A Field Are Called, In The Order In Which The Bots Write Them; A Field That Is Missing Here Has Only One
+$valueNames = @{
+    'at'           = 'X', 'Y'
+    'creep'        = 'Choice', 'Unit'
+    'creeps'       = 'Type', 'Health', 'Maximum', 'Worth', 'Loss', 'Landing'
+    'enemies'      = 'Type', 'Distance', 'Health', 'Age'
+    'errors'       = 'Delay', 'Damage', 'Worth'
+    'health'       = 'Current', 'Maximum'
+    'here'         = 'Gain', 'Loss', 'Kept', 'BlockingCost'
+    'here-damage'  = 'Type', 'Damage'
+    'hurt'         = 'Type', 'Damage'
+    'item'         = 'Worth', 'Healed'
+    'me'           = 'X', 'Y', 'Health', 'Maximum', 'Level'
+    'meeting'      = 'X', 'Y'
+    'names'        = 'Type', 'Level'
+    'plan'         = 'Choice', 'Unit'
+    'refused'      = 'Type', 'Health', 'Maximum', 'Worth', 'Loss', 'Obstacle'
+    'states'       = 'Name', 'RemainingTime'
+    'there'        = 'Gain', 'Loss', 'Kept', 'BlockingCost'
+    'there-damage' = 'Type', 'Damage'
+    'to'           = 'X', 'Y'
+    'units'        = 'X', 'Y', 'Health', 'Target', 'Age'
+}
+
 # ---------------------------------------------------------------------------
 # Times And Names
 # ---------------------------------------------------------------------------
@@ -133,13 +157,46 @@ function Get-Field {
     return $field.Success ? $field.Groups[1].Value : $null
 }
 
-# Returns The Rows Behind A Name In The Text Of A Decision, Each As The List Of Its Values
+# Returns One Row Of A Field With Its Values By Their Names, As The Log Has Them, So That A Damaged One Is Found Out Only By Whoever Needs It; What The Bot Left Out Is Nothing
+function ConvertTo-Row {
+    param([string] $Text, [string] $Name)
+
+    $values = $Text -split '[,/]'
+    $row = [ordered] @{}
+
+    for ($index = 0; $index -lt $valueNames[$Name].Count; $index++) {
+        $row[$valueNames[$Name][$index]] = $values[$index]
+    }
+
+    return [pscustomobject] $row
+}
+
+# Returns The Rows Behind A Name In The Text Of A Decision, Each With Its Values By Their Names
 function Get-Rows {
     param([string] $Text, [string] $Name)
 
     foreach ($row in (Get-Field -Text $Text -Name $Name) -split ';') {
         if ($row) {
-            , @($row -split ',')
+            ConvertTo-Row -Text $row -Name $Name
+        }
+    }
+}
+
+# Returns The Only Row Behind A Name In The Text Of A Decision, Or The First Of Them, Or Nothing
+function Get-Row {
+    param([string] $Text, [string] $Name)
+
+    return Get-Rows -Text $Text -Name $Name | Select-Object -First 1
+}
+
+# Returns The Items In A Decision About Them, Each With Its Name And Its Charges
+function Get-Items {
+    param([string] $Choice)
+
+    foreach ($item in $Choice -split ';') {
+        if ($item -and $item -ne 'nothing') {
+            $name, $charges = $item -split ','
+            [pscustomobject] @{ Name = $name; Charges = $charges }
         }
     }
 }
@@ -158,7 +215,7 @@ function Get-Damage {
     $damages = @{}
 
     foreach ($row in Get-Rows -Text $Text -Name $Name) {
-        $damages[$row[0]] = ConvertTo-Number $row[1]
+        $damages[$row.Type] = ConvertTo-Number $row.Damage
     }
 
     return $damages
@@ -322,28 +379,41 @@ function Read-BotMatch {
     return $match
 }
 
+# Returns The Only Row Behind A Name In The Text Of A Picture, Whose Values Are Whole Numbers, Or Nothing
+function Get-NumberRow {
+    param([string] $Text, [string] $Name)
+
+    $row = Get-Row -Text $Text -Name $Name
+
+    foreach ($value in $row.PSObject.Properties) {
+        $value.Value = [int] $value.Value
+    }
+
+    return $row
+}
+
 # Adds The Pictures That A Line Of The Log Holds To Those Of The Same Player, By Their Times
 function Add-Pictures {
     param([System.Collections.Generic.SortedDictionary[long, object]] $Pictures, [object] $Line)
 
-    $names = @((Get-Field -Text $Line.Text -Name 'names') -split ';')
+    $names = @(Get-Rows -Text $Line.Text -Name 'names')
 
     foreach ($part in @($Line.Text -split ' / ' | Select-Object -Skip 1)) {
         $time = [long] (Get-Field -Text $part -Name 'at')
 
         if (-not $Pictures.ContainsKey($time)) {
-            $Pictures[$time] = [pscustomobject] @{ Time = $time; Hero = @(); Damages = @{}; Plan = $null; Place = $null; Meeting = $null; States = @(); UnitParts = [System.Collections.Generic.List[object]]::new() }
+            $Pictures[$time] = [pscustomobject] @{ Time = $time; Hero = $null; Damages = @{}; Plan = $null; Place = $null; Meeting = $null; States = @(); UnitParts = [System.Collections.Generic.List[object]]::new() }
         }
 
         $picture = $Pictures[$time]
 
         if (Get-Field -Text $part -Name 'me') {
-            $picture.Hero = @((Get-Field -Text $part -Name 'me') -split ',' | ForEach-Object { [int] $_ })
+            $picture.Hero = Get-NumberRow -Text $part -Name 'me'
             $picture.Damages = Get-Damage -Text $part -Name 'hurt'
-            $picture.Plan = @((Get-Field -Text $part -Name 'plan') -split ',' | Where-Object { $_ })
+            $picture.Plan = Get-Row -Text $part -Name 'plan'
             $picture.States = @(Get-Rows -Text $part -Name 'states')
-            $picture.Place = @((Get-Field -Text $part -Name 'to') -split ',' | Where-Object { $_ } | ForEach-Object { [int] $_ })
-            $picture.Meeting = @((Get-Field -Text $part -Name 'meeting') -split ',' | Where-Object { $_ } | ForEach-Object { [int] $_ })
+            $picture.Place = Get-NumberRow -Text $part -Name 'to'
+            $picture.Meeting = Get-NumberRow -Text $part -Name 'meeting'
         }
 
         $picture.UnitParts.Add([pscustomobject] @{ Names = $names; Text = Get-Field -Text $part -Name 'units' })
@@ -384,22 +454,22 @@ function Get-PictureUnits {
     foreach ($part in $Picture.UnitParts) {
         foreach ($group in $part.Text -split ';' | Where-Object { $_ }) {
             $index, $entries = $group -split '=', 2
-            $name, $level = $part.Names[[int] $index - 1] -split '/'
+            $name = $part.Names[[int] $index - 1]
 
             foreach ($entry in $entries -split '\|') {
-                $x, $y, $health, $target, $age = $entry -split ','
+                $unit = ConvertTo-Row -Text $entry -Name 'units'
                 $number++
 
                 [pscustomobject] @{
                     Number = $number
-                    Side   = $name.StartsWith('+') ? 'own' : $name.StartsWith('-') ? 'enemy' : 'neutral'
-                    Name   = $name.TrimStart('+', '-')
-                    Level  = $level ? [int] $level : 1
-                    X      = [int] $x
-                    Y      = [int] $y
-                    Health = $health
-                    Target = $target
-                    Age    = $age
+                    Side   = $name.Type.StartsWith('+') ? 'own' : $name.Type.StartsWith('-') ? 'enemy' : 'neutral'
+                    Name   = $name.Type.TrimStart('+', '-')
+                    Level  = $name.Level ? [int] $name.Level : 1
+                    X      = [int] $unit.X
+                    Y      = [int] $unit.Y
+                    Health = $unit.Health
+                    Target = $unit.Target
+                    Age    = $unit.Age
                 }
             }
         }
