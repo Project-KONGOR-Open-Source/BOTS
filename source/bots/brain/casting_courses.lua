@@ -13,10 +13,10 @@ local units, heroes, alive = 0x01, 0x04, 0x20
 local everywhere = Vector3.Create()
 
 -- After These Times, In Milliseconds, About A Third Of Those Who Walk Have Not Turned Yet, And Of Those Who Stand Have Not Left
-local walkingTime, standingTime = 650, 7500
+local walkingTime, standingTime = 450, 9000
 
 -- Where Whoever Has Done Something Else Can Be: In A Circle Of This Size Around A Place This Far On Its Way, Both As Parts Of What It Could Have Walked
-local strayingSize, strayingShift = 0.9, 0.4
+local strayingSize, strayingShift = 0.9, 0.3
 
 -- How Long It Takes Somebody To Do Something About What It Sees, In Milliseconds
 local reactionTime = 300
