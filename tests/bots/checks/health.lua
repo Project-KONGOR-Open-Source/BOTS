@@ -1223,3 +1223,85 @@ function checks.Goes_Home_Around_The_Creeps_Of_The_Enemy()
         Testing.Delete(creepID)
     end
 end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Of_The_Jungle_Is_A_Danger_To_Who_Comes_Near()
+    local well = GetWell():GetPosition()
+
+    -- Open Ground With Room On Both Sides Of The Way Home
+    local place = Vector3.Create(7600, 4500)
+    local hero, heroID = PutHero(place, {})
+
+    -- So Near To The Shortest Way That The Creeps Notice Whoever Takes It
+    local camp = Vector3.Create(6750, 4350)
+    local creepIDs = {}
+    local Act = object.brain.Act
+
+    -- The Hero Stays Where It Is Until Everybody Is In Place
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+
+    for index = 1, 3 do
+        creepIDs[index] = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), camp.x + index * 150 - 300, camp.y)
+    end
+
+    WaitFor('the creeps to come into sight', 5, function()
+        local count = 0
+
+        for _, unit in pairs(HoN.GetUnitsInRadius(camp, 300, units + alive)) do
+            count = count + (unit:GetTeam() == HoN.GetNeutralTeam() and 1 or 0)
+        end
+
+        return count == #creepIDs
+    end)
+
+    object.brain.Act = Act
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
+
+    local health = hero:GetHealth()
+
+    WaitFor('the hero to come home', 60, function()
+        if hero:GetHealth() < health - 1 then
+            error('the hero is hit on its way home')
+        end
+
+        health = hero:GetHealth()
+
+        return Vector3.Distance2D(hero:GetPosition(), well) < 600
+    end)
+
+    for _, creepID in ipairs(creepIDs) do
+        Testing.Delete(creepID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Of_The_Jungle_That_Follows_The_Hero_Brings_No_Detour()
+    local place = Vector3.Create(7600, 4500)
+
+    -- One That Shoots At The Hero From Behind, And One That Runs After It
+    for _, case in ipairs { { typeName = 'Neutral_Dragon', x = 0, y = -250 }, { typeName = 'Neutral_Catman', x = -90, y = 230 } } do
+        local hero, heroID = PutHero(place, {})
+        local Act = object.brain.Act
+
+        Replace(object.brain, 'Act', function() end)
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+
+        local creepID = Testing.SpawnUnit(case.typeName, -1, HoN.GetNeutralTeam(), place.x + case.x, place.y + case.y)
+
+        WaitFor(case.typeName .. ' to chase the hero', 3, function() return object.positioning.IsChased() end)
+        object.brain.Act = Act
+        WaitFor('the hero to go home', 3, function() return object.health.IsGoingHome() end)
+
+        local goal = object.health.GetWayHome()
+        local start = HoN.GetGameTime()
+
+        while HoN.GetGameTime() < start + 8000 do
+            Expect('how far away from its first goal the hero goes, chased by ' .. case.typeName, Vector3.Distance2D(object.health.GetWayHome(), goal), 0)
+            coroutine.yield()
+        end
+
+        Testing.Delete(creepID)
+    end
+end

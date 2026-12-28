@@ -139,7 +139,7 @@ local function LookAt(actor, time)
     -- Whoever Dashes Or Is Pushed Moves Faster Than It Walks
     actor.longestStride = max(actor.stride, sqrt(actor.movementX * actor.movementX + actor.movementY * actor.movementY))
     actor.health = unit:GetHealth()
-    actor.canStrike = not unit:IsStunned() and not unit:IsDisarmed()
+    actor.canStrike = object.attack.CanStrike(unit)
 
     local readyTime, turningSteps = timing.readyTime, nil
 
@@ -670,20 +670,29 @@ function sight.FindAllEnemies(scene)
     end
 end
 
+-- Returns Whether A Unit Is A Creep Of The Jungle That Aims At Nobody
+local function IsBystander(actor)
+    return actor.team == neutralTeam and actor.targetUnit == nil
+end
+
 -- Looks At Everybody Who Can Take Part In The Fights Around A Place
 local function LookAround(shared, centre, radius)
     local time = HoN.GetGameTime()
-    local scene = { time = time, x = centre.x, y = centre.y, radius = radius, actors = {}, byUnit = {}, enemies = {}, courses = {} }
+    local scene = { time = time, x = centre.x, y = centre.y, radius = radius, actors = {}, bystanders = {}, byUnit = {}, enemies = {}, courses = {} }
     local known = shared.actors
 
     for _, unit in pairs(HoN.GetUnitsInRadius(centre, radius, units + buildings + heroes + alive)) do
         if unit:GetCanAttack() then
             local actor = GetActor(known, unit)
 
-            -- Creeps Of The Jungle Do Nothing Until They Are Attacked
-            if (actor.time == time or LookAt(actor, time)) and (actor.team ~= neutralTeam or actor.targetUnit ~= nil) then
-                table.insert(scene.actors, actor)
-                scene.byUnit[unit] = actor
+            if actor.time == time or LookAt(actor, time) then
+                -- Creeps Of The Jungle Attack Whoever Comes Near Them, But Take No Part In The Fights Of Others Until They Aim At Somebody
+                if IsBystander(actor) then
+                    table.insert(scene.bystanders, actor)
+                else
+                    table.insert(scene.actors, actor)
+                    scene.byUnit[unit] = actor
+                end
             end
         end
     end
@@ -692,6 +701,11 @@ local function LookAround(shared, centre, radius)
         if actor.time ~= time then
             if actor.time == nil or time - actor.time > horizon or not actor.unit:IsValid() then
                 known[uniqueID] = nil
+            elseif IsBystander(actor) then
+                -- A Camp Is Still There When The Trees Hide It
+                if actor.unit:GetHealth() == nil and actor.unit:IsAlive() ~= false then
+                    table.insert(scene.bystanders, actor)
+                end
             elseif actor.unit:IsAlive() ~= false and scene.byUnit[actor.targetUnit] ~= nil and Remember(actor, time) then
                 table.insert(scene.actors, actor)
                 scene.byUnit[actor.unit] = actor

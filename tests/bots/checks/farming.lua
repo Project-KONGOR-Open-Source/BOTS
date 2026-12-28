@@ -1551,6 +1551,23 @@ function checks.Creep_Of_The_Jungle_That_Attacks_The_Hero_Brings_No_Mistake()
     Testing.Delete(neutralID)
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Of_The_Jungle_Does_Not_Keep_A_Hero_Away_From_Its_Lane()
+    local hero = SendToArena(object)
+    local neutralIDs = {}
+
+    -- A Little Farther Away Than They Notice Somebody
+    for index = 1, 3 do
+        neutralIDs[index] = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), arena.x + index * 150 - 300, arena.y - 500)
+    end
+
+    Expect('the creeps that others have killed', table.concat(MissCreeps(hero, 16), ' '), '')
+
+    for _, neutralID in ipairs(neutralIDs) do
+        Testing.Delete(neutralID)
+    end
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5
 function checks.Only_Heroes_Of_A_Team_On_The_Same_Lane_Plan_Together()
     local bots, turnCounts = {}, {}
