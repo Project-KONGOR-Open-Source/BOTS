@@ -310,8 +310,8 @@ local function WidenDamage(share)
     end)
 end
 
--- Has A Hero Meet One Creep After Another, Each Of Which Loses Health In Its Own Way, And Returns Which Of Them Others Have Killed
-local function MissCreeps(hero, count)
+-- Has A Hero Meet One Creep After Another, Each Of Which Loses Health In Its Own Way And Comes After "Prepare", If It Is Given, And Returns Which Of Them Others Have Killed
+local function MissCreeps(hero, count, Prepare)
     local missed = {}
 
     for index = 1, count do
@@ -319,6 +319,11 @@ local function MissCreeps(hero, count)
         local kind = index % 3 == 0 and 'Ranged' or 'Melee'
         local health = 100 + 50 * #group + index * 37 % 100
         local kills = hero:GetCreepKills()
+
+        if Prepare ~= nil then
+            Prepare()
+        end
+
         local creep, _, End = StartFight(arena + east * 350, GetEnemyTeam(), kind, health, group, index % 2 == 0)
 
         WaitFor('the death of creep ' .. index, 30, function() return IsDead(creep) end)
@@ -1565,6 +1570,52 @@ function checks.Creep_Of_The_Jungle_Does_Not_Keep_A_Hero_Away_From_Its_Lane()
 
     for _, neutralID in ipairs(neutralIDs) do
         Testing.Delete(neutralID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Camp_That_Fights_Own_Creeps_Behind_A_Hero_Does_Not_Keep_It_From_The_Others()
+    -- A Lane That Leads Through The Arena, With The Own Base In The West
+    Replace(object.map, 'GetLaneDistance', function(_, position) return position.x end)
+    Replace(object.map, 'GetLanePosition', function(_, distance) return Vector3.Create(distance, arena.y) end)
+
+    local hero = SendToArena(object)
+    local descriptions, neutralIDs = {}, {}
+
+    for index = 1, 3 do
+        local place = arena + east * -650 + north * (index * 150 - 300)
+
+        neutralIDs[index] = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), place.x, place.y)
+        descriptions[index] = { team = object:GetTeam(), kind = 'Melee', position = place - east * 110 }
+    end
+
+    local creeps, creepIDs = SpawnCreeps(descriptions)
+
+    -- The Fight Behind The Hero Lasts As Long As The Check
+    local missed = MissCreeps(hero, 6, function()
+        for index = 1, 3 do
+            Testing.Refresh(neutralIDs[index])
+            Testing.Refresh(creepIDs[index])
+            Testing.OrderAttack(creepIDs[index], neutralIDs[index])
+        end
+
+        WaitFor('the camp to fight', 5, function()
+            local count = 0
+
+            for _, actor in ipairs(object.forecast.GetScene().actors) do
+                count = count + (actor.team == HoN.GetNeutralTeam() and actor.targetUnit ~= nil and actor.targetUnit ~= hero and 1 or 0)
+            end
+
+            return count == #neutralIDs
+        end)
+    end)
+
+    Expect('the creeps that others have killed', table.concat(missed, ' '), '')
+
+    for index = 1, 3 do
+        Expect('whether creep ' .. index .. ' has fought the camp to the end', creeps[index]:IsAlive(), true)
+        Testing.Delete(neutralIDs[index])
+        Testing.Delete(creepIDs[index])
     end
 end
 

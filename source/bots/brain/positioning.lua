@@ -347,7 +347,10 @@ local function GetDamageOf(danger, x, y, arrivalTime, leavingTime, tolerance)
         walkingTime = max(0, gap - danger.range) / danger.speed
     elseif gap > danger.range then
         -- The Hero Can Pass The Tower On Its Way To The Place, And On Its Way Back, When Nobody Knows Whether The Creeps That Keep The Tower Busy Still Live
-        return GetDamageOfTowerOnWay(danger, heroX, heroY, x, y, now, true) + (retreat ~= nil and GetDamageOfTowerOnWay(danger, x, y, retreat.x, retreat.y, leavingTime) or 0)
+        -- A Camp Of The Jungle That Fights Counts Only On The Way To The Place, Since The Hero Would Otherwise Give Up The Creeps In Front Of It, And Run Right Into The Camp Just When That Gets Free
+        local isOnWayBack = retreat ~= nil and (danger.actor.isBuilding or danger.isWaiting)
+
+        return GetDamageOfTowerOnWay(danger, heroX, heroY, x, y, now, true) + (isOnWayBack and GetDamageOfTowerOnWay(danger, x, y, retreat.x, retreat.y, leavingTime) or 0)
     else
         -- The Hero Has To Walk Into The Reach Of A Tower And Out Of It Again, Which Takes Longer From Behind The Tower
         local reach, shortest = danger.range + danger.corner, danger.range - gap
