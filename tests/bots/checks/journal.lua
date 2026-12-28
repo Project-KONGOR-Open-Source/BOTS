@@ -460,12 +460,12 @@ function checks.Creep_That_Is_Not_Taken_Is_Told_With_The_Reason()
     local function LookAtCreep(share)
         local Read, Plan = FollowLog(object), object.farming.Plan
 
-        object.farming.Plan = function() return {} end
+        Replace(object.farming, 'Plan', function() return {} end)
 
         local creeps, creepIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 350 } }
 
         LowerHealth(creeps[1], creepIDs[1], object.attack.GetDamage(hero, creeps[1]) * share)
-        object.farming.Plan = Plan
+        Replace(object.farming, 'Plan', Plan)
         -- What The Bot Has Decided Before Must Not Be The Same
         object.journal.Note('creep', 'before')
 
@@ -813,7 +813,7 @@ function checks.Lost_Creep_Is_Told_With_Its_Reason()
     local IsGoingHome = object.health.IsGoingHome
 
     Expect('what a hero on its way home was doing', GetValue(LoseCreep(function()
-        object.health.IsGoingHome = function() return true end
+        Replace(object.health, 'IsGoingHome', function() return true end)
 
         return true
     end, 'home'), 'hit'), 'none')
