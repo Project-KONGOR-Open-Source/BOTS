@@ -6,7 +6,7 @@ DECISION time:63000 player:0 hero:"Hero_Frosty" creep none health:590/600
 DECISION time:64000 player:0 hero:"Hero_Frosty" creep unable by:disarmed health:590/600
 DECISION time:65000 player:0 hero:"Hero_Frosty" hindered silenced,disarmed held:1000
 DECISION time:66000 player:0 hero:"Hero_Frosty" creep unable by:immobilised health:590/600
-DECISION time:68000 player:0 hero:"Hero_Frosty" hindered immobilised held:2000 untold:4
+DECISION time:68000 player:0 hero:"Hero_Frosty" hindered immobilised held:2000
 DECISION time:69000 player:0 hero:"Hero_Frosty" creep unable by:unable health:590/600
 DECISION time:70000 player:0 hero:"Hero_Frosty" creep none refused:Creep_HellbourneRanged,90,300,86,60,unsure health:590/600
 DECISION time:71000 player:0 hero:"Hero_Frosty" creep take#101 creeps:Creep_HellbourneMelee,120,560,107,0,1000 rival:1100 health:590/600

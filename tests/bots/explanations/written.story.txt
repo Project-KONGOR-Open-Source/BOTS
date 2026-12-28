@@ -5,7 +5,7 @@
 1:04  Glacius (Legion) cannot attack any creep, because it is disarmed. [It has 590 of 600 health]
 1:04  Glacius (Legion) is silenced and disarmed for 1.00 seconds.
 1:06  Glacius (Legion) cannot attack any creep that gets weak enough soon, because it is immobilised, and has none of them in its reach. [It has 590 of 600 health]
-1:06  Glacius (Legion) is immobilised for 2.00 seconds. Shortly before that, something had hindered it 4 more times.
+1:06  Glacius (Legion) is immobilised for 2.00 seconds.
 1:09  Glacius (Legion) cannot attack any creep, but this log does not tell what keeps it from that. [It has 590 of 600 health]
 1:10  Glacius (Legion) takes no creep, because a hit would take the Hellbourne ranged creep with 90 health (worth 86 gold, at the cost of health that is worth up to 60 gold) too seldom for what it costs. [It has 590 of 600 health]
 1:11  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 1.0 seconds. An enemy hero could take it at about the same time, in 1.1 seconds. [It has 590 of 600 health]
@@ -16,7 +16,7 @@
 1:16  Glacius (Legion) goes home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
 1:16  Glacius (Legion) goes home around the danger, which can cost it up to 45 gold on the first part of the way. [It has 100 of 600 health]
 1:17  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
-1:17  Glacius (Legion) has died of this damage in the last 10 seconds: 300 by Magmus. It set out for home 1.00 seconds before its death, which was too late. It was immobilised from 11.00 to 9.00 seconds before its death. Shortly before that, something had hindered it 4 more times.
+1:17  Glacius (Legion) has died of this damage in the last 10 seconds: 300 by Magmus. It set out for home 1.00 seconds before its death, which was too late. It was immobilised from 11.00 to 9.00 seconds before its death.
 1:26  Predator (Legion) is disarmed for 1.50 seconds.
 1:30  Predator (Legion) goes home, because that is worth 100 gold more than to stay with 200 health. [It has 200 of 800 health]
 1:30  Predator (Legion) goes straight home, because it is chased, and every other way leads back. [It has 200 of 800 health]

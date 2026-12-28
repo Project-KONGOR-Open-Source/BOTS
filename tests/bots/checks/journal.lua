@@ -1324,15 +1324,14 @@ function checks.What_Hinders_The_Hero_Is_Told_With_How_Long_It_Lasts()
     Wait(6000)
     ExpectLine(4, 'silenced', startTime, 500)
 
-    -- What Comes And Goes All The Time Does Not Fill The Log, But None Of It Is Passed Over
-    local stunCount = 12
+    -- None Of What Comes And Goes All The Time Is Left Out, Up To The Death Of The Hero, Which Dies Before The Last Stun Is Over
+    local stunCount = 40
 
     for _ = 1, stunCount do
         Testing.Stun(heroID, 150)
         Wait(400)
     end
 
-    -- The Hero Dies Before It Is Over
     startTime = HoN.GetMatchTime()
     Testing.Stun(heroID, 10000)
     Wait(1000)
@@ -1341,19 +1340,8 @@ function checks.What_Hinders_The_Hero_Is_Told_With_How_Long_It_Lasts()
     Wait(200)
     Expect('the death', #Read('mistake'), 1)
 
-    local texts = Read('hindered')
-    local toldCount = 0
-
-    for index = 5, #texts do
-        toldCount = toldCount + 1 + (tonumber(GetValue(texts[index], 'untold')) or 0)
-    end
-
-    ExpectLine(#texts, 'stunned', startTime, 1050)
-    Expect('how often the hero was stunned according to the log', toldCount, stunCount + 1)
-
-    if #texts > 4 + stunCount * 0.75 then
-        error('the log has ' .. #texts - 4 .. ' lines about ' .. stunCount .. ' short stuns')
-    end
+    Expect('the lines after many short stuns', #Read('hindered'), 4 + stunCount + 1)
+    ExpectLine(4 + stunCount + 1, 'stunned', startTime, 1050)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5

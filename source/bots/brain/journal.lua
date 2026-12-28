@@ -46,9 +46,8 @@ local wounds = {}
 local wanted = {}
 local formerKills, takenTime
 
--- What Keeps The Hero From Acting Now, If Anything Does, Since When, How Many Lines About That May Be Written, And How Many Were Not
+-- What Keeps The Hero From Acting Now, If Anything Does, And Since When
 local hindrances, hinderedTime
-local hindering = { allowance = changeLimit, allowanceTime = 0, untoldCount = 0 }
 
 local wasAlive, hasNamedHeroes = false, false
 
@@ -105,20 +104,6 @@ end
 -- Decisions
 -----------------------------------------------------------------------------
 
--- Returns Whether One More Line May Be Written Now About Something That Can Go To And Fro, And Counts It If So
-local function TakeAllowance(owner, now)
-    owner.allowance = min(changeLimit, owner.allowance + (now - owner.allowanceTime) / changeInterval)
-    owner.allowanceTime = now
-
-    if owner.allowance < 1 then
-        return false
-    end
-
-    owner.allowance = owner.allowance - 1
-
-    return true
-end
-
 -- Tells What The Bot Has Decided About A Subject, Once For Each Time That The Choice Changes; "GetReasons" Gets The Arguments Behind It, And Is Asked Only Then
 -- A Choice That Goes To And Fro All The Time Is Counted Instead Of Told, Since The Reader Needs To Know That It Does, And Not Each Time Anew Why
 function journal.Note(subject, choice, GetReasons, ...)
@@ -142,7 +127,11 @@ function journal.Note(subject, choice, GetReasons, ...)
     decision.choice, decision.reasons = choice, reasons ~= '' and ' ' .. reasons .. GetKnowledge() or ''
 
     if decision.changeCount == 0 then
-        if TakeAllowance(decision, now) then
+        decision.allowance = min(changeLimit, decision.allowance + (now - decision.allowanceTime) / changeInterval)
+        decision.allowanceTime = now
+
+        if decision.allowance >= 1 then
+            decision.allowance = decision.allowance - 1
             object:LogDecision(subject .. ' ' .. tostring(choice) .. decision.reasons)
 
             return
@@ -814,19 +803,15 @@ local function ListHindrances(hero)
     return parts[1] ~= nil and concat(parts, ',') or nil
 end
 
--- Tells What Has Kept The Hero From Acting, Once That Is Over Or Has Changed, And For How Long It Has; What Comes And Goes All The Time Is Only Counted, Except At The End
-local function FollowHindrances(current, now, isEnd)
+-- Tells What Has Kept The Hero From Acting, Once That Is Over Or Has Changed, And For How Long It Has
+-- None Of It Is Only Counted, However Fast It Comes And Goes, Since The Lines Are Short, And Each Can Be The Reason For What Goes Wrong Next
+local function FollowHindrances(current, now)
     if current == hindrances then
         return
     end
 
     if hindrances ~= nil then
-        if TakeAllowance(hindering, now) or isEnd then
-            object:LogDecision('hindered ' .. hindrances .. ' held:' .. now - hinderedTime .. (hindering.untoldCount > 0 and ' untold:' .. hindering.untoldCount or ''))
-            hindering.untoldCount = 0
-        else
-            hindering.untoldCount = hindering.untoldCount + 1
-        end
+        object:LogDecision('hindered ' .. hindrances .. ' held:' .. now - hinderedTime)
     end
 
     hindrances, hinderedTime = current, now
@@ -889,7 +874,7 @@ local function TellDeath(now)
     -- What Led To The Death Comes Before It
     TellSettled(now, true)
     EndDecision('way')
-    FollowHindrances(nil, now, true)
+    FollowHindrances(nil, now)
     wanted, wounds, formerKills = {}, {}, nil
     journal.Tell('death', function() return hurt ~= nil and 'hurt:' .. hurt or '' end)
 end
@@ -935,7 +920,7 @@ function journal.Update()
     local heroActor = scene.byUnit[hero]
 
     wasAlive = true
-    FollowHindrances(ListHindrances(hero), now, false)
+    FollowHindrances(ListHindrances(hero), now)
     FollowCreeps(hero, heroActor, now)
 
     if now < nextPictureTime then

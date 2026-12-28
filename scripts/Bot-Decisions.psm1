@@ -733,23 +733,15 @@ function Get-Retreat {
     return [pscustomobject] @{ Start = $start; Duration = $duration; IsDeadly = $isDeadly; IsTooLate = $isDeadly -or $duration -le $latestRetreat }
 }
 
-# Returns What Hindered A Hero, From When To When, And How Often Something Else Had Hindered It Just Before That Had No Room In The Log
+# Returns What Hindered A Hero, And From When To When
 function Get-Hindrance {
     param([object] $Decision)
 
     return [pscustomobject] @{
-        Names       = Join-Words -Words ($Decision.Choice -split ',')
-        Start       = $Decision.Time
-        End         = $Decision.Time + [long] (Get-Field -Text $Decision.Text -Name 'held')
-        UntoldCount = [int] (Get-Field -Text $Decision.Text -Name 'untold')
+        Names = $Decision.Choice -split ','
+        Start = $Decision.Time
+        End   = $Decision.Time + [long] (Get-Field -Text $Decision.Text -Name 'held')
     }
-}
-
-# Returns How Often Something Hindered A Bot That Had No Room In The Log, As A Sentence, Or Nothing If All Of It Was Told
-function Get-UntoldPhrase {
-    param([int] $Count)
-
-    return $Count -gt 0 ? " Shortly before that, something had hindered it $Count more $($Count -eq 1 ? 'time' : 'times')." : ''
 }
 
 # Returns What Has Kept A Hero From Acting As It Likes, And For How Long, Or Nothing If It Has Died Of The Same Blow
@@ -764,7 +756,7 @@ function Get-HindranceSentence {
         return
     }
 
-    return "is $($hindrance.Names) for $(Format-Seconds (($death ? $death.Time : $hindrance.End) - $hindrance.Start) -Exact)$($death ? ', until it dies' : '').$(Get-UntoldPhrase $hindrance.UntoldCount)"
+    return "is $(Join-Words -Words $hindrance.Names) for $(Format-Seconds (($death ? $death.Time : $hindrance.End) - $hindrance.Start) -Exact)$($death ? ', until it dies' : '')."
 }
 
 # Returns What Hindered A Hero In The Last Seconds Before Its Death, As A Sentence, Or Nothing If Nothing Did
@@ -777,12 +769,27 @@ function Get-LastHindrancePhrase {
         return ''
     }
 
-    $phrases = foreach ($hindrance in $hindrances) {
-        $start = Format-Seconds ($DeathTime - $hindrance.Start) -Exact
-        $hindrance.End -ge $DeathTime ? "$($hindrance.Names) for the last $start" : "$($hindrance.Names) from $($start -replace ' seconds$', '') to $(Format-Seconds ($DeathTime - $hindrance.End) -Exact) before its death"
+    $periods = [System.Collections.Generic.List[object]]::new()
+
+    foreach ($hindrance in $hindrances) {
+        # The Log Tells Each Change, And The Reader Wants To Know From When To When The Hero Was Not Free
+        if ($periods.Count -gt 0 -and $periods[-1].End -eq $hindrance.Start) {
+            $periods[-1].End = $hindrance.End
+            $periods[-1].Names = @('stunned', 'silenced', 'disarmed', 'immobilised' | Where-Object { $_ -in $periods[-1].Names -or $_ -in $hindrance.Names })
+            $periods[-1].Conjunction = 'or'
+        }
+
+        else {
+            $periods.Add([pscustomobject] @{ Names = $hindrance.Names; Conjunction = 'and'; Start = $hindrance.Start; End = $hindrance.End })
+        }
     }
 
-    return " It was $(Join-Words -Words $phrases).$(Get-UntoldPhrase ($hindrances | Measure-Object UntoldCount -Sum).Sum)"
+    $phrases = foreach ($period in $periods) {
+        $start = Format-Seconds ($DeathTime - $period.Start) -Exact
+        "$(Join-Words -Words $period.Names -Last $period.Conjunction) $($period.End -ge $DeathTime ? "for the last $start" : "from $($start -replace ' seconds$', '') to $(Format-Seconds ($DeathTime - $period.End) -Exact) before its death")"
+    }
+
+    return " It was $(Join-Words -Words $phrases)."
 }
 
 # Returns When Something Went Wrong, Which A Bot Sees Only A Moment Later
