@@ -13,7 +13,7 @@ param(
     [Parameter(ParameterSetName = 'Scene')] [ValidateRange('Positive')] [int] $PlayCount = 5,
     # Plays The Checks In A Random Order, Which Shows Whether One Of Them Depends On Those Before It
     [Parameter(ParameterSetName = 'Checks')] [switch] $Shuffle,
-    # Plays The Random Order Again That Had This Number
+    # Plays The Random Order Again That Had This Number, With As Many Checks In Each Match As Then
     [Parameter(ParameterSetName = 'Checks')] [ValidateRange('NonNegative')] [int] $Seed,
     # How Many Checks Share A Match At Most, Since Several Match Servers Can Share Many Matches, But Not One Match, And An Error In A Match Ends It For All Of Its Checks
     [Parameter(ParameterSetName = 'Checks')] [ValidateRange('Positive')] [int] $ChecksPerMatch = 50,
@@ -329,7 +329,7 @@ if ($groups.Count -eq 0) {
 }
 
 if ($Shuffle) {
-    Write-Output "The Order Is Random, And ""-Seed $Seed"" Plays It Again"
+    Write-Output "The Order Is Random, And ""-Seed $Seed -ChecksPerMatch $ChecksPerMatch"" Plays It Again"
 }
 
 # A Folder That Somebody Else Put There Ends The Run Here, Before Anything Has To Be Taken Away Again
@@ -442,7 +442,7 @@ finally {
 if (-not $ScenePath) {
     $passCount = $filePassCount + @($allReports | Where-Object HasPassed).Count
     $errorCount = @($failures -like '    ERROR *').Count
-    $order = $Shuffle ? ", In The Order Of ""-Seed $Seed""" : ''
+    $order = $Shuffle ? ", In The Order Of ""-Seed $Seed -ChecksPerMatch $ChecksPerMatch""" : ''
 
     Write-Output '' "$passCount Passed, $($failures.Count - $errorCount) Failed, $errorCount Errors$order"
     $failures
