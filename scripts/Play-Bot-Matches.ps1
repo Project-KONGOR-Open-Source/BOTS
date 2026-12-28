@@ -266,7 +266,7 @@ function Add-MistakesToReport {
 
     $match = Read-BotMatch -LogPath $botsLog.FullName -Name "Match $($Server.Match)"
 
-    foreach ($mistake in Get-Mistakes -Match $match -Players (Find-Player -Match $match)) {
+    foreach ($mistake in Get-Mistakes -Match $match -Players @(Find-Player -Match $match -Optional)) {
         $mistakeRows.Add([pscustomobject] @{ Match = $Server.Match; LineUp = $Server.LineUps[$mistake.Player.Team - 1].Name; Mistake = $mistake })
     }
 }

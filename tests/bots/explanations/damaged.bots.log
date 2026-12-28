@@ -1,0 +1,12 @@
+DECISION time:0 player:0 hero:"Hero_Frosty" heroes named Hero_Frosty:"Glacius" Hero_Magmar:"Magmus" health:600/600
+DECISION time:20000 player:0 hero:"Hero_Frosty" place best here:20,0 health:600/600
+DECISION time:50000 player:0 hero:"Hero_Frosty" health home expected:200 worth:xyz health:200/600
+DECISION time:52000 player:0 hero:"Hero_Frosty" hindered stunned held:soon
+DECISION time:55000 player:0 hero:"Hero_Frosty" mistake creep#1 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:take hit:none late:soon
+DECISION time:56000 player:0 hero:"Hero_Frosty" mistake creep#2 of:Creep_HellbourneMelee at:north,1000 worth:107 plan:take hit:none late:300
+DECISION time:57000 player:0 hero:"Hero_Frosty" creep none refused:none health:600/600
+DECISION time:58000 player:0 hero:"Hero_Frosty" health healthy weighed:no health:600/600
+DECISION time:62000 player:0 hero:"Hero_Frosty" pictures names:-Creep_HellbourneMelee / at:60000 me:1000,1000,600,600,1 to:0,0 meeting:0,0 units:1=300,0,560
+DECISION time:72000 player:0 hero:"Hero_Frosty" pictures names:-Creep_Hellbourne'}os.exit() / at:70000 me:1000,1000,600,600,1 to:0,0 meeting:0,0 units:1=300,0,560
+DECISION time:78000 player:1 hero:"Hero_Magmar" pictures names:-Creep_LegionMelee / at:77000 me:1000,north,100,600,1 to:0,0 meeting:0,0 units:1=300,0,560
+DECISION time:80100 player:1 hero:"Hero_Magmar" mistake death hurt:Hero_Frosty,200 health:0/600

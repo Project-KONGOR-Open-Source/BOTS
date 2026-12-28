@@ -147,15 +147,15 @@ function Get-ExplanationProblem {
             }
 
             catch {
-                "$($file.Name): $($_.Exception.Message)"
-                continue
+                $told = @($_.Exception.Message)
             }
         }
 
         else {
             $options = @($time ? '-From', $time : @()) + @($kind -eq 'summary' ? '-Summary' : @())
             # The Tool Loads Its Modules Anew, Which Would Take Their Functions Away From This Script
-            $told = @(pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath $logPath @options)
+            # It Also Colours Its Warnings
+            $told = @(pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath $logPath @options | ForEach-Object { $_ -replace '\e\[[\d;]*m' })
         }
 
         # After A Line That Is Missing Or Too Many, All Others Would Differ As Well

@@ -238,6 +238,12 @@ function Read-Decisions {
 
         $kind, $time, $writer, $number, $words = $Matches[1..5]
         $subject, $choice, $null = $words -split ' ', 3
+        $duration = Get-Field -Text $words -Name 'held'
+
+        # Whoever Shares Or Stores A Log Can Damage It, And Then A Line Has Something Else Where It Has To Have A Number
+        if ($kind -eq 'DECISION' -and $duration -and $duration -notmatch '^\d+$') {
+            $kind = 'DECISION_DAMAGED'
+        }
 
         $decision = [pscustomobject] @{
             Time    = [long] $time
@@ -251,7 +257,7 @@ function Read-Decisions {
 
         # A Bot That Changes Its Mind All The Time Writes Only Once It Has Settled, And Then For How Long Its Choice Has Held; All Of The Time Before The Match Begins Is 0
         if ($kind -eq 'DECISION') {
-            $decision.Time = [Math]::Max(0, $decision.Time - [long] (Get-Field -Text $words -Name 'held'))
+            $decision.Time = [Math]::Max(0, $decision.Time - [long] $duration)
         }
 
         $decisions.Add($decision)
@@ -373,7 +379,7 @@ function Get-LogEnd {
 function Get-LogGap {
     param([object] $Match)
 
-    $leftOutCount = ($Match.Decisions | Where-Object Subject -EQ 'DECISIONS_LEFT_OUT' | ForEach-Object { [int] (Get-Field -Text $_.Text -Name 'count') } | Measure-Object -Sum).Sum
+    $leftOutCount = ($Match.Decisions | Where-Object Subject -EQ 'DECISIONS_LEFT_OUT' | ForEach-Object { (Get-Field -Text $_.Text -Name 'count') -as [int] } | Measure-Object -Sum).Sum
     $cutCount = @($Match.Decisions | Where-Object Subject -EQ 'DECISION_CUT').Count
     $gaps = @($leftOutCount ? "$leftOutCount Lines That Had No Room" : $null; $cutCount ? "The Ends Of $cutCount Lines That Were Too Long" : $null) | Where-Object { $_ }
 
@@ -385,12 +391,16 @@ function Get-LogGap {
 }
 
 # Returns The Players Whom A Name Means, Which Can Be The Hero's Name As Players Know It Or As In The Game's Files, The Name With The Team Behind It, As The Tool Writes It, Or The Number Of The Player; Without A Name, All Players Who Wrote Anything
-# With "Optional", A Match Without Such A Player Is No Mistake, Since Not Every One Of Several Matches Has Every Hero
+# With "Optional", A Match Without Such A Player Is No Mistake, Since Not Every One Of Several Matches Has Every Hero, Or A Bot That Writes
 function Find-Player {
     param([object] $Match, [string] $Name, [switch] $Optional)
 
     $numbers = @($Match.Decisions.Player | Where-Object { $null -ne $_ } | Sort-Object -Unique)
     $writers = @($Match.Players.Values | Sort-Object Number | Where-Object Number -In $numbers)
+
+    if ($writers.Count -eq 0 -and -not $Optional) {
+        throw $numbers ? 'The Log Of This Match Does Not Tell Who Played In It, So Nobody Knows Whose Decisions The Log Of The Bots Has' : 'No Bot Wrote Decisions In This Match'
+    }
 
     if (-not $Name) {
         return $writers
@@ -728,7 +738,8 @@ function Find-Kill {
     param([object] $Match, [object] $Decision)
 
     $type = Get-Field -Text $Decision.Text -Name 'of'
-    $x, $y = (Get-Field -Text $Decision.Text -Name 'at') -split ',' | ForEach-Object { [double] $_ }
+    # A Damaged Place Fits No Death
+    $x, $y = (Get-Field -Text $Decision.Text -Name 'at') -split ',' | ForEach-Object { ($_ -as [double]) ?? [double]::NaN }
 
     $slot = [long] [Math]::Floor($Decision.Time / 100)
 
@@ -985,6 +996,34 @@ function Get-MistakeSentence {
     }
 }
 
+# Adds The Pictures That A Line Of The Log Holds To Those Of The Same Player, By Their Times
+function Add-Pictures {
+    param([System.Collections.Generic.SortedDictionary[long, object]] $Pictures, [object] $Line)
+
+    $names = @((Get-Field -Text $Line.Text -Name 'names') -split ';')
+
+    foreach ($part in @($Line.Text -split ' / ' | Select-Object -Skip 1)) {
+        $time = [long] (Get-Field -Text $part -Name 'at')
+
+        if (-not $Pictures.ContainsKey($time)) {
+            $Pictures[$time] = [pscustomobject] @{ Time = $time; Hero = @(); Damages = @{}; Plan = $null; Place = $null; Meeting = $null; States = @(); UnitParts = [System.Collections.Generic.List[object]]::new() }
+        }
+
+        $picture = $Pictures[$time]
+
+        if (Get-Field -Text $part -Name 'me') {
+            $picture.Hero = @((Get-Field -Text $part -Name 'me') -split ',' | ForEach-Object { [int] $_ })
+            $picture.Damages = Get-Damage -Text $part -Name 'hurt'
+            $picture.Plan = @((Get-Field -Text $part -Name 'plan') -split ',' | Where-Object { $_ })
+            $picture.States = @(Get-Rows -Text $part -Name 'states')
+            $picture.Place = @((Get-Field -Text $part -Name 'to') -split ',' | Where-Object { $_ } | ForEach-Object { [int] $_ })
+            $picture.Meeting = @((Get-Field -Text $part -Name 'meeting') -split ',' | Where-Object { $_ } | ForEach-Object { [int] $_ })
+        }
+
+        $picture.UnitParts.Add([pscustomobject] @{ Names = $names; Text = Get-Field -Text $part -Name 'units' })
+    }
+}
+
 # Returns The Pictures That A Player Has Shown, By Their Times, Each With How The Hero Was, Who Has Hurt It Since The Picture Before, What It Was About To Do, And The Parts That List The Units, With The Names That Each Part Calls By Numbers
 function Get-Pictures {
     param([object] $Match, [int] $PlayerNumber)
@@ -996,27 +1035,12 @@ function Get-Pictures {
     $pictures = [System.Collections.Generic.SortedDictionary[long, object]]::new()
 
     foreach ($line in $Match.Decisions | Where-Object { $_.Subject -eq 'pictures' -and $_.Player -eq $PlayerNumber }) {
-        $names = @((Get-Field -Text $line.Text -Name 'names') -split ';')
+        try {
+            Add-Pictures -Pictures $pictures -Line $line
+        }
 
-        foreach ($part in @($line.Text -split ' / ' | Select-Object -Skip 1)) {
-            $time = [long] (Get-Field -Text $part -Name 'at')
-
-            if (-not $pictures.ContainsKey($time)) {
-                $pictures[$time] = [pscustomobject] @{ Time = $time; Hero = @(); Damages = @{}; Plan = $null; Place = $null; Meeting = $null; States = @(); UnitParts = [System.Collections.Generic.List[object]]::new() }
-            }
-
-            $picture = $pictures[$time]
-
-            if (Get-Field -Text $part -Name 'me') {
-                $picture.Hero = @((Get-Field -Text $part -Name 'me') -split ',' | ForEach-Object { [int] $_ })
-                $picture.Damages = Get-Damage -Text $part -Name 'hurt'
-                $picture.Plan = @((Get-Field -Text $part -Name 'plan') -split ',' | Where-Object { $_ })
-                $picture.States = @(Get-Rows -Text $part -Name 'states')
-                $picture.Place = @((Get-Field -Text $part -Name 'to') -split ',' | Where-Object { $_ } | ForEach-Object { [int] $_ })
-                $picture.Meeting = @((Get-Field -Text $part -Name 'meeting') -split ',' | Where-Object { $_ } | ForEach-Object { [int] $_ })
-            }
-
-            $picture.UnitParts.Add([pscustomobject] @{ Names = $names; Text = Get-Field -Text $part -Name 'units' })
+        catch {
+            Write-Warning "The Log Of The Bots Has Pictures At $(ConvertTo-MatchClock $line.Time) That This Tool Cannot Read, So They Are Left Out"
         }
     }
 
@@ -1048,6 +1072,7 @@ function Get-DecisionSentence {
 
     switch ($Decision.Subject) {
         'DECISION_CUT'       { return "writes a line that was too long for the log, and was cut: $($Decision.Text)" }
+        'DECISION_DAMAGED'   { return "writes a line that this tool cannot read: $($Decision.Text)" }
         'DECISIONS_LEFT_OUT' { return "has written $(Get-Field -Text $Decision.Text -Name 'count') lines before this moment that had no room in the log, and are missing here." }
     }
 
@@ -1056,25 +1081,32 @@ function Get-DecisionSentence {
         return "writes: $($Decision.Text)"
     }
 
-    $sentence = switch ($Decision.Subject) {
-        'heroes'   { return }
-        'pictures' { return }
-        'creep'    { (Get-CreepSentence -Match $Match -Player $Player -Decision $Decision | Where-Object { $_ }) -join ' ' }
-        'place'    { Get-PlaceSentence -Match $Match -Player $Player -Decision $Decision }
-        'health'   { Get-HealthSentence -Decision $Decision }
-        'way'      { Get-WaySentence -Decision $Decision }
-        'hindered' { Get-HindranceSentence -Match $Match -Player $Player -Decision $Decision }
-        'lane'     { "goes to the $($Decision.Choice) lane." }
-        'level'    { Get-LevelSentence -Decision $Decision }
-        'items'    { "carries $($Decision.Choice -eq 'nothing' ? 'nothing' : (Join-Words -Words @($Decision.Choice -split ';' | ForEach-Object { $name, $charges = $_ -split ','; "$(Split-Name $name)$($charges ? " ($charges)" : '')" })))." }
-        'mistake'  { Get-MistakeSentence -Match $Match -Player $Player -Decision $Decision }
-        # Other Bots Write What They Like
-        default    { return "writes: $($Decision.Text)" }
+    try {
+        $sentence = switch ($Decision.Subject) {
+            'heroes'   { return }
+            'pictures' { return }
+            'creep'    { (Get-CreepSentence -Match $Match -Player $Player -Decision $Decision | Where-Object { $_ }) -join ' ' }
+            'place'    { Get-PlaceSentence -Match $Match -Player $Player -Decision $Decision }
+            'health'   { Get-HealthSentence -Decision $Decision }
+            'way'      { Get-WaySentence -Decision $Decision }
+            'hindered' { Get-HindranceSentence -Match $Match -Player $Player -Decision $Decision }
+            'lane'     { "goes to the $($Decision.Choice) lane." }
+            'level'    { Get-LevelSentence -Decision $Decision }
+            'items'    { "carries $($Decision.Choice -eq 'nothing' ? 'nothing' : (Join-Words -Words @($Decision.Choice -split ';' | ForEach-Object { $name, $charges = $_ -split ','; "$(Split-Name $name)$($charges ? " ($charges)" : '')" })))." }
+            'mistake'  { Get-MistakeSentence -Match $Match -Player $Player -Decision $Decision }
+            # Other Bots Write What They Like
+            default    { return "writes: $($Decision.Text)" }
+        }
+
+        if ($sentence) {
+            # A Dead Hero Has No Health, And Sees Nobody
+            return $sentence + (Get-ChangePhrase -Decision $Decision) + ($Decision.Subject -eq 'mistake' -and $Decision.Choice -eq 'death' ? '' : (Get-Knowledge -Match $Match -Player $Player -Text $Decision.Text))
+        }
     }
 
-    if ($sentence) {
-        # A Dead Hero Has No Health, And Sees Nobody
-        return $sentence + (Get-ChangePhrase -Decision $Decision) + ($Decision.Subject -eq 'mistake' -and $Decision.Choice -eq 'death' ? '' : (Get-Knowledge -Match $Match -Player $Player -Text $Decision.Text))
+    # One Damaged Line Must Not Keep The Reader From All Others
+    catch {
+        return "writes a line that this tool cannot read: $($Decision.Text)"
     }
 }
 
@@ -1206,7 +1238,70 @@ function Get-KillerPhrase {
     return $total -gt 0 ? (Join-Words -Words @($byKind.Keys | Where-Object { $byKind[$_] * 4 -ge $total } | Sort-Object)) : 'something the bot did not notice'
 }
 
-# Returns A Row For Each Mistake Of The Given Players: Its Kind, What Caused It, Who Killed The Hero Or Took The Creep, What The Bot Had Decided Before, When It Was, And Whose It Was
+# Returns A Mistake As A Row, With Its Kind, What Caused It, Who Killed The Hero Or Took The Creep, What The Bot Had Decided Before, When It Was, And Whose It Was, Or Nothing If It Went Well After All, Or At Another Time
+function Get-Mistake {
+    param([object] $Match, [object] $Player, [object] $Decision, [long] $From, [long] $To)
+
+    $time = Get-MistakeTime -Match $Match -Decision $Decision
+
+    if ($time -lt $From -or $time -gt $To) {
+        return
+    }
+
+    $kind = Get-ChoiceKind $Decision.Choice
+    $loss = $kind -eq 'creep' ? (Get-Loss -Match $Match -Player $Player -Decision $Decision) : $null
+
+    # The Bot Took The Creep Itself After All
+    if ($kind -eq 'creep' -and -not $loss) {
+        return
+    }
+
+    $row = [pscustomobject] @{ Kind = $kind; Cause = $null; By = $null; WasHeld = $false; Before = $null; Late = $null; Time = $time; Player = $Player; Match = $Match; Decision = $Decision }
+
+    switch ($kind) {
+        'creep' {
+            $row.Kind = $loss.Taker -eq 'teammate' ? 'teammate' : 'creep'
+            $row.Cause = $lossReasons[$loss.Reason].Cause
+            $row.By = @{ enemy = 'an enemy hero'; denier = 'an enemy hero with a deny'; teammate = 'a teammate'; tower = 'a tower'; creeps = 'other creeps'; unknown = 'somebody that the log does not tell' }[$loss.Taker]
+            # A Hit That Was Given Up, Or May Have Been, Would Not Have Come At All
+            $row.Late = $loss.IsGivenUp -or $loss.Reason -eq 'unplanned' ? $null : [Math]::Max(0, $loss.Late)
+            $row.Before = $intentions["$($loss.Plan)"] ?? 'something that the log does not tell'
+        }
+
+        'death' {
+            $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $time
+            $creepChoice, $placeChoice = 'creep', 'place' | ForEach-Object { "$((Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $_ -Time $time).Choice)" }
+
+            $row.Cause = $retreat ? $retreatReasons[$retreat.Reason]
+                : $creepChoice -match '#' ? 'while the bot went for a creep'
+                : $creepChoice -eq 'unable' ? 'while the bot could not attack'
+                : $placeChoice -in 'back', 'nowhere' ? 'while the bot kept away from danger'
+                : 'while the bot waited for creeps'
+
+            $row.By = Get-KillerPhrase -Damages (Get-LastDamage -Match $Match -Decision $Decision)
+            $row.WasHeld = (Get-HeldTime -Match $Match -PlayerNumber $Player.Number -From ($time - $lastMoments) -To $time) -ge $leastHeldTime
+
+            if ($retreat) {
+                $health, $maximum = (Get-Field -Text $retreat.Start.Text -Name 'health') -split '/'
+                $share = $maximum ? [int] $health / [int] $maximum : 1
+                $row.Before = "$(Get-ChoicePhrase -Subject 'health' -Choice $retreat.Start.Choice) with $($share -lt 0.25 ? 'less than a quarter' : $share -lt 0.5 ? 'a quarter to a half' : 'more than half') of their health left"
+            }
+
+            else {
+                $row.Before = 'not to go home'
+            }
+        }
+
+        default {
+            $row.Cause = $kind
+            $row.Before = 'something that this tool does not know'
+        }
+    }
+
+    return $row
+}
+
+# Returns A Row For Each Mistake Of The Given Players
 function Get-Mistakes {
     param([object] $Match, [object[]] $Players, [long] $From = 0, [long] $To = [long]::MaxValue)
 
@@ -1215,63 +1310,15 @@ function Get-Mistakes {
 
     foreach ($decision in $Match.Decisions | Where-Object { $_.Subject -eq 'mistake' -and $byNumber.ContainsKey($_.Player) }) {
         $player = $byNumber[$decision.Player]
-        $time = Get-MistakeTime -Match $Match -Decision $decision
 
-        if ($time -lt $From -or $time -gt $To) {
-            continue
+        try {
+            Get-Mistake -Match $Match -Player $player -Decision $decision -From $From -To $To
         }
 
-        $kind = Get-ChoiceKind $decision.Choice
-        $loss = $kind -eq 'creep' ? (Get-Loss -Match $Match -Player $player -Decision $decision) : $null
-
-        # The Bot Took The Creep Itself After All
-        if ($kind -eq 'creep' -and -not $loss) {
-            continue
+        catch {
+            $name = $Match.Name ? " Of ""$($Match.Name)""" : ''
+            Write-Warning "$($player.Label) Wrote A Line At $(ConvertTo-MatchClock $decision.Time)$name That This Tool Cannot Read, So It Is Not Counted: ""$($decision.Text)"""
         }
-
-        $row = [pscustomobject] @{ Kind = $kind; Cause = $null; By = $null; WasHeld = $false; Before = $null; Late = $null; Time = $time; Player = $player; Match = $Match; Decision = $decision }
-
-        switch ($kind) {
-            'creep' {
-                $row.Kind = $loss.Taker -eq 'teammate' ? 'teammate' : 'creep'
-                $row.Cause = $lossReasons[$loss.Reason].Cause
-                $row.By = @{ enemy = 'an enemy hero'; denier = 'an enemy hero with a deny'; teammate = 'a teammate'; tower = 'a tower'; creeps = 'other creeps'; unknown = 'somebody that the log does not tell' }[$loss.Taker]
-                # A Hit That Was Given Up, Or May Have Been, Would Not Have Come At All
-                $row.Late = $loss.IsGivenUp -or $loss.Reason -eq 'unplanned' ? $null : [Math]::Max(0, $loss.Late)
-                $row.Before = $intentions["$($loss.Plan)"] ?? 'something that the log does not tell'
-            }
-
-            'death' {
-                $retreat = Get-Retreat -Match $Match -PlayerNumber $player.Number -DeathTime $time
-                $creepChoice, $placeChoice = 'creep', 'place' | ForEach-Object { "$((Find-Decision -Match $Match -PlayerNumber $player.Number -Subject $_ -Time $time).Choice)" }
-
-                $row.Cause = $retreat ? $retreatReasons[$retreat.Reason]
-                    : $creepChoice -match '#' ? 'while the bot went for a creep'
-                    : $creepChoice -eq 'unable' ? 'while the bot could not attack'
-                    : $placeChoice -in 'back', 'nowhere' ? 'while the bot kept away from danger'
-                    : 'while the bot waited for creeps'
-
-                $row.By = Get-KillerPhrase -Damages (Get-LastDamage -Match $Match -Decision $decision)
-                $row.WasHeld = (Get-HeldTime -Match $Match -PlayerNumber $player.Number -From ($time - $lastMoments) -To $time) -ge $leastHeldTime
-
-                if ($retreat) {
-                    $health, $maximum = (Get-Field -Text $retreat.Start.Text -Name 'health') -split '/'
-                    $share = $maximum ? [int] $health / [int] $maximum : 1
-                    $row.Before = "$(Get-ChoicePhrase -Subject 'health' -Choice $retreat.Start.Choice) with $($share -lt 0.25 ? 'less than a quarter' : $share -lt 0.5 ? 'a quarter to a half' : 'more than half') of its health left"
-                }
-
-                else {
-                    $row.Before = 'not to go home'
-                }
-            }
-
-            default {
-                $row.Cause = $kind
-                $row.Before = 'something that this tool does not know'
-            }
-        }
-
-        $row
     }
 }
 
