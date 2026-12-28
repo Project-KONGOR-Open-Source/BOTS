@@ -4,7 +4,7 @@
 --     "waiting"       The Bot Needs A Moment Longer, As Its Level Demands
 --     "casting"       The Order Was Given, And The Hero Turns, Winds Up, Or Channels
 --     "done"          The Use Has Taken Effect, And Whatever Had To Be Channelled Has Been
---     "failed"        Nothing Comes Of It, Or Not All, And The Hero Is Free; The Second Value Says Why
+--     "failed"        Nothing Comes Of It, Or Not All, And The Hero Does No More For It; The Second Value Says Why
 --
 -- Why A Use Fails Is One Of These:
 --     "dead", "forced", "stunned", "silenced", "perplexed", "noMana", "notReady"
@@ -13,7 +13,7 @@
 --                     What Has Become Of The Target, Or Of The Last One Of Those Whom A Use At A Place Was Meant For, Or That The Place Is Too Far Away Now
 --     "noAim"         There Is No Place Any More At Which The Order Could Be Given
 --     "otherOrder"    The Hero Was Told To Do Something Else In Between, Which Goes On
---     "neverBegun"    The Hero Has Not Begun With It In All The Time That It Can Have Needed To Turn
+--     "neverBegun"    The Hero Has Not Begun With It In All The Time That It Can Have Needed To Turn, Or To End What It Was Winding Up Before
 --     "channelEnded"  It Has Taken Effect, But The Hero Has Stopped Channelling Before The End
 --     "ended"         The Game Has Ended It, And Nothing That The Bot Sees Tells Why
 --
@@ -314,7 +314,10 @@ local function Watch(use, now)
         making.effectTime = now
     end
 
-    making.followsAnother = making.followsAnother and not isChannelling and making.effectTime == nil
+    -- Once It Is Under Way, Nothing That The Hero Did Before Goes On Any More
+    if isChannelling or making.effectTime ~= nil then
+        making.waits, making.followsAnother = false, false
+    end
 
     if making.effectTime ~= nil then
         return WatchChannel(use, IsChannelling(use), now)
@@ -350,7 +353,8 @@ local function Watch(use, now)
     if reason ~= nil then
         -- The Hero Would Try Again After A Stun, Run After Its Target, Or Go On Until The Moment Of The Effect, But Beside A Use That Leaves It Alone, It Can Be Busy With An Earlier Order
         if not making.leavesAlone and (isRunning or isWindingUp) then
-            orders.Give('Order', user, 'Stop')
+            -- An Order To Hold Only Takes Back What Has Not Begun, And Lets An Earlier Wind-Up Go On
+            orders.Give('Order', user, making.waits and 'Hold' or 'Stop')
         end
 
         return Finish(use, 'failed', reason)

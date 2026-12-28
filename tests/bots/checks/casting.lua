@@ -1762,6 +1762,34 @@ function checks.A_Cooldown_That_The_Use_Before_Began_Is_No_Effect()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Use_That_Is_Given_Up_Before_It_Begins_Leaves_The_One_Before_It_Alone()
+    local own, enemies = Begin('Hero_Frosty')
+    local former, item = FindAbility(own, 'Ability_Frosty2'), FindGivenItem(own, 'Item_Dreamcatcher', 1)
+
+    Meet(enemies, { At(400, 0), At(-400, 0) })
+    LookEast(own)
+
+    local formerUse, use = FindUseOn(own, former, enemies[2].hero), FindUseOn(own, item, enemies[1].hero)
+
+    own.Run(function() object.casting.Cast(formerUse) return true end)
+    WaitSteps(1)
+
+    local ending, reason, stepCount = Follow(own, use, function(step)
+        if step == 0 then
+            Testing.ApplyState(enemies[1].entityID, 'State_Pet_Stealth', 5000)
+        end
+    end)
+
+    Expect('how a use ends whose target vanishes before it begins', ending .. ' ' .. tostring(reason), 'failed targetUnseen')
+    ExpectWithin('how many steps that takes', stepCount, 1, 4)
+    Expect('whether the one before it is still to come', former:CanActivate(), true)
+    WaitFor('the one before it to take effect', 2, function() return not former:CanActivate() end)
+    Testing.ClearStates(enemies[1].entityID)
+    WaitSteps(20)
+    Expect('whether what was given up is still ready', item:CanActivate(), true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.What_Works_Under_A_Stun_Is_Offered()
     local own, enemies = Begin('Hero_Berzerker')
     local ability = FindAbility(own, 'Ability_Berzerker4')
@@ -1821,25 +1849,36 @@ function checks.Channelling_Is_Followed_To_Its_End()
     own, enemies = Begin('Hero_FlintBeastwood')
     ability = FindAbility(own, 'Ability_FlintBeastwood4')
 
-    for _, isGone in ipairs({ true, false }) do
+    -- Whether The Enemy Hides, And Whether The Hero Is Still Busy With Another Use When It Begins
+    for _, case in ipairs({ { true, false }, { false, false }, { true, true }, { false, true } }) do
+        local isGone, isAfterwards = unpack(case)
+        local what = tostring(isGone) .. ', after another use ' .. tostring(isAfterwards)
+
         Put(own, arena)
-        Meet(enemies, { At(800, 0) })
+        Meet(enemies, { At(600, 0) })
         Testing.ClearStates(enemies[1].entityID)
         Testing.Refresh(own.entityID)
         WaitSteps(2)
 
-        local GetLoss = WatchHealth({ enemies[1] })
+        if isAfterwards then
+            Follow(own, StartUse(own, FindAbility(own, 'Ability_FlintBeastwood1')))
+            Expect('whether the hero is still busy with another use', select(2, GetWindUp(own)), true)
+        end
+
         local use = StartUse(own, ability)
+        local GetLoss = WatchHealth({ enemies[1] })
         local ending, reason = Play(own, use, function(step)
             if isGone and step == 20 then
                 Testing.ApplyState(enemies[1].entityID, 'State_Pet_Stealth', 5000)
             end
         end)
 
-        Expect('how a shot ends that waits for the end of channelling, on an enemy that hides ' .. tostring(isGone), ending .. ' ' .. tostring(reason), isGone and 'failed targetUnseen' or 'done nil')
+        Expect('how a shot ends that waits for the end of channelling, on an enemy that hides ' .. what, ending .. ' ' .. tostring(reason), isGone and 'failed targetUnseen' or 'done nil')
         WaitSteps(30)
-        Expect('whether it has hurt the enemy that hides ' .. tostring(isGone), GetLoss(enemies[1]) ~= nil, not isGone)
-        Expect('whether it is still ready after the enemy hides ' .. tostring(isGone), ability:CanActivate(), isGone)
+
+        -- The Other Use Hurts Too
+        Expect('whether the enemy was hurt that hides ' .. what, GetLoss(enemies[1]) ~= nil, not isGone or isAfterwards)
+        Expect('whether it is still ready after the enemy hides ' .. what, ability:CanActivate(), isGone)
     end
 end
 
