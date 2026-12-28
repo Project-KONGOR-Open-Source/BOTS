@@ -1,0 +1,65 @@
+Deaths: 3
+    1: killed by heroes after it had set out for home too late
+        What They Had Decided Before: going home with less than a quarter of its health left (once)
+        When: Glacius (Legion) At 1:17
+    1: killed by heroes on its way home
+        What They Had Decided Before: going home with a quarter to a half of its health left (once)
+        When: Predator (Legion) At 1:31
+    1: killed by heroes while it could not attack
+        What They Had Decided Before: not to go home (once)
+        When: Glacius (Legion) At 1:41
+Creeps That The Bots Meant To Take And Lost: 20
+    2: other creeps took it after the bot had decided to go home
+        What They Had Decided Before: going home (2 times)
+        When: Glacius (Legion) At 2:16, 2:17
+    2: other creeps took it after the bot had seen that its own hit would come too late
+        What They Had Decided Before: going home (once), hitting another creep (once)
+        When: Glacius (Legion) At 2:02, 2:15
+    1: a tower took it while the bot still had to walk to it
+        What They Had Decided Before: taking this creep next (once)
+        When: Glacius (Legion) At 2:01
+    1: an enemy hero denied it before the bot began its swing (half of the bots' own hits were at least 0.40 seconds late)
+        What They Had Decided Before: taking this creep next (once)
+        When: Glacius (Legion) At 2:00
+    1: it died after the bot had given it up, for a reason that the log does not tell
+        What They Had Decided Before: taking no creep (once)
+        When: Glacius (Legion) At 2:14
+    1: other creeps took it after it had got out of the reach or the sight of the bot
+        What They Had Decided Before: taking no creep (once)
+        When: Glacius (Legion) At 2:11
+    1: other creeps took it after the bot could no longer tell how its health would go on
+        What They Had Decided Before: taking no creep (once)
+        When: Glacius (Legion) At 2:12
+    1: other creeps took it after the bot had become unable to attack
+        What They Had Decided Before: taking no creep (once)
+        When: Glacius (Legion) At 2:10
+    1: other creeps took it after the bot had been disarmed
+        What They Had Decided Before: taking no creep (once)
+        When: Glacius (Legion) At 2:08
+    1: other creeps took it after the bot had been immobilised
+        What They Had Decided Before: taking no creep (once)
+        When: Glacius (Legion) At 2:09
+    1: other creeps took it after the bot had been stunned
+        What They Had Decided Before: hitting another creep (once)
+        When: Glacius (Legion) At 2:07
+    1: other creeps took it after the bot had found its own hit too unlikely to take it
+        What They Had Decided Before: hitting another creep (once)
+        When: Glacius (Legion) At 2:05
+    1: other creeps took it after the bot had found that it cost more than it brought
+        What They Had Decided Before: hitting another creep (once)
+        When: Glacius (Legion) At 2:04
+    1: other creeps took it after the bot had given it up for another creep
+        What They Had Decided Before: hitting another creep (once)
+        When: Glacius (Legion) At 2:06
+    1: other creeps took it after the bot had given it up, for a reason that the log does not tell
+        What They Had Decided Before: hitting another creep (once)
+        When: Glacius (Legion) At 2:13
+    1: other creeps took it after the bot had seen that it would not get weak enough soon
+        What They Had Decided Before: hitting another creep (once)
+        When: Glacius (Legion) At 2:03
+    1: other creeps took it before the bot began its swing (half of the bots' own hits were at least 1.00 seconds late)
+        What They Had Decided Before: hitting another creep before this one (once)
+        When: Glacius (Legion) At 2:19
+    1: other creeps took it while the bot still had to wound it (half of the bots' own hits were at least 0.80 seconds late)
+        What They Had Decided Before: wounding this creep first (once)
+        When: Glacius (Legion) At 2:18

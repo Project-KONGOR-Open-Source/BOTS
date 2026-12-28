@@ -1,0 +1,30 @@
+INFO_MAP name:"caldavar" version:"0.0.0"
+PLAYER_TEAM_CHANGE player:0 team:1
+PLAYER_TEAM_CHANGE player:1 team:2
+PLAYER_TEAM_CHANGE player:2 team:1
+PLAYER_SELECT player:0 hero:"Hero_Frosty"
+PLAYER_SELECT player:1 hero:"Hero_Magmar"
+PLAYER_SELECT player:2 hero:"Hero_Predator"
+KILL time:77000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+KILL time:91050 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Predator" attacker:"Hero_Magmar" owner:2
+KILL time:101000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+CREEP_DENY time:120000 x:1000 y:1000 z:128 player:1 team:2 name:"Creep_HellbourneMelee" experience:31.00 gold:40
+KILL time:120000 x:1000 y:1000 z:128 player:1 team:2 target:"Creep_HellbourneMelee" attacker:"Hero_Magmar" lane:"middle"
+KILL time:121000 x:1000 y:1000 z:128 team:2 target:"Creep_LegionMelee" attacker:"Building_HellbourneTower" lane:"middle"
+KILL time:122000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:123000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:124000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:125000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:126000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:127000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:128000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:129000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:130000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:131000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:132000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:133000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:135000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:136000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:137000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:138000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:139000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"

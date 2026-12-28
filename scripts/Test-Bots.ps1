@@ -116,19 +116,21 @@ function Get-JournalProblem {
 
 # Returns Where "Explain-Bot-Match.ps1" Tells A Part Of A Match Otherwise Than The Sentences And Counts Beside Its Logs, Which Were Written By Hand From What The Brain Weighs
 function Get-ExplanationProblem {
-    $matchPath = Join-Path $explanationsFolder 'match'
+    foreach ($log in Get-ChildItem -LiteralPath $explanationsFolder -Filter '*.bots.log') {
+        $name = $log.Name -replace '\.bots\.log$', ''
 
-    foreach ($kind in 'story', 'summary') {
-        $expected = @(Get-Content -LiteralPath "$matchPath.$kind.txt")
-        $options = $kind -eq 'summary' ? @('-Summary') : @()
-        # The Tool Loads Its Modules Anew, Which Would Take Their Functions Away From This Script
-        $told = @(pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath "$matchPath.log" @options)
+        foreach ($kind in 'story', 'summary') {
+            $expected = @(Get-Content -LiteralPath (Join-Path $explanationsFolder "$name.$kind.txt"))
+            $options = $kind -eq 'summary' ? @('-Summary') : @()
+            # The Tool Loads Its Modules Anew, Which Would Take Their Functions Away From This Script
+            $told = @(pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath $log.FullName @options)
 
-        # After A Line That Is Missing Or Too Many, All Others Would Differ As Well
-        for ($index = 0; $index -lt [Math]::Max($expected.Count, $told.Count); $index++) {
-            if ($told[$index] -cne $expected[$index]) {
-                "match.$kind.txt:$($index + 1): expected ""$($expected[$index])"", got ""$($told[$index])"""
-                break
+            # After A Line That Is Missing Or Too Many, All Others Would Differ As Well
+            for ($index = 0; $index -lt [Math]::Max($expected.Count, $told.Count); $index++) {
+                if ($told[$index] -cne $expected[$index]) {
+                    "$name.$kind.txt:$($index + 1): expected ""$($expected[$index])"", got ""$($told[$index])"""
+                    break
+                }
             }
         }
     }
