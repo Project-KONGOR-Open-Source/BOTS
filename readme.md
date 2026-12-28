@@ -136,11 +136,11 @@ A check is a function in one of the files in `tests/bots/checks/`, or in a new o
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local WaitFor = checking.WaitFor
+local WaitFor, ResetHeroes = checking.WaitFor, checking.ResetHeroes
 
 -- Match: map:caldavar mode:bm bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
 function checks.Hero_Leaves_Its_Base()
-    local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
+    local hero = ResetHeroes { player = object }
     local start = hero:GetPosition()
 
     WaitFor('the hero to walk', 60, function() return Vector3.Distance2D(hero:GetPosition(), start) > 1000 end)
