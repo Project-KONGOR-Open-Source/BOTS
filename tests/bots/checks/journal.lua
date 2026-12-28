@@ -1591,14 +1591,35 @@ function checks.Journal_Changes_No_Decision()
 
     local GetObstacle = player.farming.GetObstacle
 
-    -- The Journal Has The Brain Plan For A Creep Again To Tell Why The Hero Has Given It Up
-    Replace(player.farming, 'GetObstacle', function(...)
-        obstacleCount = obstacleCount + 1
+    -- The Journal Has The Brain Plan For A Creep Again To Tell Why The Hero Has Given It Up, Which Must Not Change What The Bot Remembers About The Creep As Long As That Lives
+    Replace(player.farming, 'GetObstacle', function(unit)
+        obstacleCount = obstacleCount + (unit:IsAlive() and 1 or 0)
 
-        return GetObstacle(...)
+        return GetObstacle(unit)
     end)
 
-    -- Has The Bot Meet The Same Creeps In The Same Way, With Its Orders Only Written Down, So That Nothing Else In The Match Depends On Luck, And Then Look For Its Way Home Past Others
+    local GetHealth, IsFulfilled = player.forecast.GetHealth, player.forecast.IsFulfilled
+    local isDoomed, hasAsked = false, false
+
+    -- Lets The Bot Expect The Death Of Every Creep Before It Could Hit One, And Plan Anew At Once
+    Replace(player.forecast, 'GetHealth', function(unit, time, ...)
+        if isDoomed and time > HoN.GetGameTime() then
+            return 0, 0
+        end
+
+        return GetHealth(unit, time, ...)
+    end)
+
+    Replace(player.forecast, 'IsFulfilled', function(...)
+        return not isDoomed and IsFulfilled(...)
+    end)
+
+    -- The Bots Look Around And Plan In Turns, Which Come At The Same Times After Such A Moment
+    local function WaitForSameMoment()
+        WaitFor('the same moment', 15, function() return HoN.GetGameTime() % 10000 == 0 end)
+    end
+
+    -- Has The Bot Meet The Same Creeps In The Same Way, With Its Orders Only Written Down, So That Nothing Else In The Match Depends On Luck, Then Give Up A Creep For A Moment That It Is About To Hit, And Then Look For Its Way Home Past Others
     local function Play()
         local hero, heroID = SendToArena(player)
 
@@ -1617,7 +1638,7 @@ function checks.Journal_Changes_No_Decision()
             coroutine.yield()
         end
 
-        WaitFor('the same moment', 10, function() return HoN.GetGameTime() % 5000 == 0 end)
+        WaitForSameMoment()
         player.levels.Forget(player.positioning)
 
         local places = { east * 350, east * 350 + north * 100, east * 260 + north * 40, east * 440, east * 350 - north * 90 }
@@ -1654,11 +1675,28 @@ function checks.Journal_Changes_No_Decision()
         local fight = drawCount .. ' random numbers; ' .. table.concat(orders, '; ')
 
         Testing.KillCreeps()
+        WaitForSameMoment()
+        orders, start, drawCount = {}, HoN.GetGameTime(), 0
+        TemptHero(player)
+
+        local formerCount = obstacleCount
+
+        for frame = 1, 40 do
+            -- By Now, The Bot Has Noticed The Creep, But It Is Slow To Begin Its Swing
+            isDoomed = frame > 4 and frame <= 8
+            coroutine.yield()
+        end
+
+        local doubt = drawCount .. ' random numbers; ' .. table.concat(orders, '; ')
+
+        hasAsked = obstacleCount > formerCount
+
+        Testing.KillCreeps()
         PutBeforeHome(heroID)
 
         local place, home = hero:GetPosition(), player.health.GetWell().position
 
-        WaitFor('the same moment', 10, function() return HoN.GetGameTime() % 5000 == 0 end)
+        WaitForSameMoment()
         orders, start, drawCount = {}, HoN.GetGameTime(), 0
         SpawnCreeps { { team = GetEnemyTeam(), kind = 'Ranged', position = place + (home - place) * 0.2 } }
         Testing.DamageEntity(heroID, hero:GetMaxHealth() * 0.7)
@@ -1667,30 +1705,31 @@ function checks.Journal_Changes_No_Decision()
             coroutine.yield()
         end
 
-        return fight, drawCount .. ' random numbers; ' .. table.concat(orders, '; ')
+        return fight, doubt, drawCount .. ' random numbers; ' .. table.concat(orders, '; ')
     end
 
     -- What The Bot Remembers From The First Time Can Change What It Does The Second Time, But Not Any More After That
     Play()
 
     local Read = FollowLog(player)
-    local writtenFight, writtenWay = Play()
+    local writtenFight, writtenDoubt, writtenWay = Play()
 
     for _, subject in ipairs { 'creep', 'hindered', 'mistake', 'pictures', 'way' } do
         Expect('whether the bot has written about "' .. subject .. '"', #Read(subject) > 0, true)
     end
 
-    Expect('whether the journal has asked why a creep was given up', obstacleCount > 0, true)
+    Expect('whether the journal has asked why the creep was given up', hasAsked, true)
 
-    Expect('whether the bot has given orders', writtenFight:find('Order') ~= nil and writtenWay:find('Order') ~= nil, true)
+    Expect('whether the bot has given orders', writtenFight:find('Order') ~= nil and writtenDoubt:find('OrderEntity') ~= nil and writtenWay:find('Order') ~= nil, true)
 
     ReplaceSetting('sv_botDecisionLog', 'false')
     obstacleCount = 0
 
-    local fight, way = Play()
+    local fight, doubt, way = Play()
 
     Expect('how often the journal asks that without a log', obstacleCount, 0)
 
     Expect('what the bot did in the fight without a log', fight, writtenFight)
+    Expect('what the bot did about the creep that it gave up for a moment without a log', doubt, writtenDoubt)
     Expect('what the bot did on its way home without a log', way, writtenWay)
 end
