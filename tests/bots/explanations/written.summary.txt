@@ -8,7 +8,7 @@ Deaths: 3
     1: killed by heroes while it could not attack
         What They Had Decided Before: not to go home (once)
         When: Glacius (Legion) At 1:41
-Creeps That The Bots Meant To Take And Lost: 21
+Creeps That The Bots Meant To Take And Lost: 24
     2: other creeps took it after the bot had decided to go home
         What They Had Decided Before: going home (2 times)
         When: Glacius (Legion) At 2:16, 2:17
@@ -18,9 +18,18 @@ Creeps That The Bots Meant To Take And Lost: 21
     1: a tower took it while the bot still had to walk to it
         What They Had Decided Before: taking this creep next (once)
         When: Glacius (Legion) At 2:01
+    1: a tower took it while the bot's own shot was in the air (half of the bots' own hits were at least 0.50 seconds late)
+        What They Had Decided Before: taking this creep next (once)
+        When: Glacius (Legion) At 2:22
     1: an enemy hero denied it before the bot began its swing (half of the bots' own hits were at least 0.40 seconds late)
         What They Had Decided Before: taking this creep next (once)
         When: Glacius (Legion) At 2:00
+    1: an enemy hero took it because the level of the bot makes it swing late (half of the bots' own hits were at least 0.30 seconds late)
+        What They Had Decided Before: taking this creep next (once)
+        When: Glacius (Legion) At 2:22
+    1: an enemy hero took it during the bot's own swing (half of the bots' own hits were at least 0.40 seconds late)
+        What They Had Decided Before: taking this creep next (once)
+        When: Glacius (Legion) At 2:21
     1: it died after the bot had given it up, for a reason that the log does not tell
         What They Had Decided Before: taking no creep (once)
         When: Glacius (Legion) At 2:14

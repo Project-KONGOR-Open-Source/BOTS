@@ -677,11 +677,16 @@ function Find-Kill {
 
     $slot = [long] [Math]::Floor($Decision.Time / 100)
 
-    foreach ($candidate in $slot..($slot - 4) | ForEach-Object { $Match.KillsByTime[[long] $_] }) {
-        if ($candidate -and $candidate.Target -eq $type -and $candidate.Time -le $Decision.Time -and [Math]::Abs($candidate.X - $x) + [Math]::Abs($candidate.Y - $y) -lt 150) {
-            return $candidate
+    $candidates = foreach ($candidate in $slot..($slot - 4) | ForEach-Object { $Match.KillsByTime[[long] $_] }) {
+        $distance = [Math]::Abs($candidate.X - $x) + [Math]::Abs($candidate.Y - $y)
+
+        if ($candidate -and $candidate.Target -eq $type -and $candidate.Time -le $Decision.Time -and $distance -lt 150) {
+            [pscustomobject] @{ Kill = $candidate; Distance = $distance }
         }
     }
+
+    # Creeps Of The Same Kind Can Die Side By Side In The Same Moment
+    return ($candidates | Sort-Object Distance -Stable | Select-Object -First 1).Kill
 }
 
 # Returns The Death Of The Hero Of A Bot That Has Written About It, As The Match Server Wrote It, Or Nothing If It Wrote None

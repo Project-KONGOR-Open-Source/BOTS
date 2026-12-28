@@ -49,3 +49,10 @@
 2:18  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It meant to wound the creep first, and the hit that was to take it would have landed 0.80 seconds later.
 2:19  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had not begun its swing yet, and its own hit would have landed 1.00 seconds later. It meant to hit another creep before this one.
 2:20  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had not begun a swing at it, and this log does not tell whether it still meant to.
+2:21  Glacius (Legion) loses the Legion melee creep, which was worth 62 gold to it, to Magmus (Hellbourne). Its own swing had begun, and its hit would have landed 0.40 seconds later.
+2:22  Glacius (Legion) loses the Legion melee creep, which was worth 62 gold to it, to Magmus (Hellbourne). Its own hit would have landed 0.30 seconds later, and its level delays this one by 0.35 seconds.
+2:22  Glacius (Legion) loses the Legion melee creep, which was worth 62 gold to it, to the Hellbourne tower. Its own shot was in the air already, and would have landed 0.50 seconds later.
+2:22  Glacius (Legion) wants to hit the Hellbourne melee creep with 120 health (worth 107 gold) in 1.0 seconds, to take it with a later hit. An enemy hero could take it in 1.5 seconds. [It has 590 of 600 health]
+2:23  Glacius (Legion) finds no place that it can walk to and survive at: the one that is worth most brings 77 gold and can cost its life (damage: up to 161 by Magmus). [It has 400 of 600 health]
+2:23  Glacius (Legion) carries Health Potion and Runes of the Blight (2).
+2:24  Glacius (Legion) does not go home, because that would cost it 451 gold more than the health is worth: it expects to have all of its health (up to 300 of it is still to come from what it has used). [It has 400 of 600 health]

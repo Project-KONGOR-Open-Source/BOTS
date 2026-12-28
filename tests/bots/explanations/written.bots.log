@@ -48,3 +48,10 @@ DECISION time:137100 player:0 hero:"Hero_Frosty" mistake creep#217 of:Creep_Hell
 DECISION time:138100 player:0 hero:"Hero_Frosty" mistake creep#218 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:prepare hit:none late:700
 DECISION time:139100 player:0 hero:"Hero_Frosty" mistake creep#219 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:later hit:none late:900
 DECISION time:140100 player:0 hero:"Hero_Frosty" mistake creep#220 of:Creep_HellbourneMelee at:1000,1000 worth:107 hit:none late:900 missing:150
+DECISION time:141100 player:0 hero:"Hero_Frosty" mistake creep#221 of:Creep_LegionMelee at:1000,1000 worth:62 plan:take hit:begun late:300
+DECISION time:142100 player:0 hero:"Hero_Frosty" mistake creep#222 of:Creep_LegionMelee at:1000,1000 worth:62 plan:take hit:none late:200 errors:350,0,0
+DECISION time:142500 player:0 hero:"Hero_Frosty" mistake creep#223 of:Creep_LegionMelee at:1000,1000 worth:62 plan:other hit:flying late:300
+DECISION time:142800 player:0 hero:"Hero_Frosty" creep prepare#104 creeps:Creep_HellbourneMelee,120,560,107,0,1000 rival:1500 health:590/600
+DECISION time:143000 player:0 hero:"Hero_Frosty" place nowhere there:77,death there-damage:Hero_Magmar,161 health:400/600
+DECISION time:143500 player:0 hero:"Hero_Frosty" items Item_HealthPotion;Item_RunesOfTheBlight,2
+DECISION time:144000 player:0 hero:"Hero_Frosty" health stay expected:700 pending:300 worth:-451 health:400/600
