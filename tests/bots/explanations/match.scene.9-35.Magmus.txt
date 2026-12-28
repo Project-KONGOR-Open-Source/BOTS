@@ -1,0 +1,7 @@
+-- Magmus (Legion) At 9:35
+-- What Happened Then:
+--     2.8 seconds later, it has died of this damage in the last 10 seconds: 381 by Flint Beastwood (Hellbourne), 329 by Glacius (Hellbourne), and 195 by Predator (Hellbourne). It decided to go home 0.05 seconds before its death, when it already expected to die on the way, but could not move any more. It was stunned, disarmed, or immobilised from 3.50 to 2.00 seconds before its death and stunned for the last 0.25 seconds.
+-- What It Had Decided:
+--     At 9:34: It cannot attack any creep, because it is stunned. [It has 843 of 891 health, and knows of Flint Beastwood (Hellbourne) with 682 health 728 units away, Predator (Hellbourne) with 777 health 465 units away, and Glacius (Hellbourne) with 555 health 349 units away]
+--     At 9:34: It stays away from a place that brings nothing and can cost health that is worth 107 gold (damage: up to 101 by Glacius (Hellbourne) and 53 by Flint Beastwood (Hellbourne)). The place it takes instead brings nothing and costs time that is worth 35 gold. [It has 656 of 891 health, and knows of Flint Beastwood (Hellbourne) with 682 health 581 units away, Predator (Hellbourne) with 777 health 268 units away, and Glacius (Hellbourne) with 533 health 349 units away]
+--     At 9:32: It does not go home, because that would cost it 426 gold more than the health is worth: it expects to have 844 health. [It has 844 of 891 health, and knows of Predator (Hellbourne) with 777 health 776 units away and Glacius (Hellbourne) with 554 health 771 units away]

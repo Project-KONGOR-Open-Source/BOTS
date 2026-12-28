@@ -1,0 +1,4 @@
+3:40  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+3:40  Glacius (Legion) has died of this damage in the last 10 seconds: 60 by Magmus. It decided to go home at the moment of its death, when it already expected to die on the way, but could not move any more. It was stunned for the last 1.00 seconds.
+3:50  Predator (Legion) wants to go straight home, and expects to lose nothing on the first part of the way. [It has 200 of 800 health]
+3:50  Predator (Legion) leaves the creeps alone, because it wants to go home.

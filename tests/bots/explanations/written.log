@@ -8,6 +8,8 @@ PLAYER_SELECT player:2 hero:"Hero_Predator"
 KILL time:77000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
 KILL time:91050 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Predator" attacker:"Hero_Magmar" owner:2
 KILL time:101000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+KILL time:112000 x:1000 y:1000 z:128 team:2 target:"Hero_Frosty" attacker:"Building_HellbourneTower" owner:0
+KILL time:115000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Predator" attacker:"Hero_Magmar" owner:2
 CREEP_DENY time:120000 x:1000 y:1000 z:128 player:1 team:2 name:"Creep_HellbourneMelee" experience:31.00 gold:40
 KILL time:120000 x:1000 y:1000 z:128 player:1 team:2 target:"Creep_HellbourneMelee" attacker:"Hero_Magmar" lane:"middle"
 KILL time:121000 x:1000 y:1000 z:128 team:2 target:"Creep_LegionMelee" attacker:"Building_HellbourneTower" lane:"middle"
@@ -22,6 +24,7 @@ KILL time:129000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attac
 KILL time:130000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
 KILL time:131000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
 KILL time:132000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:132500 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Predator" attacker:"Hero_Magmar" owner:2
 KILL time:133000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
 KILL time:134000 x:9000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"bottom"
 KILL time:135000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
@@ -39,3 +42,4 @@ KILL time:171500 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Predator" atta
 KILL time:180800 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
 KILL time:200500 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Predator" attacker:"Hero_Magmar" owner:2
 KILL time:220000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+GAME_END time:265000 winner:"2"

@@ -13,6 +13,12 @@ $lastSeconds = 10
 # A Hero That Decides To Go Home No Longer Than This Before The Deadly Blow Had No Chance To Get Away, In Milliseconds
 $latestRetreat = 1000
 
+# The Summary Counts In How Many Deaths The Hero Was Stunned Or Immobilised For At Least Half A Second Of Its Last Three, In Milliseconds
+$leastHeldTime, $lastMoments = 500, 3000
+
+# Why A Hero Stays Or Goes Home, And What A Place Brings, Is Out Of Date After This Time, In Which A New Wave Of Creeps Comes, In Milliseconds
+$reasonLifetime = 30000
+
 $teamNames = @{ 1 = 'Legion'; 2 = 'Hellbourne' }
 
 # Why A Bot Has Lost A Creep, In A Sentence About One Creep And As A Part Of One About Many; The Sentence Takes When The Hit Of The Bot Would Have Landed, The Same Behind "and" Or "although", How Far It Still Had To Walk, And How Long Its Level Delays It
@@ -20,32 +26,32 @@ $lossReasons = @{
     level       = @{ Sentence = 'Its own hit {0}, and its level delays this one by {3}.'; Cause = 'because the level of the bot makes it swing late' }
     flying      = @{ Sentence = 'Its own shot was in the air already, and {0}.'; Cause = 'while the bot''s own shot was in the air' }
     begun       = @{ Sentence = 'Its own swing had begun, and its hit {0}.'; Cause = 'during the bot''s own swing' }
-    prepare     = @{ Sentence = 'It meant to wound the creep first, and the hit that was to take it {0}.'; Cause = 'while the bot still had to wound it' }
-    walking     = @{ Sentence = 'It still had to come {2} units closer, {1}.'; Cause = 'while the bot still had to walk to it' }
+    prepare     = @{ Sentence = 'It meant to wound the creep first, and the hit that was to take it {0}.'; Cause = 'while the bot still had to wound the creep' }
+    walking     = @{ Sentence = 'It still had to come {2} units closer, {1}.'; Cause = 'while the bot still had to walk to the creep' }
     waiting     = @{ Sentence = 'It had not begun its swing yet, {1}.'; Cause = 'before the bot began its swing' }
-    unplanned   = @{ Sentence = 'It had not begun a swing at it, and this log does not tell whether it still meant to.'; Cause = 'before the bot began a swing at it, and the log does not tell whether it still meant to' }
+    unplanned   = @{ Sentence = 'It had not begun a swing at it, and this log does not tell whether it still meant to.'; Cause = 'before the bot began a swing at the creep, and the log does not tell whether it still meant to' }
 
     # What The Brain Had Found Against The Creep When The Bot Gave It Up
     home        = @{ Sentence = 'It wanted to go home, and left the creeps alone.'; Cause = 'after the bot had decided to go home' }
     late        = @{ Sentence = 'It had given this one up, because it expected the creep to be dead before its own hit could land.'; Cause = 'after the bot had seen that its own hit would come too late' }
-    strong      = @{ Sentence = 'It had given this one up, because it no longer expected the creep to get weak enough soon.'; Cause = 'after the bot had seen that it would not get weak enough soon' }
-    danger      = @{ Sentence = 'It had given this one up, because the creep would have cost more than it brings.'; Cause = 'after the bot had found that it cost more than it brought' }
-    unsure      = @{ Sentence = 'It had given this one up, because a hit would have taken the creep too seldom for what it costs.'; Cause = 'after the bot had found its own hit too unlikely to take it' }
-    other       = @{ Sentence = 'It had given this one up, to hit another creep instead.'; Cause = 'after the bot had given it up for another creep' }
+    strong      = @{ Sentence = 'It had given this one up, because it no longer expected the creep to get weak enough soon.'; Cause = 'after the bot had seen that the creep would not get weak enough soon' }
+    danger      = @{ Sentence = 'It had given this one up, because the creep would have cost more than it brings.'; Cause = 'after the bot had found that the creep cost more than it brought' }
+    unsure      = @{ Sentence = 'It had given this one up, because a hit would have taken the creep too seldom for what it costs.'; Cause = 'after the bot had found its own hit too unlikely to take the creep' }
+    other       = @{ Sentence = 'It had given this one up, to hit another creep instead.'; Cause = 'after the bot had given the creep up for another one' }
     stunned     = @{ Sentence = 'It had given this one up, because it was stunned.'; Cause = 'after the bot had been stunned' }
     disarmed    = @{ Sentence = 'It had given this one up, because it was disarmed.'; Cause = 'after the bot had been disarmed' }
     immobilised = @{ Sentence = 'It had given this one up, because it was immobilised, and could not walk up to the creep.'; Cause = 'after the bot had been immobilised' }
     unable      = @{ Sentence = 'It had given this one up, because it could not attack.'; Cause = 'after the bot had become unable to attack' }
-    away        = @{ Sentence = 'It had given this one up, because the creep was too far away, or out of its sight.'; Cause = 'after it had got out of the reach or the sight of the bot' }
-    unknown     = @{ Sentence = 'It had given this one up, because it could not tell how the health of the creep would go on.'; Cause = 'after the bot could no longer tell how its health would go on' }
-    untold      = @{ Sentence = 'It had given this one up, but this log does not tell why.'; Cause = 'after the bot had given it up, for a reason that the log does not tell' }
+    away        = @{ Sentence = 'It had given this one up, because the creep was too far away, or out of its sight.'; Cause = 'after the creep had got out of the reach or the sight of the bot' }
+    unknown     = @{ Sentence = 'It had given this one up, because it could not tell how the health of the creep would go on.'; Cause = 'after the bot could no longer tell how the health of the creep would go on' }
+    untold      = @{ Sentence = 'It had given this one up, but this log does not tell why.'; Cause = 'after the bot had given the creep up, for a reason that the log does not tell' }
 }
 
 # Why A Hero That Had Decided To Go Home Did Not Get Away, As A Part Of A Sentence About Many Deaths
 $retreatReasons = @{
-    held   = 'after it had decided to go home, but could not move for most or all of the time left'
-    late   = 'after it had decided too late to go home'
-    caught = 'after it had decided to go home, but before it got there'
+    held   = 'after the bot had decided to go home, but could not move for most or all of the time left'
+    late   = 'after the bot had decided too late to go home'
+    caught = 'after the bot had decided to go home, but before it got there'
 }
 
 # What A Bot Meant To Do When It Lost A Creep
@@ -143,6 +149,21 @@ function Get-EnemyName {
     $isShared = $Match.Players.Values | Where-Object { $_.Team -eq $Player.Team -and $_.Hero -eq $Type }
 
     return $isShared ? "$name ($($teamNames[3 - $Player.Team]))" : $name
+}
+
+# Returns The Name Of Whoever Hurts The Hero Of A Player, Which All Creeps Of A Kind Share, And All Creatures Of A Hero
+function Get-AttackerName {
+    param([object] $Match, [object] $Player, [string] $Type)
+
+    if ($Type -match '^(?:Pet|Gadget)_(.+)') {
+        # The Game's Files Put The Name Of A Hero In Front Of What It Summons
+        $creature = $Matches[1]
+        $summoner = $Match.HeroNames.Keys | Where-Object { $creature.StartsWith("$($_ -replace '^Hero_', '')_") } | Select-Object -First 1
+
+        return $summoner ? "the creatures of $(Get-EnemyName -Match $Match -Player $Player -Type $summoner)" : 'summoned creatures'
+    }
+
+    return $Type -match '^Hero_' ? (Get-EnemyName -Match $Match -Player $Player -Type $Type) : (Get-UnitPhrase -Match $Match -Type $Type) -replace ' creep$', ' creeps'
 }
 
 # Returns The Name Of A Unit With "the" In Front Of It, Unless It Is A Hero
@@ -300,8 +321,11 @@ function Read-BotMatch {
     param([string] $LogPath, [string] $Name)
 
     $paths = Find-MatchLog -LogPath $LogPath
-    $decisions = [System.Collections.Generic.List[object]]::new([object[]] @(Read-Decisions -Text (Read-LogFile -Path $paths.Bots)))
-    $events = Read-MatchEvents -Text (Read-LogFile -Path $paths.Match)
+    $botsText, $matchText = $paths.Bots, $paths.Match | ForEach-Object { Read-LogFile -Path $_ }
+    $decisions = [System.Collections.Generic.List[object]]::new([object[]] @(Read-Decisions -Text $botsText))
+    $events = Read-MatchEvents -Text $matchText
+    # The Match Server Closes Both Logs When The Match Is Over
+    $end = [long] ($botsText, $matchText | ForEach-Object { [long] [regex]::Match($_, '(?m)^\w+ time:(\d+)', 'RightToLeft').Groups[1].Value } | Measure-Object -Maximum).Maximum
     $heroNames = @{}
 
     foreach ($decision in $decisions) {
@@ -312,7 +336,7 @@ function Read-BotMatch {
         }
     }
 
-    $match = [pscustomobject] @{ Name = $Name; Map = $events.Map; HeroNames = $heroNames; Players = $events.Players; Kills = $events.Kills; Decisions = $decisions; KillsByTime = @{}; PicturesByPlayer = @{}; DecisionsBySubject = @{} }
+    $match = [pscustomobject] @{ Name = $Name; Map = $events.Map; HeroNames = $heroNames; Players = $events.Players; End = $end; Kills = $events.Kills; Decisions = $decisions; KillsByTime = @{}; PicturesByPlayer = @{}; DecisionsBySubject = @{} }
 
     foreach ($decision in $decisions) {
         if ($null -ne $decision.Player) {
@@ -331,6 +355,17 @@ function Read-BotMatch {
     }
 
     return $match
+}
+
+# Returns That The Log Of A Match Ends Before A Time, In A Sentence, Or Nothing If It Goes On Until Then; Whether The Match Went On, The Log Cannot Tell
+function Get-LogEnd {
+    param([object] $Match, [long] $Time)
+
+    if ($Time -gt $Match.End) {
+        $name = $Match.Name ? "the match ""$($Match.Name)""" : 'this match'
+
+        return "The log of $name ends at $(ConvertTo-MatchClock $Match.End), so it tells nothing about $(ConvertTo-MatchClock $Time)."
+    }
 }
 
 # Returns What Is Missing In What The Bots Wrote About A Match, In A Sentence, Or Nothing If All Of It Is There
@@ -381,14 +416,14 @@ function Format-Worth {
     return [double]::IsInfinity($Worth) ? 'its life' : [Math]::Round($Worth) -eq 0 ? 'nothing' : "$([Math]::Round($Worth)) gold"
 }
 
-# Returns Who Does How Much Damage To The Hero Of A Player, Where All Creeps Of A Kind Are Counted Together
+# Returns Who Does How Much Damage To The Hero Of A Player, The Most First
 function Format-Damage {
     param([object] $Match, [object] $Player, [object] $Damages)
 
-    return Join-Words -Words @($Damages.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, Name | ForEach-Object {
-        $name = $_.Name -match '^Hero_' ? (Get-EnemyName -Match $Match -Player $Player -Type $_.Name) : (Get-UnitPhrase -Match $Match -Type $_.Name) -replace ' creep$', ' creeps'
-        "$([Math]::Round($_.Value)) by $name"
-    })
+    $byName = @{}
+    $Damages.GetEnumerator() | ForEach-Object { $byName[(Get-AttackerName -Match $Match -Player $Player -Type $_.Name)] += $_.Value }
+
+    return Join-Words -Words @($byName.GetEnumerator() | Sort-Object @{ Expression = 'Value'; Descending = $true }, Name | ForEach-Object { "$([Math]::Round($_.Value)) by $($_.Name)" })
 }
 
 # Returns Who Did How Much Damage, By The Names In The Game's Files, As It Stands Behind A Name In The Text Of A Decision
@@ -741,6 +776,13 @@ function Find-Hindrance {
     return $Match.DecisionsBySubject["$PlayerNumber hindered"] | Where-Object { $_ } | ForEach-Object { Get-Hindrance -Decision $_ } | Where-Object { $_.Start -lt $To -and $_.End -gt $From }
 }
 
+# Returns For How Long A Hero Was Stunned Or Immobilised Between Two Times
+function Get-HeldTime {
+    param([object] $Match, [int] $PlayerNumber, [long] $From, [long] $To)
+
+    return [long] (Find-Hindrance -Match $Match -PlayerNumber $PlayerNumber -From $From -To $To | Where-Object PreventsWalking | ForEach-Object { [Math]::Min($_.End, $To) - [Math]::Max($_.Start, $From) } | Measure-Object -Sum).Sum
+}
+
 # Returns When A Hero That Died Had Decided To Go Home, As That Decision, For How Much Of The Time Until Its Death It Could Move, And What Kept It From Getting Away, Or Nothing If It Had Not Decided So
 function Get-Retreat {
     param([object] $Match, [int] $PlayerNumber, [long] $DeathTime)
@@ -764,9 +806,8 @@ function Get-Retreat {
     $isDeadly = $way -and (Get-Field -Text $way.Text -Name 'cost') -eq 'death'
 
     # A Hero That Decides At The Very Moment Of Its Death Has No Time Left, But Can Have Been Unable To Move Before
-    $holds = @(Find-Hindrance -Match $Match -PlayerNumber $PlayerNumber -From ($duration -gt 0 ? $start.Time : $DeathTime - 1) -To $DeathTime | Where-Object PreventsWalking)
-    $isHeld = $holds.Count -gt 0
-    $freeTime = $duration - ($holds | ForEach-Object { [Math]::Min($_.End, $DeathTime) - [Math]::Max($_.Start, $start.Time) } | Measure-Object -Sum).Sum
+    $isHeld = (Get-HeldTime -Match $Match -PlayerNumber $PlayerNumber -From ($duration -gt 0 ? $start.Time : $DeathTime - 1) -To $DeathTime) -gt 0
+    $freeTime = $duration - (Get-HeldTime -Match $Match -PlayerNumber $PlayerNumber -From $start.Time -To $DeathTime)
 
     # The First Of These That Holds Is What Somebody Would Have To Change
     $reason = $isHeld -and ($duration -eq 0 -or $freeTime * 2 -lt $duration) ? 'held'
@@ -1070,6 +1111,13 @@ function Find-LastingEvent {
         $decisions.Remove('way')
     }
 
+    # That A Hero Has Nearly All Of Its Health Gives No Reason For Anything
+    foreach ($subject in 'health', 'place') {
+        if ($decisions[$subject].Choice -eq 'healthy' -or $decisions[$subject].Time -lt $Time - $reasonLifetime) {
+            $decisions.Remove($subject)
+        }
+    }
+
     $decisions.Values
     $Match.DecisionsBySubject["$($Player.Number) hindered"] | Where-Object { $_ -and $_.Time -lt $Time -and (Get-Hindrance -Decision $_).End -gt $Time }
 }
@@ -1077,6 +1125,12 @@ function Find-LastingEvent {
 # Returns The Lines That Tell What Bots Decided, And What Died, In The Order In Which It Happened, With What Began Before And Still Lasts At The Beginning; With "WithTeams" Also What The Team Brains Wrote
 function Get-MatchStory {
     param([object] $Match, [object[]] $Players, [long] $From, [long] $To, [switch] $WithTeams)
+
+    $logEnd = Get-LogEnd -Match $Match -Time $From
+
+    if ($logEnd) {
+        return $logEnd
+    }
 
     $byNumber = @{}
     $Players | ForEach-Object { $byNumber[$_.Number] = $_ }
@@ -1118,12 +1172,13 @@ function Get-AttackerKind {
     param([string] $Type)
 
     switch -Regex ($Type) {
-        '^Hero_'     { return 'heroes' }
-        '^Building_' { return 'a tower' }
-        '^Creep_'    { return 'lane creeps' }
-        '^Neutral_'  { return 'neutral creeps' }
-        '^unseen$'   { return 'somebody it did not see' }
-        default      { return 'something else' }
+        '^Hero_'         { return 'heroes' }
+        '^Building_'     { return 'a tower' }
+        '^Creep_'        { return 'lane creeps' }
+        '^Neutral_'      { return 'neutral creeps' }
+        '^(Pet|Gadget)_' { return 'summoned creatures' }
+        '^unseen$'       { return 'somebody the bot did not see' }
+        default          { return 'something else' }
     }
 }
 
@@ -1135,10 +1190,10 @@ function Get-KillerPhrase {
     $Damages.GetEnumerator() | ForEach-Object { $byKind[(Get-AttackerKind $_.Name)] += $_.Value }
     $total = ($byKind.Values | Measure-Object -Sum).Sum
 
-    return $total -gt 0 ? (Join-Words -Words @($byKind.Keys | Where-Object { $byKind[$_] * 4 -ge $total } | Sort-Object)) : 'something it did not notice'
+    return $total -gt 0 ? (Join-Words -Words @($byKind.Keys | Where-Object { $byKind[$_] * 4 -ge $total } | Sort-Object)) : 'something the bot did not notice'
 }
 
-# Returns A Row For Each Mistake Of The Given Players: Its Kind, What Caused It, What The Bot Had Decided Before, When It Was, And Whose It Was
+# Returns A Row For Each Mistake Of The Given Players: Its Kind, What Caused It, Who Killed The Hero Or Took The Creep, What The Bot Had Decided Before, When It Was, And Whose It Was
 function Get-Mistakes {
     param([object] $Match, [object[]] $Players, [long] $From = 0, [long] $To = [long]::MaxValue)
 
@@ -1161,13 +1216,13 @@ function Get-Mistakes {
             continue
         }
 
-        $row = [pscustomobject] @{ Kind = $kind; Cause = $null; Before = $null; Late = $null; Time = $time; Player = $player; Match = $Match; Decision = $decision }
+        $row = [pscustomobject] @{ Kind = $kind; Cause = $null; By = $null; WasHeld = $false; Before = $null; Late = $null; Time = $time; Player = $player; Match = $Match; Decision = $decision }
 
         switch ($kind) {
             'creep' {
-                $taker = @{ enemy = 'an enemy hero took it'; denier = 'an enemy hero denied it'; teammate = 'a teammate took it'; tower = 'a tower took it'; creeps = 'other creeps took it'; unknown = 'it died' }[$loss.Taker]
                 $row.Kind = $loss.Taker -eq 'teammate' ? 'teammate' : 'creep'
-                $row.Cause = "$taker $($lossReasons[$loss.Reason].Cause)"
+                $row.Cause = $lossReasons[$loss.Reason].Cause
+                $row.By = @{ enemy = 'an enemy hero'; denier = 'an enemy hero with a deny'; teammate = 'a teammate'; tower = 'a tower'; creeps = 'other creeps'; unknown = 'somebody that the log does not tell' }[$loss.Taker]
                 # A Hit That Was Given Up, Or May Have Been, Would Not Have Come At All
                 $row.Late = $loss.IsGivenUp -or $loss.Reason -eq 'unplanned' ? $null : [Math]::Max(0, $loss.Late)
                 $row.Before = $intentions["$($loss.Plan)"] ?? 'something that the log does not tell'
@@ -1177,13 +1232,14 @@ function Get-Mistakes {
                 $retreat = Get-Retreat -Match $Match -PlayerNumber $player.Number -DeathTime $time
                 $creepChoice, $placeChoice = 'creep', 'place' | ForEach-Object { "$((Find-Decision -Match $Match -PlayerNumber $player.Number -Subject $_ -Time $time).Choice)" }
 
-                $doing = $retreat ? $retreatReasons[$retreat.Reason]
-                    : $creepChoice -match '#' ? 'while it went for a creep'
-                    : $creepChoice -eq 'unable' ? 'while it could not attack'
-                    : $placeChoice -in 'back', 'nowhere' ? 'while it kept away from danger'
-                    : 'while it waited for creeps'
+                $row.Cause = $retreat ? $retreatReasons[$retreat.Reason]
+                    : $creepChoice -match '#' ? 'while the bot went for a creep'
+                    : $creepChoice -eq 'unable' ? 'while the bot could not attack'
+                    : $placeChoice -in 'back', 'nowhere' ? 'while the bot kept away from danger'
+                    : 'while the bot waited for creeps'
 
-                $row.Cause = "killed by $(Get-KillerPhrase -Damages (Get-LastDamage -Match $Match -Decision $decision)) $doing"
+                $row.By = Get-KillerPhrase -Damages (Get-LastDamage -Match $Match -Decision $decision)
+                $row.WasHeld = (Get-HeldTime -Match $Match -PlayerNumber $player.Number -From ($time - $lastMoments) -To $time) -ge $leastHeldTime
 
                 if ($retreat) {
                     $health, $maximum = (Get-Field -Text $retreat.Start.Text -Name 'health') -split '/'
@@ -1206,7 +1262,14 @@ function Get-Mistakes {
     }
 }
 
-# Returns The Lines That Tell What Went Wrong, The Commonest First, Each With What The Bots Had Decided Before, How Often It Happened, And When
+# Returns How Often Each Phrase Occurs, The Commonest First
+function Join-Counts {
+    param([string[]] $Phrases)
+
+    return ($Phrases | Group-Object | Sort-Object @{ Expression = 'Count'; Descending = $true }, Name | ForEach-Object { "$($_.Name) ($(Format-Count $_.Count))" }) -join ', '
+}
+
+# Returns The Lines That Tell What Went Wrong, The Commonest Cause First, Each With How Often It Happened, Who Did It, What The Bots Had Decided Before, And When It Was
 function Get-MistakeSummary {
     param([object[]] $Mistakes, [int] $CauseLimit = [int]::MaxValue, [int] $TimeLimit = 12, [switch] $Short)
 
@@ -1236,7 +1299,15 @@ function Get-MistakeSummary {
                 continue
             }
 
-            "        What They Had Decided Before: $(($cause.Group | Group-Object Before | Sort-Object @{ Expression = 'Count'; Descending = $true }, Name | ForEach-Object { "$($_.Name) ($(Format-Count $_.Count))" }) -join ', ')"
+            if ($kind -ne 'other') {
+                "        $($kind -eq 'death' ? 'Killed' : 'Taken') By: $(Join-Counts $cause.Group.By)"
+            }
+
+            if ($kind -eq 'death') {
+                "        Stunned Or Immobilised For At Least Half A Second Of The Last Three: $(@($cause.Group | Where-Object WasHeld).Count) of $($cause.Count)"
+            }
+
+            "        What They Had Decided Before: $(Join-Counts $cause.Group.Before)"
 
             $times = $cause.Group | Select-Object -First $TimeLimit | Group-Object { "$($matchCount -gt 1 ? "$($_.Match.Name), " : '')$($_.Player.Label)" } | ForEach-Object { "$($_.Name) At $(($_.Group | ForEach-Object { ConvertTo-MatchClock $_.Time }) -join ', ')" }
             "        When: $($times -join '; ')$($cause.Count -gt $TimeLimit ? "; And $($cause.Count - $TimeLimit) More" : '')"
@@ -1358,8 +1429,10 @@ function Get-Scene {
 
     $plan, $target = $picture.Plan ? $picture.Plan : 'none', $null
     $targetName = $target ? $units[[int] $target - 1].Name : $null
-    $toldCreep = @(Get-Rows -Text "$($decisions.creep.Text)" -Name 'creeps')[0]
-    $isPlanTold = $decisions.creep -and ($decisions.creep.Choice -eq 'home' -or $plan -eq (Get-ChoiceKind $decisions.creep.Choice) -and ($plan -eq 'none' -or $toldCreep -and $toldCreep[0] -eq $targetName))
+    # A Bot That Goes Home Or Cannot Attack Takes No Creep Either
+    $toldPlan = "$($decisions.creep.Choice)" -match '#' ? (Get-ChoiceKind $decisions.creep.Choice) : 'none'
+    $toldName = Get-Rows -Text "$($decisions.creep.Text)" -Name 'creeps' | Select-Object -First 1 | ForEach-Object { $_[0] }
+    $isPlanTold = $decisions.creep -and $plan -eq $toldPlan -and "$toldName" -eq "$targetName"
 
     "-- $($Player.Label) At $(ConvertTo-MatchClock $picture.Time)"
     '-- What Happened Then:'
@@ -1379,7 +1452,7 @@ function Get-Scene {
 
     if (-not $isPlanTold) {
         # The Picture Has The Plan, But Not What Spoke For It
-        "--     At $(ConvertTo-MatchClock $picture.Time): It was set on $(Get-SceneCreepPhrase -Match $Match -Choice $plan -Type "$targetName" -Number $target). The log does not say why, because it was changing its mind too often."
+        "--     At $(ConvertTo-MatchClock $picture.Time): It was set on $(Get-SceneCreepPhrase -Match $Match -Choice $plan -Type "$targetName" -Number $target). The log does not say why, because it wanted this only for a moment, or was changing its mind."
     }
 
     foreach ($subject in 'creep', 'place', 'health', 'way') {
