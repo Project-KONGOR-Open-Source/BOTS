@@ -35,6 +35,12 @@ local function GetDirection(angle)
     return Vector3.Create(math.cos(math.rad(angle)), math.sin(math.rad(angle)))
 end
 
+local function ExpectWithin(what, actual, lowest, highest)
+    if type(actual) ~= 'number' or actual < lowest or actual > highest then
+        error(what .. ': expected ' .. lowest .. ' to ' .. highest .. ', got ' .. tostring(actual), 2)
+    end
+end
+
 local function WaitSteps(count)
     for _ = 1, count do
         coroutine.yield()
@@ -640,5 +646,292 @@ function checks.Weaker_Levels_Miss_More()
 
         Expect('whether level ' .. level .. ' meets both less often, with ' .. hitCount .. ' times in ' .. castCount .. ' after ' .. tostring(best), hitCount < (best or castCount + 1), true)
         best = hitCount
+    end
+end
+
+-- Has The Hero Look To The East, As It Does Not After Its Last Use
+local function LookEast(own)
+    Testing.OrderMove(own.entityID, arena.x + 5, arena.y)
+    WaitSteps(20)
+    Testing.SetPosition(own.entityID, arena.x, arena.y)
+    Testing.OrderHold(own.entityID)
+    WaitSteps(2)
+end
+
+-- Has The Bot Find The Best Use Of An Ability And Begin With It In The Same Frame
+local function StartUse(own, ability)
+    return own.Run(function()
+        local use = object.casting.FindUses(ability)[1]
+
+        object.casting.Cast(use)
+
+        return use
+    end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Use_Meets_When_And_As_Hard_As_Foretold()
+    -- On A Unit, At A Place, And With A Projectile, Of Which The Damage Of The First Comes Bit By Bit
+    for _, names in ipairs({ { 'Hero_Frosty', 'Ability_Frosty2', false }, { 'Hero_Frosty', 'Ability_Frosty1', true }, { 'Hero_Ellonia', 'Ability_Ellonia1', true } }) do
+        local own, enemies = Begin(names[1])
+        local ability = FindAbility(own, names[2])
+
+        -- The Hero Has To Turn By So Much First
+        for _, angle in ipairs({ 0, 60, 180 }) do
+            local what = names[2] .. ' after a turn by ' .. angle .. ' degrees '
+
+            Put(own, arena)
+            LookEast(own)
+            Testing.Refresh(own.entityID)
+            Meet(enemies, { arena + GetDirection(angle) * 500 })
+
+            local GetLoss = WatchHealth({ enemies[1] })
+            local use = StartUse(own, ability)
+
+            Expect('how ' .. what .. 'ends', Play(own, use), 'done')
+            WaitSteps(40)
+
+            local time, loss = GetLoss(enemies[1])
+
+            -- A Shot Can Need One Step More Or Less, Since It Begins In Front Of The Hero
+            ExpectWithin('how much later than foretold ' .. what .. 'meets the enemy', time and time - use.impactTime, names[2] == 'Ability_Ellonia1' and -100 or 0, 50)
+
+            if names[3] then
+                ExpectWithin('how much more than foretold ' .. what .. 'takes', loss - use.hits[1].damage, -3, 3)
+            end
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Only_A_Walking_Enemy_Is_Led()
+    local own, enemies = Begin('Hero_Frosty')
+    local enemy, ability = enemies[1], FindAbility(own, 'Ability_Frosty1')
+
+    -- Whoever Walks Is Met Where It Will Be
+    Meet(enemies, { At(400, -300) })
+    Testing.OrderMove(enemy.entityID, arena.x + 400, arena.y + 600)
+    WaitSteps(15)
+
+    local use = StartUse(own, ability)
+    local start = enemy.hero:GetPosition()
+
+    Expect('how a walking enemy goes on', use.hits[1].movement, 'walks')
+    ExpectWithin('how far ahead of a walking enemy the bot aims', use.position.y - start.y, 60, 200)
+    WaitFor('the moment of the effect', 5, function() return HoN.GetGameTime() >= use.impactTime end)
+    ExpectWithin('how far from the enemy the bot has aimed', Vector3.Distance2D(enemy.hero:GetPosition(), use.position), 0, 25)
+    WaitSteps(20)
+
+    -- Whoever Swings Or Casts Stays Where It Is, Although It Looks Somewhere
+    for movement, Act in pairs({
+        swings = function() Testing.OrderAttack(enemy.entityID, own.entityID) end,
+        casts = function() Testing.OrderTool(enemy.entityID, 0, enemy.entityID, arena.x, arena.y) end
+    }) do
+        LearnAll(enemy)
+        Put(own, arena)
+        Meet(enemies, { At(110, 0) })
+        Testing.Refresh(own.entityID)
+        Act()
+        WaitFor('the enemy to act', 5, function() return enemy.hero:GetActionState() == (movement == 'swings' and 'Attacking' or 'Casting') end)
+        use = Ask(own, ability)[1]
+        Expect('how an enemy goes on that ' .. movement, use.hits[1].movement, movement)
+        ExpectWithin('how far from an enemy that ' .. movement .. ' the bot aims', Vector3.Distance2D(enemy.hero:GetPosition(), use.position), 0, 1)
+        Put(enemy, At(400, 0))
+        WaitSteps(10)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Nobody_Turns_Away_From_What_It_Does_Not_See()
+    local own, enemies = Begin('Hero_Defiler')
+    local ability = FindAbility(own, 'Ability_Defiler2')
+
+    -- So Far Out Of Reach That Only The Edge Of The Area Covers It
+    Meet(enemies, { At(ability:GetRange() + ability:GetTargetRadius() - 20, 0) })
+
+    local seen = Ask(own, ability)[1]
+
+    Testing.ApplyState(own.entityID, 'State_Pet_Stealth', 5000)
+    WaitSteps(3)
+
+    local hidden = Ask(own, ability)[1]
+
+    Expect('whether the enemy notices a hero that it sees', seen.isNoticed, true)
+    Expect('whether the enemy notices a hero that it does not see', hidden.isNoticed, false)
+    ExpectWithin('how likely an enemy at the edge is met that sees the cast', seen.hits[1].chance, 0.01, 0.9)
+    Expect('how likely an enemy at the edge is met that does not see it', hidden.hits[1].chance, 1)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Errors_Of_The_Level_Are_In_Every_Use()
+    local own, enemies = Begin('Hero_Frosty')
+    local ability = FindAbility(own, 'Ability_Frosty1')
+    local acts, forgotten = {}, {}
+
+    -- The Bot Also Asks For The Errors Of Its Swings At Creeps
+    local function Remember(kind, act)
+        if type(act) == 'string' and act:find(ability:GetTypeName(), 1, true) then
+            acts[kind] = act
+        end
+    end
+
+    Meet(enemies, { At(300, 0) })
+
+    local exact = Ask(own, ability)[1]
+
+    Replace(object.levels, 'GetDelay', function(act)
+        Remember('delay', act)
+
+        return 300
+    end)
+    Replace(object.levels, 'GetDistanceError', function(act)
+        Remember('distance', act)
+
+        return Vector3.Create(0, 60)
+    end)
+    Replace(object.levels, 'GetDamageError', function(act)
+        Remember('damage', act)
+
+        return -0.25
+    end)
+    Replace(object.levels, 'Forget', function(act) forgotten[act] = true end)
+
+    local use = Ask(own, ability)[1]
+
+    ExpectWithin('the damage that a bot expects which takes it for a quarter less', use.hits[1].damage / exact.hits[1].damage, 0.745, 0.755)
+
+    local wasForgotten = false
+    local start = HoN.GetGameTime()
+    local orderTime
+
+    Expect('how a use with errors ends', Play(own, use, function(_, state)
+        orderTime = orderTime or state == 'casting' and HoN.GetGameTime()
+        wasForgotten = wasForgotten or state == 'casting' and forgotten[acts.delay] == true
+    end), 'done')
+
+    -- The Bot Asks In One Frame, And Begins In The Next
+    ExpectWithin('after how long the order comes that is 300 ms late', orderTime - start, 300, 400)
+    ExpectWithin('how far beside the enemy the bot aims to the north', use.position.y - enemies[1].hero:GetPosition().y, 59, 61)
+    ExpectWithin('how far beside the enemy the bot aims to the east', use.position.x - enemies[1].hero:GetPosition().x, -1, 1)
+    Expect('whether all errors belong to the same act', acts.delay ~= nil and acts.delay == acts.distance and acts.delay == acts.damage, true)
+    Expect('whether the errors stay the same until the use is over', wasForgotten, false)
+    Expect('whether the next use gets new errors', forgotten[acts.delay], true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Cast_Says_What_Went_Wrong()
+    local own, enemies = Begin('Hero_Frosty')
+    local ability = FindAbility(own, 'Ability_Frosty2')
+    local place = At(-100, 0)
+
+    -- What Happens In The Middle Of The Cast, And What The Bot Says About It
+    local mishaps = {
+        { 'stunned', function() Testing.Stun(own.entityID, 500) end },
+        { 'silenced', function() Testing.Silence(own.entityID, 500) end },
+        { 'dead', function() Testing.Kill(own.entityID) end },
+        { 'outOfRange', function() Testing.SetPosition(enemies[1].entityID, arena.x + 1100, arena.y) end },
+        { 'targetImmune', function() Testing.ApplyState(enemies[1].entityID, 'State_Predator_Ability2', 2000) end },
+        { 'ended', function() object:Order(own.hero, 'Stop') end },
+        { 'otherOrder', function()
+            object:Order(own.hero, 'Stop')
+            object:OrderPosition(own.hero, 'Move', place)
+        end }
+    }
+
+    for _, mishap in ipairs(mishaps) do
+        local reason, Happen = unpack(mishap)
+
+        Put(own, arena)
+        LookEast(own)
+        Testing.ClearStates(own.entityID)
+        Meet(enemies, { At(400, 0) })
+        Testing.ClearStates(enemies[1].entityID)
+        Testing.Refresh(own.entityID)
+        WaitSteps(2)
+
+        local use = Ask(own, ability)[1]
+        local endStep
+        local ending, why = Play(own, use, function(step, state)
+            if step == 3 then
+                Happen()
+            elseif state == 'failed' then
+                endStep = endStep or step
+            end
+        end)
+
+        Expect('how a use ends that is ' .. reason, ending .. ' ' .. tostring(why), 'failed ' .. reason)
+        Expect('whether the bot says at once that it is ' .. reason, endStep <= 6, true)
+        Expect('whether the journal can write down that it is ' .. reason, object.casting.Describe(use):find('state:failed,' .. reason, 1, true) ~= nil, true)
+        Expect('whether the use stays over that was ' .. reason, object.casting.Cast(use), 'failed')
+
+        -- Nor Does The Hero Try It Again Once It Can
+        if reason ~= 'dead' then
+            WaitSteps(20)
+            Expect('whether the ability is still ready after it was ' .. reason, ability:CanActivate(), true)
+        end
+    end
+
+    -- What Keeps The Hero From Using It At All
+    Put(own, arena)
+    Meet(enemies, { At(400, 0) })
+    Testing.Refresh(own.entityID)
+    WaitSteps(2)
+
+    for reason, Happen in pairs({ stunned = function() Testing.Stun(own.entityID, 200) end, silenced = function() Testing.Silence(own.entityID, 200) end }) do
+        Happen()
+        WaitSteps(1)
+        Expect('why there is no use for a hero that is ' .. reason, select(2, Ask(own, ability)), reason)
+        WaitSteps(10)
+    end
+
+    Put(enemies[1], At(900, 0))
+    WaitSteps(2)
+    Expect('why there is no use on an enemy that is too far away', select(2, Ask(own, ability)), 'nobodyInReach')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Channelling_Is_Followed_To_Its_End()
+    local own, enemies = Begin('Hero_Frosty')
+    local ability = FindAbility(own, 'Ability_Frosty4')
+
+    for _, isCut in ipairs({ false, true }) do
+        Put(own, arena)
+        Testing.Refresh(own.entityID)
+        Meet(enemies, { At(300, 0) })
+
+        local ending, reason, stepCount = Play(own, Ask(own, ability)[1], function(step)
+            if isCut and step == 40 then
+                Testing.Stun(own.entityID, 500)
+            end
+        end)
+
+        Expect('how channelling ends, cut short ' .. tostring(isCut), ending .. ' ' .. tostring(reason), isCut and 'failed stunned' or 'done nil')
+        ExpectWithin('how many steps it lasts, cut short ' .. tostring(isCut), stepCount, isCut and 40 or ability:GetChannelTime() / stepLength, isCut and 44 or ability:GetChannelTime() / stepLength + 15)
+        WaitSteps(20)
+    end
+
+    -- One Whose Effect Waits For The End Costs Nothing Before It
+    own, enemies = Begin('Hero_FlintBeastwood')
+    ability = FindAbility(own, 'Ability_FlintBeastwood4')
+
+    for _, isGone in ipairs({ true, false }) do
+        Put(own, arena)
+        Meet(enemies, { At(800, 0) })
+        Testing.ClearStates(enemies[1].entityID)
+        Testing.Refresh(own.entityID)
+        WaitSteps(2)
+
+        local GetLoss = WatchHealth({ enemies[1] })
+        local use = StartUse(own, ability)
+        local ending, reason = Play(own, use, function(step)
+            if isGone and step == 20 then
+                Testing.ApplyState(enemies[1].entityID, 'State_Pet_Stealth', 5000)
+            end
+        end)
+
+        Expect('how a shot ends that waits for the end of channelling, on an enemy that hides ' .. tostring(isGone), ending .. ' ' .. tostring(reason), isGone and 'failed targetUnseen' or 'done nil')
+        WaitSteps(30)
+        Expect('whether it has hurt the enemy that hides ' .. tostring(isGone), GetLoss(enemies[1]) ~= nil, not isGone)
+        Expect('whether it is still ready after the enemy hides ' .. tostring(isGone), ability:CanActivate(), isGone)
     end
 end
