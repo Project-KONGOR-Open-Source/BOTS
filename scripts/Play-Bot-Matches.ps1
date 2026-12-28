@@ -22,7 +22,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'Match-Server.psm1') -Scope Local -Force
-Import-Module (Join-Path $PSScriptRoot 'Bot-Decisions.psm1') -Scope Local -Force
+Import-Module (Join-Path $PSScriptRoot 'Match-Story.psm1') -Scope Local -Force
 
 $firstTenMinutes = 10
 $silenceLimitSeconds = 60

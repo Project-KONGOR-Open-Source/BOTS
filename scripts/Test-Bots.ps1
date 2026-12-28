@@ -28,7 +28,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'Match-Server.psm1') -Scope Local -Force
-Import-Module (Join-Path $PSScriptRoot 'Bot-Decisions.psm1') -Scope Local -Force
+Import-Module (Join-Path $PSScriptRoot 'Match-Scenes.psm1') -Scope Local -Force
 
 # The Check That Plays Scenes
 $sceneCheckName = 'Scene_Is_Decided_As_In_Its_Match'

@@ -20,7 +20,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-Import-Module (Join-Path $PSScriptRoot 'Bot-Decisions.psm1') -Scope Local -Force
+Import-Module (Join-Path $PSScriptRoot 'Match-Scenes.psm1') -Scope Local -Force
 
 $firstTime = $From ? (ConvertFrom-MatchClock $From) : 0
 # The Clock Shows A Second Until The Next One Begins
