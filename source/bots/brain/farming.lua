@@ -675,6 +675,8 @@ function farming.Plan()
         }
     end
 
+    object.journal.NotePlan(plan, creeps)
+
     return plan
 end
 

@@ -10,11 +10,13 @@ local brain = object.brain
 runfile '/bots/brain/levels.lua'
 runfile '/bots/brain/map.lua'
 runfile '/bots/brain/attack.lua'
+runfile '/bots/brain/knowledge.lua'
 runfile '/bots/brain/sight.lua'
 runfile '/bots/brain/forecast.lua'
 runfile '/bots/brain/health.lua'
 runfile '/bots/brain/positioning.lua'
 runfile '/bots/brain/farming.lua'
+runfile '/bots/brain/journal.lua'
 
 -- The Slots Of The Abilities And The Attribute Bonus, In The Order In Which They Are Learned
 local abilitySlots = { 3, 0, 1, 2, 4 }
@@ -100,8 +102,10 @@ end
 function brain.Observe()
     brain.heroUnit = object:GetHeroUnit()
     object.forecast.Update()
+    object.knowledge.Update()
     object.health.Update()
     object.positioning.Update()
+    object.journal.Update()
 end
 
 -- Decides What The Hero Does Next
@@ -111,6 +115,7 @@ function brain.Plan()
 
     -- There Is No Lane Before The Team Brain Has Thought For The First Time, Nor On A Map Without Lanes; The Hero Then Stays Where It Is
     brain.lane = brain.heroUnit ~= nil and lanes[brain.heroUnit:GetUniqueID()] or nil
+    object.journal.Note('lane', brain.lane)
     brain.plan = object.farming.Plan()
     brain.destination = object.positioning.GetPlace()
     object.health.Decide()

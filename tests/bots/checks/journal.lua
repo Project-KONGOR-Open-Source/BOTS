@@ -1,0 +1,774 @@
+-- Checks Of What A Bot Writes Down About Its Decisions, And That Writing It Down Changes None Of Them
+
+local object = getfenv(0).object
+local checks = object.checks
+local checking = object.checking
+local Expect, WaitFor, Replace, ReplaceSetting, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ClearMap, checking.GetBots
+
+-- What "HoN.GetUnitsInRadius" Is Asked For
+local units, alive = 0x01, 0x20
+
+-- Even Ground Away From The Lanes, With Room To The East, Where Nobody Disturbs A Fight
+local arena = Vector3.Create(11700, 6300)
+local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
+
+local function GetEnemyTeam()
+    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
+end
+
+local function DoNothing()
+end
+
+-- Returns A Function That Returns What A Bot Has Written About A Subject Since This Call, Without What The Match Server Puts In Front Of It
+local function FollowLog(bot)
+    local beginning = #(Testing.ReadDecisionLog() or {})
+
+    return function(subject)
+        local texts, lines = {}, Testing.ReadDecisionLog() or {}
+
+        for index = beginning + 1, #lines do
+            local kind, playerID, text = lines[index]:match('^([%u_]+) time:%d+ player:(%d+) hero:"[^"]*" ?(.*)$')
+
+            if tonumber(playerID) == bot:GetPlayerID() then
+                Expect('the kind of a line', kind, 'DECISION')
+
+                if text:find(subject .. ' ', 1, true) == 1 then
+                    table.insert(texts, text)
+                end
+            end
+        end
+
+        return texts
+    end
+end
+
+-- Returns The Pictures That A Bot Has Written, One By One, With The Name Of Each Group Of Units Where The Log Has Its Number
+local function ReadPictures(Read)
+    local pictures = {}
+
+    for _, text in ipairs(Read('pictures')) do
+        local names, isFirst = {}, true
+
+        for name in text:match(' names:(%S*)'):gmatch('[^;]+') do
+            table.insert(names, name)
+        end
+
+        for part in (text .. ' / '):gmatch('(.-) / ') do
+            if not isFirst then
+                table.insert(pictures, (part:gsub('(%d+)=', function(number) return names[tonumber(number)] .. '=' end)))
+            end
+
+            isFirst = false
+        end
+    end
+
+    return pictures
+end
+
+-- Returns What Stands Behind A Name In A Text, Such As "95/550" Behind "health"
+local function GetValue(text, name)
+    return (' ' .. text):match(' ' .. name .. ':(%S+)')
+end
+
+local function GetNumbers(text, name)
+    local numbers = {}
+
+    for number in GetValue(text, name):gmatch('[^,/]+') do
+        table.insert(numbers, tonumber(number))
+    end
+
+    return unpack(numbers)
+end
+
+-- Has This Bot Stand In The Arena With Nothing In Its Hands, While All Other Heroes Stay In Their Bases, And Returns Its Hero And The Number By Which "Testing" Knows It
+local function SendToArena(player)
+    local playerID
+
+    ClearMap()
+    Replace(player.map, 'GetCreepMeeting', function() return Vector3.Create(arena.x, arena.y) end)
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        for _, bot in ipairs(GetBots(team)) do
+            local heroID = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
+
+            Testing.Kill(heroID)
+            coroutine.yield()
+            Testing.RespawnHero(heroID)
+
+            if bot == player then
+                playerID = heroID
+                Replace(bot.brain, 'startingItems', {})
+                WaitFor('the shop', 10, function() return bot:GetHeroUnit():GetStashAccess() end)
+
+                -- A Hero That Carries Nothing Heals Only At Home
+                for slot in pairs(bot:GetHeroUnit():GetInventory()) do
+                    bot:GetHeroUnit():SellBySlot(slot)
+                end
+
+                Testing.SetPosition(heroID, arena.x, arena.y)
+            else
+                Replace(bot.brain, 'Act', DoNothing)
+            end
+        end
+    end
+
+    -- The Well Would Still Heal The Hero For A While
+    coroutine.yield()
+    Testing.ClearStates(playerID)
+    coroutine.yield()
+
+    return player:GetHeroUnit(), playerID
+end
+
+-- Puts Creeps Where They Stay, Each Given As "team", "kind", And "position", And Returns Them Once The Bot Sees Them, With The Numbers By Which "Testing" Knows Them
+local function SpawnCreeps(descriptions)
+    local creeps, entityIDs = {}, {}
+
+    for index, description in ipairs(descriptions) do
+        local typeName = (description.team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. description.kind
+
+        entityIDs[index] = Testing.SpawnUnit(typeName, -1, description.team, description.position.x, description.position.y)
+        Testing.OrderHold(entityIDs[index])
+    end
+
+    WaitFor('the creeps to come into sight', 5, function()
+        for index, description in ipairs(descriptions) do
+            creeps[index] = nil
+
+            for _, unit in pairs(HoN.GetUnitsInRadius(description.position, 10, units + alive)) do
+                creeps[index] = unit
+            end
+
+            if creeps[index] == nil then
+                return false
+            end
+        end
+
+        return true
+    end)
+
+    return creeps, entityIDs
+end
+
+-- Takes Health From A Unit Until It Has Hardly More Than This; Damage Counts Only At The End Of A Frame
+local function LowerHealth(unit, entityID, health)
+    while unit:GetHealth() > health + 1 do
+        Testing.DamageEntity(entityID, unit:GetHealth() - health)
+        coroutine.yield()
+    end
+end
+
+local function IsDead(unit)
+    return not unit:IsValid() or unit:IsAlive() == false
+end
+
+-- Puts A Creep Of The Enemy Beside The Hero That One Hit Takes, And Returns It Once The Bot Means To Take It, With The Number By Which "Testing" Knows It
+local function TemptHero(player, kind)
+    local creeps, entityIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = kind or 'Ranged', position = arena + east * 350 } }
+
+    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(player:GetHeroUnit(), creeps[1]) * 0.7)
+    WaitFor('the bot to mean to take the creep', 5, function()
+        local swing = player.brain.plan[1]
+
+        return swing ~= nil and swing.takes and swing.target == creeps[1]
+    end)
+
+    return creeps[1], entityIDs[1]
+end
+
+-- Puts The Hero Of This Bot Where It Is Not Far From Home, And Nobody Heals It
+local function PutBeforeHome(heroID)
+    local well = object.health.GetWell()
+
+    Testing.SetPosition(heroID, well.position.x + 3000, well.position.y + 1500)
+    Testing.ClearStates(heroID)
+    coroutine.yield()
+end
+
+-- Kills A Creep, And Returns When The Bot Sees That
+local function KillCreep(creep, entityID)
+    Testing.Kill(entityID)
+    WaitFor('the death of the creep', 5, function() return IsDead(creep) end)
+
+    for _ = 1, 2 * object.sight.lookingInterval + 1 do
+        coroutine.yield()
+    end
+end
+
+function checks.Decision_Is_Noted_Once_Until_It_Changes()
+    local Read, hero, reasonCount = FollowLog(object), object:GetHeroUnit(), 0
+    local firstHealth, firstMaximum = hero:GetHealth(), hero:GetMaxHealth()
+
+    local function GetReasons(worth)
+        reasonCount = reasonCount + 1
+
+        return 'worth:' .. worth
+    end
+
+    for index, choice in ipairs { 'stay', 'go', 'stay' } do
+        for frame = 1, 10 do
+            object.journal.Note('check', choice, GetReasons, 10 * index + frame)
+            coroutine.yield()
+        end
+    end
+
+    local texts = Read('check')
+
+    Expect('the count of the lines', #texts, 3)
+    Expect('how often the reasons were asked for', reasonCount, 3)
+
+    for index, choice in ipairs { 'stay', 'go', 'stay' } do
+        Expect('the choice in line ' .. index, texts[index]:match('^check (%S+)'), choice)
+        Expect('the worth in line ' .. index, GetValue(texts[index], 'worth'), tostring(10 * index + 1))
+    end
+
+    local health, maximum = GetNumbers(texts[1], 'health')
+
+    Expect('the health in a line', health, math.floor(firstHealth + 0.5))
+    Expect('the highest health in a line', maximum, math.floor(firstMaximum + 0.5))
+end
+
+function checks.Choice_That_Goes_To_And_Fro_Is_Counted()
+    local Read, frameCount = FollowLog(object), 401
+
+    -- The First Choice Is A Change Too
+    for frame = 1, frameCount do
+        object.journal.Note('swaying', frame % 2 == 1 and 'stay' or 'go', function() return '' end)
+        coroutine.yield()
+    end
+
+    for _ = 1, 60 do
+        object.journal.Note('swaying', 'stay', function() return '' end)
+        coroutine.yield()
+    end
+
+    local texts, changeCount = Read('swaying'), 0
+
+    for index, text in ipairs(texts) do
+        local count = GetValue(text, 'changes')
+
+        changeCount = changeCount + (count or 1)
+
+        if count ~= nil then
+            Expect('the choices in line ' .. index, GetValue(text, 'between'), text:find('^swaying stay') and 'stay,go' or 'go,stay')
+        end
+    end
+
+    Expect('the changes that the lines tell about', changeCount, frameCount)
+    Expect('the choice in the last line', texts[#texts]:match('^swaying (%S+)'), 'stay')
+
+    if #texts > 10 then
+        error('the choice filled ' .. #texts .. ' lines')
+    end
+end
+
+function checks.Reasons_Are_Not_Worked_Out_Without_A_Log()
+    local Read = FollowLog(object)
+
+    ReplaceSetting('sv_botDecisionLog', 'false')
+    Replace(object, 'LogDecision', function() error('the bot writes into a log that is closed') end)
+
+    -- No Other Check Has This Subject, Since The Changes Of A Decision That Has Changed A Lot Are Only Counted For A While
+    for index = 1, 10 do
+        object.journal.Note('closed', index, function() error('the bot works out reasons for a log that is closed') end)
+        object.journal.Tell('closed', function() error('the bot works out what went wrong for a log that is closed') end)
+        coroutine.yield()
+    end
+
+    Expect('the lines', #Read('closed') + #Read('mistake'), 0)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Decisions_Tell_What_The_Bot_Went_By()
+    local hero, heroID = SendToArena(object)
+    local Read = FollowLog(object)
+
+    Replace(object.brain, 'Act', DoNothing)
+
+    local creep, creepID = TemptHero(object)
+    local texts = Read('creep')
+    local text = texts[#texts]
+    local typeName, health, maximum, worth, loss, landing = GetValue(text, 'creeps'):match('^([%w_]+),(%d+),(%d+),(%d+),(%w+),(%d+)')
+
+    Expect('the choice', text:match('^creep (%a+)'), 'take')
+    Expect('the type of the creep', typeName, creep:GetTypeName())
+    Expect('the health of the creep', tonumber(health), math.floor(creep:GetHealth() + 0.5))
+    Expect('the highest health of the creep', tonumber(maximum), creep:GetMaxHealth())
+    Expect('what the creep is worth', tonumber(worth), math.floor(object.brain.plan[1].worth + 0.5))
+    Expect('what the hero loses for the creep', loss, '0')
+
+    if tonumber(landing) <= 0 or tonumber(landing) > 2000 then
+        error('the hit lands after ' .. landing .. ' milliseconds')
+    end
+
+    KillCreep(creep, creepID)
+    Expect('whether the bot tells that no creep is left', Read('creep')[#Read('creep')]:match('^creep (%a+)'), 'none')
+
+    -- Between Many Creeps Of The Enemy, The Hero Would Rather Not Stand Where It Is
+    local descriptions = {}
+
+    for index = -4, 4 do
+        table.insert(descriptions, { team = GetEnemyTeam(), kind = 'Ranged', position = hero:GetPosition() + east * 300 + north * (index * 60) })
+    end
+
+    local _, creepIDs = SpawnCreeps(descriptions)
+
+    WaitFor('the hero to keep away from the creeps', 5, function() return #Read('place') > 0 and Read('place')[#Read('place')]:find('^place back') ~= nil end)
+
+    text = Read('place')[#Read('place')]
+
+    local gain, loss = GetNumbers(text, 'here')
+    local temptingGain, temptingLoss = GetNumbers(text, 'there')
+
+    if temptingGain <= gain or temptingGain - temptingLoss >= gain - loss then
+        error('the hero keeps away for no reason: ' .. text)
+    end
+
+    Expect('who would hurt the hero', GetValue(text, 'there%-damage'):match('^([%w_]+),%d+$'), GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionRanged' or 'Creep_HellbourneRanged')
+
+    for _, entityID in ipairs(creepIDs) do
+        Testing.Delete(entityID)
+    end
+
+    -- With Little Health And Nothing To Drink, The Hero Goes Home If That Is Not Far
+    PutBeforeHome(heroID)
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+    WaitFor('the hero to go home', 5, object.health.IsGoingHome)
+
+    texts = Read('health')
+    text = texts[#texts]
+    health = GetNumbers(text, 'health')
+
+    Expect('the choice', text:match('^health (%a+)'), 'home')
+
+    if math.abs(health - hero:GetHealth()) > 3 then
+        error('the bot tells about ' .. health .. ' health, but has ' .. hero:GetHealth())
+    end
+
+    if GetNumbers(text, 'worth') <= 0 then
+        error('the way home is worth ' .. GetValue(text, 'worth') .. ', and the hero takes it')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Item_That_Is_Used_Up_Is_No_Choice_Any_More()
+    local hero, heroID = SendToArena(object)
+    local Read, NoteHealth = FollowLog(object), object.journal.NoteHealth
+    local mistake, potion
+
+    local function GetChoice()
+        local texts = Read('health')
+
+        return texts[1] ~= nil and texts[#texts]:match('^health (%S+)') or nil
+    end
+
+    Replace(object.brain, 'Act', DoNothing)
+    Replace(object.journal, 'NoteHealth', function(...)
+        local isWritten, message = pcall(NoteHealth, ...)
+
+        mistake = mistake or not isWritten and message or nil
+    end)
+
+    Testing.GiveItem(heroID, 'Item_HealthPotion')
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.4)
+    WaitFor('the hero to choose its potion', 5, function() return GetChoice() == 'use#Item_HealthPotion' end)
+
+    for _, item in pairs(hero:GetInventory()) do
+        potion = item
+    end
+
+    object:OrderItemEntity(potion, hero)
+    WaitFor('the hero to use up its potion', 5, function() return not potion:IsValid() end)
+    WaitFor('the hero to choose something else', 5, function() return GetChoice() ~= 'use#Item_HealthPotion' end)
+    Expect('the mistake of the journal', mistake, nil)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Death_Is_Told_With_The_Last_Ten_Seconds()
+    local hero, heroID = SendToArena(object)
+    local Read, record = FollowLog(object), {}
+
+    Replace(object.brain, 'Act', DoNothing)
+
+    local creeps, creepIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 90 }, { team = object:GetTeam(), kind = 'Ranged', position = arena + north * 300 } }
+
+    -- The Hero Moves Now And Then, So That Every Picture Is Another One
+    for frame = 1, 260 do
+        if frame % 30 == 1 then
+            Testing.SetPosition(creepIDs[2], arena.x + frame, arena.y + 300)
+            Testing.OrderAttack(creepIDs[1], heroID)
+        end
+
+        record[HoN.GetMatchTime()] = { health = hero:GetHealth(), creepHealth = creeps[2]:GetHealth(), place = creeps[2]:GetPosition() }
+        coroutine.yield()
+    end
+
+    local deathTime = HoN.GetMatchTime()
+
+    Testing.Kill(heroID)
+    WaitFor('the death of the hero', 5, function() return IsDead(hero) end)
+    coroutine.yield()
+    coroutine.yield()
+
+    local mistakes, pictures = Read('mistake'), ReadPictures(Read)
+    local hasBeenHurt = false
+
+    Expect('the count of the mistakes', #mistakes, 1)
+    Expect('what went wrong', mistakes[1]:match('^mistake (%a+)'), 'death')
+    Expect('the count of the pictures', #pictures, 10)
+
+    for index, picture in ipairs(pictures) do
+        local time = tonumber(GetValue(picture, 'at'))
+        local x, y, health, maximum, level = GetNumbers(picture, 'me')
+        local moment = record[time]
+
+        if moment == nil then
+            error('the bot has no picture of the time ' .. time)
+        elseif index == 1 and deathTime - time > 1000 or index > 1 and tonumber(GetValue(pictures[index - 1], 'at')) - time ~= 1000 then
+            error('picture ' .. index .. ' is from ' .. deathTime - time .. ' milliseconds before the death')
+        end
+
+        Expect('the health in picture ' .. index, health, math.floor(moment.health + 0.5))
+        Expect('the highest health in picture ' .. index, maximum, math.floor(hero:GetMaxHealth() + 0.5))
+        Expect('the level in picture ' .. index, level, hero:GetLevel())
+
+        local offsetX, offsetY, creepHealth = picture:match('+Creep_LegionRanged=(-?%d+),(-?%d+),(%d+)')
+        local distance = Vector3.Distance2D(moment.place, Vector3.Create(x + offsetX, y + offsetY))
+
+        if distance > 2 then
+            error('a creep in picture ' .. index .. ' is ' .. distance .. ' away from where it was')
+        end
+
+        Expect('the health of a creep in picture ' .. index, tonumber(creepHealth), math.floor(moment.creepHealth + 0.5))
+
+        -- The Hero Itself Has The Number 0 Among The Targets
+        Expect('whom the attacker attacks in picture ' .. index, picture:match('%-Creep_HellbourneMelee=%-?%d+,%-?%d+,%d+,(%d+)'), '0')
+        hasBeenHurt = hasBeenHurt or GetValue(picture, 'hurt') ~= nil and GetValue(picture, 'hurt'):find('^Creep_HellbourneMelee,%d+') ~= nil
+    end
+
+    Expect('whether the pictures tell who has hurt the hero', hasBeenHurt, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Lost_Creep_Is_Told_With_Its_Reason()
+    local hero = SendToArena(object)
+    local Act = object.brain.Act
+
+    -- Loses A Creep At A Moment, And Returns What The Bot Writes About It
+    local function LoseCreep(HasCome)
+        local Read = FollowLog(object)
+        local creep, creepID = TemptHero(object)
+
+        WaitFor('the moment', 5, function() return HasCome(creep) end)
+
+        -- The Bot Looks Around Only So Often, So It Has To Have Seen The Moment
+        for _ = 1, object.sight.lookingInterval do
+            coroutine.yield()
+        end
+
+        KillCreep(creep, creepID)
+
+        local mistakes = Read('mistake')
+
+        Expect('the count of the mistakes', #mistakes, 1)
+        Expect('what went wrong', mistakes[1]:match('^mistake (%a+)'), 'creep')
+        Expect('which creep was lost', GetValue(mistakes[1], 'of'), creep:GetTypeName())
+
+        -- The Next Creep Finds The Hero Ready
+        WaitFor('the hero to be ready', 5, function() return hero:IsAttackReady() end)
+
+        return mistakes[1]
+    end
+
+    Replace(object.brain, 'Act', DoNothing)
+
+    local text = LoseCreep(function() return true end)
+
+    Expect('what the hero was doing before its swing', GetValue(text, 'hit'), 'none')
+
+    if GetNumbers(text, 'late') < 100 then
+        error('a hit that has not begun would have come only ' .. GetValue(text, 'late') .. ' milliseconds late')
+    end
+
+    object.brain.Act = Act
+    text = LoseCreep(function(creep) return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creep end)
+    Expect('what the hero was doing in its swing', GetValue(text, 'hit'), 'begun')
+
+    text = LoseCreep(function() return hero:GetAttackTiming().impactTime == nil and hero:GetAttackTiming().readyTime ~= nil end)
+    Expect('what the hero was doing after its shot', GetValue(text, 'hit'), 'flying')
+
+    -- A Creep That The Hero Takes Is No Mistake, And Neither Is One That It Has Given Up Long Ago
+    local Read = FollowLog(object)
+    local kills = hero:GetCreepKills()
+    local creep = TemptHero(object)
+
+    WaitFor('the hero to take the creep', 5, function() return IsDead(creep) end)
+
+    for _ = 1, 5 do
+        coroutine.yield()
+    end
+
+    Expect('whether the hero has taken the creep', hero:GetCreepKills(), kills + 1)
+    Expect('the mistakes after a creep was taken', #Read('mistake'), 0)
+
+    object.brain.Act = DoNothing
+
+    local otherCreep, otherID = TemptHero(object)
+
+    Replace(object.farming, 'Plan', function() return {} end)
+
+    for _ = 1, 100 do
+        coroutine.yield()
+    end
+
+    KillCreep(otherCreep, otherID)
+    Expect('the mistakes after a creep was given up', #Read('mistake'), 0)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Way_Home_That_Costs_More_Is_Told()
+    local hero, heroID = SendToArena(object)
+
+    -- Walks Home From Not Far Away, And Returns What The Bot Writes If Something Hits It There
+    local function WalkHome(share)
+        local Read = FollowLog(object)
+
+        PutBeforeHome(heroID)
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+        WaitFor('the hero to go home', 5, object.health.IsGoingHome)
+        coroutine.yield()
+
+        if share > 0 then
+            Testing.DamageEntity(heroID, hero:GetHealth() * share)
+        end
+
+        WaitFor('the hero to come back from its home', 60, function() return not object.health.IsGoingHome() end)
+
+        return Read('mistake')
+    end
+
+    Expect('the mistakes on a quiet way home', #WalkHome(0), 0)
+
+    local mistakes = WalkHome(0.5)
+
+    Expect('the mistakes on a way home with a hit', #mistakes, 1)
+    Expect('what went wrong', mistakes[1]:match('^mistake (%a+)'), 'way')
+
+    if GetNumbers(mistakes[1], 'paid') < GetNumbers(mistakes[1], 'judged') + 100 then
+        error('half of the health counts for no more than ' .. GetValue(mistakes[1], 'paid') .. ', where the bot expected ' .. GetValue(mistakes[1], 'judged'))
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Two_Mistakes_Close_Together_Share_Their_Pictures()
+    SendToArena(object)
+    Replace(object.brain, 'Act', DoNothing)
+
+    local descriptions = {}
+
+    for index = 0, 29 do
+        table.insert(descriptions, { team = object:GetTeam(), kind = 'Melee', position = arena + east * (200 + index % 6 * 80) + north * (math.floor(index / 6) * 80 - 160) })
+    end
+
+    SpawnCreeps(descriptions)
+
+    for _ = 1, 220 do
+        coroutine.yield()
+    end
+
+    local Read, times = FollowLog(object), {}
+
+    object.journal.Tell('check')
+
+    for _ = 1, 60 do
+        coroutine.yield()
+    end
+
+    object.journal.Tell('check')
+    coroutine.yield()
+
+    local pictures = ReadPictures(Read)
+
+    Expect('the count of the mistakes', #Read('mistake'), 2)
+    Expect('the count of the pictures', #pictures, 13)
+
+    for _, picture in ipairs(pictures) do
+        local time, _, count = GetValue(picture, 'at'), picture:gsub('|', '')
+
+        Expect('whether a picture is written twice', times[time], nil)
+        Expect('the creeps in a picture', count, 29)
+        times[time] = true
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Picture_Of_Many_Units_Is_Told_In_Parts()
+    local descriptions, seen = {}, {}
+
+    SendToArena(object)
+    Replace(object.brain, 'Act', DoNothing)
+
+    for index = 0, 159 do
+        table.insert(descriptions, { team = object:GetTeam(), kind = 'Ranged', position = arena + east * (index % 16 * 60 - 450) + north * (math.floor(index / 16) * 60 + 100) })
+    end
+
+    SpawnCreeps(descriptions)
+
+    for _ = 1, 30 do
+        coroutine.yield()
+    end
+
+    local Read = FollowLog(object)
+
+    object.journal.Tell('check')
+    coroutine.yield()
+
+    -- The Reader Of The Log Has Refused A Line That Was Cut
+    for _, picture in ipairs(ReadPictures(Read)) do
+        local time, first = GetValue(picture, 'at'), tonumber(GetValue(picture, 'first') or 1)
+        local _, count = (GetValue(picture, 'units') or ''):gsub('[=|]', '')
+
+        Expect('the number of the first unit in a part', first, (seen[time] or 0) + 1)
+        seen[time] = (seen[time] or 0) + count
+    end
+
+    for time, count in pairs(seen) do
+        -- The Oldest Pictures Can Be From Before The Creeps
+        if tonumber(time) > HoN.GetMatchTime() - 1100 then
+            Expect('the units in the parts of a picture', count, 160)
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Picture_Tells_What_The_Hero_Is_About_To_Do()
+    local _, heroID = SendToArena(object)
+
+    Replace(object.brain, 'Act', DoNothing)
+    -- What A Potion Will Still Give Back Is Part Of What The Hero Goes By
+    Testing.ApplyState(heroID, 'State_HealthPotion', 8000)
+    SpawnCreeps { { team = object:GetTeam(), kind = 'Melee', position = arena - east * 300 } }
+
+    local creep = TemptHero(object)
+    local Read, record = FollowLog(object), {}
+
+    for _ = 1, 40 do
+        coroutine.yield()
+        record[HoN.GetMatchTime()] = { target = object.brain.plan[1].target, place = object.brain.destination }
+    end
+
+    object.journal.Tell('check')
+    coroutine.yield()
+
+    local picture = ReadPictures(Read)[1]
+    local moment = record[tonumber(GetValue(picture, 'at'))]
+    local kind, number = picture:match(' plan:(%a+),(%d+)')
+    local typeNames = {}
+
+    for name, group in picture:match(' units:(%S+)'):gmatch('([^;=]+)=([^;]+)') do
+        for _ in group:gmatch('[^|]+') do
+            table.insert(typeNames, name)
+        end
+    end
+
+    Expect('the creep that the hero meant to take', moment.target, creep)
+    Expect('what the hero was about to do', kind, 'take')
+    Expect('the unit that it was about to do that to', typeNames[tonumber(number)], '-' .. creep:GetTypeName())
+
+    local x, y = GetNumbers(picture, 'me')
+
+    for name, place in pairs { to = moment.place, meeting = object.map.GetCreepMeeting(object.brain.lane) } do
+        local offsetX, offsetY = GetNumbers(picture, name)
+        local distance = Vector3.Distance2D(place, Vector3.Create(x + offsetX, y + offsetY))
+
+        if distance > 2 then
+            error('the place behind "' .. name .. '" is ' .. distance .. ' away from where it was')
+        end
+    end
+
+    local state, remainingTime = GetValue(picture, 'states'):match('^([%w_]+),(%d+)$')
+
+    Expect('what works on the hero', state, 'State_HealthPotion')
+    Expect('whether that is still to go on for a while', tonumber(remainingTime) > 3000 and tonumber(remainingTime) < 8000, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Journal_Changes_No_Decision()
+    -- The Bot With The Most Errors Draws Random Numbers For Everything That It Does
+    local player = GetBots(object:GetTeam())[2]
+    local orders, start, drawCount = {}, 0, 0
+
+    -- Which Creep Gets Which Number Is Luck, So All Of Them Get The Same
+    Replace(math, 'random', function()
+        drawCount = drawCount + 1
+
+        return 0.8
+    end)
+
+    for _, name in ipairs { 'Order', 'OrderEntity', 'OrderPosition', 'OrderItemEntity' } do
+        Replace(player, name, function(_, unit, orderType, target)
+            local place = orderType == 'Move' and math.floor(target.x) .. ',' .. math.floor(target.y) or ''
+
+            table.insert(orders, HoN.GetGameTime() - start .. ' ' .. name .. ' ' .. tostring(orderType) .. ' ' .. place)
+        end)
+    end
+
+    -- Has The Bot Meet The Same Creeps In The Same Way, With Its Orders Only Written Down, So That Nothing Else In The Match Depends On Luck
+    local function Play()
+        SendToArena(player)
+
+        for _, bot in ipairs(GetBots(object:GetTeam())) do
+            if bot ~= player then
+                Replace(bot.brain, 'Plan', DoNothing)
+            end
+        end
+
+        for _, bot in ipairs(GetBots(GetEnemyTeam())) do
+            Replace(bot.brain, 'Plan', DoNothing)
+        end
+
+        -- The Bot Has To Be Used To The Place, And To Have Made No Error Yet
+        for _ = 1, 100 do
+            coroutine.yield()
+        end
+
+        WaitFor('the same moment', 10, function() return HoN.GetGameTime() % 5000 == 0 end)
+        player.levels.Forget(player.positioning)
+
+        local places = { east * 350, east * 350 + north * 100, east * 260 + north * 40, east * 440, east * 350 - north * 90 }
+        local descriptions = {}
+
+        for index, place in ipairs(places) do
+            table.insert(descriptions, { team = index == 1 and GetEnemyTeam() or object:GetTeam(), kind = 'Melee', position = arena + place })
+        end
+
+        orders, start, drawCount = {}, HoN.GetGameTime(), 0
+
+        local creeps, creepIDs = SpawnCreeps(descriptions)
+
+        Testing.DamageEntity(creepIDs[1], creeps[1]:GetHealth() / 2)
+        coroutine.yield()
+
+        for index = 2, #creepIDs do
+            Testing.OrderAttack(creepIDs[index], creepIDs[1])
+        end
+
+        Testing.OrderAttack(creepIDs[1], creepIDs[2])
+        WaitFor('the death of the creep', 30, function() return IsDead(creeps[1]) end)
+
+        for _ = 1, 40 do
+            coroutine.yield()
+        end
+
+        return drawCount .. ' random numbers; ' .. table.concat(orders, '; ')
+    end
+
+    local Read = FollowLog(player)
+    local written = Play()
+
+    Expect('whether the bot has written anything', #Read('creep') > 0 and #Read('mistake') > 0 and #Read('pictures') > 0, true)
+    Expect('whether the bot has given orders', #orders > 0, true)
+
+    ReplaceSetting('sv_botDecisionLog', 'false')
+    Expect('the orders without a log', Play(), written)
+end

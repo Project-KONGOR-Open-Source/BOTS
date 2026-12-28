@@ -661,20 +661,27 @@ end
 local function Weigh(targets, x, y, reach, backX, backY)
     local lastTime = targets[#targets] ~= nil and targets[#targets].time or 0
     local stayingTime = max(now + shortestStay, min(now + longestStay, lastTime))
+    local places = FindPlaces(targets, x, y, reach, backX, backY)
     local best, bestWorth = nil, -huge
 
-    for _, candidate in ipairs(FindPlaces(targets, x, y, reach, backX, backY)) do
+    for _, candidate in ipairs(places) do
         local arrivalTime = now + sqrt((candidate.x - heroX) ^ 2 + (candidate.y - heroY) ^ 2) / heroSpeed
-        local worth = GetGain(targets, x, y, reach, candidate, arrivalTime) - GetBlockingCost(candidate)
+        local leavingTime = max(arrivalTime + shortestStay, stayingTime)
+        local gain = GetGain(targets, x, y, reach, candidate, arrivalTime) - GetBlockingCost(candidate)
+        local worth = gain
 
         if worth > bestWorth then
-            worth = worth - AddLosses(candidate.x, candidate.y, arrivalTime, max(arrivalTime + shortestStay, stayingTime), positioning.tolerance, worth - bestWorth)
+            worth = worth - AddLosses(candidate.x, candidate.y, arrivalTime, leavingTime, positioning.tolerance, worth - bestWorth)
         end
+
+        candidate.gain, candidate.worth, candidate.arrivalTime, candidate.leavingTime = gain, worth, arrivalTime, leavingTime
 
         if worth > bestWorth and HoN.IsWalkable(Vector3.Create(candidate.x, candidate.y)) then
             best, bestWorth = candidate, worth
         end
     end
+
+    object.journal.NotePlace(best, places, dangers, GetDamageOf, positioning.tolerance)
 
     return best, bestWorth
 end

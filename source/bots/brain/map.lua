@@ -243,11 +243,11 @@ local function IsAttackingBase(creep, target)
     return creep.isAttackingBase
 end
 
--- Moves The Place Of An Invasion To Where Its Creep Has Walked Out Of Sight Since The Last Look, If It Has Not Died; The Place Where It Was Seen Last Can Still Be In Sight, And Then The Creep Would Seem To Be Gone
-local function FollowOutOfSight(invasion, time)
+-- Moves The Place Of An Invasion To Where Its Creep Has Walked Out Of Sight Since The Last Look; The Place Where It Was Seen Last Can Still Be In Sight, And Then The Creep Would Seem To Be Gone
+local function FollowOutOfSight(invasion)
     local creep = invasion.creep
 
-    if creep.time < time and creep.formerTime ~= nil and creep.unit:IsValid() and creep.unit:IsAlive() ~= false then
+    if creep.formerTime ~= nil then
         local step = (creep.position - creep.formerPosition) / (creep.time - creep.formerTime) * lookingInterval
 
         for count = 1, vanishingSteps do
@@ -328,13 +328,20 @@ local function LookAtCreeps()
         if lane.isInOwnBase then
             lane.invasion = { creep = lane.enemyFrontCreep, position = lane.enemyFrontCreep.position, time = time }
         elseif lane.invasion ~= nil then
-            -- Nobody Knows Where The Creep Goes After That
-            if lane.invasion.creep ~= nil then
-                FollowOutOfSight(lane.invasion, time)
-                lane.invasion.creep = nil
+            local invasion = lane.invasion
+            local unit = invasion.creep.unit
+
+            -- The Game Tells That A Creep Is Dead Only To Those Who See It, And Nothing About One That Nobody Sees
+            local isOver = invasion.creep.time == time or unit:IsValid() and unit:IsAlive() == false
+
+            -- Nobody Knows Where The Creep Goes After Its First Steps Out Of Sight
+            if not isOver and not invasion.isFollowed then
+                FollowOutOfSight(invasion)
+                invasion.isFollowed = true
             end
 
-            if time - lane.invasion.time > rememberingDuration or HoN.CanSeePosition(lane.invasion.position) then
+            -- A Creep That Is Seen Again Outside Of The Base, Or Seen To Be Dead, Is Not In The Base Any More, And Neither Is One That Is Not Where It Has To Be
+            if isOver or time - invasion.time > rememberingDuration or HoN.CanSeePosition(invasion.position) then
                 lane.invasion = nil
             end
         end
