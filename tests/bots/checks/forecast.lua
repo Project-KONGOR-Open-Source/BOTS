@@ -11,6 +11,9 @@ local units, buildings, alive = 0x01, 0x02, 0x20
 -- What Rounding Alone May Change In The Health Of A Creep
 local rounding = 0.5
 
+-- How Far The Middle Of A Forecast May Be Off On Average, Three Seconds Ahead, As A Share Of An Average Hit
+local largestError = 0.375
+
 -- Even Ground Without Trees, Away From The Lanes And From The Camps Of The Jungle, With Room To The East, Where Nobody Disturbs A Duel
 local arena = Vector3.Create(11700, 6300)
 local east = Vector3.Create(1, 0)
@@ -237,11 +240,12 @@ local function GetWidestGap(creep, duration)
 end
 
 -- Compares The Forecasts Of Three Bots On Three Lanes With What Happens, For As Many Milliseconds As Are Given
+-- Three Seconds Ahead, Most Forecasts Are Exact, And The Others Are Off By A Whole Hit, Which Takes More If A Siege Creep Strikes, So The Average Hit Of The Creeps That Fight Is The Measure
 local function ExpectForecastToMatch(duration)
     local bots = GetBots(object:GetTeam())
     local lanes = object.map.GetLanes()
     local samples = {}
-    local meleeHit
+    local hitSum, hitCount = 0, 0
     local figures = { [1000] = {}, [2000] = {}, [3000] = {} }
 
     for _, figure in pairs(figures) do
@@ -267,8 +271,12 @@ local function ExpectForecastToMatch(duration)
                 for _, creep in pairs(HoN.GetUnitsInRadius(bot:GetHeroUnit():GetPosition(), 2000, units + alive)) do
                     local target = creep:GetAttackTarget()
 
-                    if target ~= nil and creep:GetAttackType() == 'melee' and target:GetTypeName():find('Melee') then
-                        meleeHit = object.attack.GetDamage(creep, target) or meleeHit
+                    if target ~= nil and target:GetTypeName():find('Creep') then
+                        local lowest, highest = object.attack.GetDamage(creep, target)
+
+                        if lowest ~= nil then
+                            hitSum, hitCount = hitSum + (lowest + highest) / 2, hitCount + 1
+                        end
                     end
 
                     for ahead in pairs(figures) do
@@ -308,7 +316,7 @@ local function ExpectForecastToMatch(duration)
     end
 
     ExpectAtLeast('the share of healths between the lowest and the highest, one second ahead', figures[1000].insideCount / figures[1000].count, 0.95)
-    ExpectAtMost('how far the middle is off, three seconds ahead', figures[3000].error / figures[3000].count, meleeHit / 2)
+    ExpectAtMost('how far the middle is off, three seconds ahead', figures[3000].error / figures[3000].count, largestError * hitSum / hitCount)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
