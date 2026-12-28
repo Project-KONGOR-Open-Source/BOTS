@@ -255,10 +255,15 @@ local function LookEast(own, isWest)
     WaitSteps(2)
 end
 
--- Gives The Hero An Item, And Returns It Once It Can Be Used; Some Come With A Cooldown That They Share With Others
-local function FindGivenItem(own, itemName)
+-- Gives The Hero An Item, And Returns It Once It Can Be Used; Some Come With A Cooldown That They Share With Others, And Some Without The Charges That They Need
+local function FindGivenItem(own, itemName, chargeCount)
     Testing.GiveItem(own.entityID, itemName)
     WaitSteps(1)
+
+    if chargeCount ~= nil then
+        Testing.SetToolCharges(own.entityID, chargeCount)
+    end
+
     Testing.Refresh(own.entityID)
 
     return WaitFor(itemName .. ' to be ready', 60, function()
@@ -1602,6 +1607,56 @@ function checks.A_Use_Waits_For_What_The_Hero_Winds_Up_Before_It()
         Expect('whether the hero still has to be pushed when the use' .. what, pushDistance, nil)
         Testing.Delete(watcherID)
     end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Use_That_No_Event_Tells_Of_Shows_By_Its_Cooldown()
+    local own, enemies = Begin('Hero_Frosty')
+
+    -- The Same As When Something Blocks It
+    Replace(own.bot, 'oncombatevent', function() end)
+
+    for _, isReplaced in ipairs({ false, true }) do
+        Put(own, arena)
+        Testing.Refresh(own.entityID)
+        Meet(enemies, { At(-400, 0) })
+        LookEast(own)
+
+        local ending, reason = Follow(own, StartUse(own, FindAbility(own, 'Ability_Frosty2')), function(step)
+            if step == 1 and isReplaced then
+                object.orders.Give('OrderPosition', own.hero, 'Move', At(600, 0))
+            end
+        end)
+
+        Expect('how a use ends that no event tells of, with another order meanwhile ' .. tostring(isReplaced), ending .. ' ' .. tostring(reason), 'done nil')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Cooldown_That_Another_Item_Began_Is_No_Effect()
+    local own, enemies = Begin('Hero_Devourer')
+
+    local item, other = FindGivenItem(own, 'Item_Dreamcatcher', 1), FindGivenItem(own, 'Item_Soultrap', 1)
+
+    Meet(enemies, { At(-400, 0), At(400, 0) })
+    LookEast(own)
+
+    local use
+
+    for _, one in ipairs(Ask(own, item)) do
+        use = one.target == enemies[1].hero and one or use
+    end
+
+    -- The Hero Has Not Turned Yet When The Enemy Vanishes, And Then Uses The Other Item On Somebody Else
+    local ending, reason = Follow(own, use, function(step)
+        if step == 1 then
+            Testing.ApplyState(enemies[1].entityID, 'State_Pet_Stealth', 5000)
+            object.orders.Give('OrderItemEntity', other, enemies[2].hero)
+        end
+    end)
+
+    Expect('how the use of an item ends that shares its cooldown with the one that is used instead', ending .. ' ' .. tostring(reason), 'failed otherOrder')
+    WaitFor('the other item to be used', 1, function() return own.Run(function() return other:GetRemainingCooldownTime() > 0 and item:GetRemainingCooldownTime() > 0 end) end)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5

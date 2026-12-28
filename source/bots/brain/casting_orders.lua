@@ -205,6 +205,7 @@ local function IsChannelling(use)
 end
 
 -- Returns Whether A Use That Was Ordered Has Taken Effect, Which The Game Tells With An Event; If Something Blocks It, Only What It Has Cost Shows That It Is Over, And So It Does If The Effect Waits For The End Of The Channelling
+-- After Another Order, A Cooldown Of A Type That Several Can Share May Come From Something Else
 local function HasTakenEffect(use, isChannelling)
     local ability, context = use.ability, use.making.context
 
@@ -221,7 +222,9 @@ local function HasTakenEffect(use, isChannelling)
         end
     end
 
-    return isChannelling and not context.isDeferred or not use.making.hadCooldown and shared.GetCooldown(ability) > 0 or ability:GetCharges() < use.making.charges
+    local isOwnCooldown = not IsReplaced(use) or (shared.GetDefinition(context.typeName).attributes.cooldowntype or '') == ''
+
+    return isChannelling and not context.isDeferred or isOwnCooldown and not use.making.hadCooldown and shared.GetCooldown(ability) > 0 or ability:GetCharges() < use.making.charges
 end
 
 -- Returns The Order That The Hero Is Carrying Out By Its Name, Whether It Winds Up, And Whether The Moment Of The Effect Is Already Over
