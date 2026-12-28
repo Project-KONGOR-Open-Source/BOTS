@@ -1311,6 +1311,32 @@ function checks.What_Another_Part_Of_The_Brain_Orders_Goes_On()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Use_Breaks_Off_What_The_Hero_Channels()
+    local own, enemies = Begin('Hero_Frosty')
+    local ability, well = FindAbility(own, 'Ability_Frosty4'), FindWell(object:GetTeam())
+
+    -- Who Need Not Turn Channels The One Straight After The Other
+    for _, hasToTurn in ipairs({ false, true }) do
+        Put(own, arena)
+
+        local item = FindGivenItem(own, 'Item_HomecomingStone')
+
+        Testing.OrderMove(own.entityID, hasToTurn and 2 * arena.x - well.x or well.x, hasToTurn and 2 * arena.y - well.y or well.y)
+        WaitSteps(20)
+        Put(own, arena)
+        WaitSteps(2)
+        Meet(enemies, { At(200, 0) })
+        StartUse(own, ability)
+        WaitSteps(20)
+        Expect('whether the hero channels an ability before the item, with a turn ' .. tostring(hasToTurn), own.hero:IsChanneling(), true)
+
+        local ending, reason = Follow(own, StartUse(own, item))
+
+        Expect('how the use of the item ends, with a turn ' .. tostring(hasToTurn), ending .. ' ' .. tostring(reason), 'done nil')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.What_Works_Under_A_Stun_Is_Offered()
     local own, enemies = Begin('Hero_Berzerker')
     local ability = FindAbility(own, 'Ability_Berzerker4')

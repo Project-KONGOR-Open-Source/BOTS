@@ -197,25 +197,11 @@ local function IsReplaced(use)
     return orders.count ~= use.making.order
 end
 
--- Returns Whether The Hero Channels This Very Use, Which An Ability Can Tell, And An Item Cannot
+-- Returns Whether The Hero Channels This Very Use: Every Order Breaks Off What Was Channelled Before, But The Next Channel Can Follow Without A Step Between
 local function IsChannelling(use)
-    local making, ability = use.making, use.ability
-    local isChannelling = making.context.user:IsAlive() and making.context.user:IsChanneling()
+    local context = use.making.context
 
-    -- What The Hero Channelled When It Got The Order Goes On While It Turns
-    making.wasChannelling = making.wasChannelling and isChannelling
-
-    -- Any Other Order Breaks It Off, But What Is Channelled At Once Follows Without A Step Between, And The Time Of The Ability Runs On
-    if not isChannelling or IsReplaced(use) or not making.context.isChannelled then
-        return false
-    elseif ability:IsValid() and ability.GetActiveChannelTime ~= nil and ability:GetChannelTime() > 0 then
-        -- The Hero Only Stops In The Step After The Time Is Over, In Which An Effect That Waits For The End Comes
-        making.isChannelling = ability:GetActiveChannelTime() > 0 or making.isChannelling == true
-
-        return making.isChannelling
-    end
-
-    return not making.wasChannelling
+    return context.isChannelled and not IsReplaced(use) and context.user:IsAlive() and context.user:IsChanneling()
 end
 
 -- Returns Whether A Use That Was Ordered Has Taken Effect, Which The Game Tells With An Event; If Something Blocks It, Only What It Has Cost Shows That It Is Over, And So It Does If The Effect Waits For The End Of The Channelling
@@ -383,8 +369,7 @@ function casting.Cast(use)
 
     -- Some Are Used A Second Time While Their Cooldown Runs
     making.hadCooldown, making.charges = shared.GetCooldown(use.ability) > 0, use.ability:GetCharges()
-    making.wasChannelling, making.order = making.context.user:IsChanneling(), orders.count
-    making.orderedTime, making.latestTime = now, GetLatestTime(use, now)
+    making.order, making.orderedTime, making.latestTime = orders.count, now, GetLatestTime(use, now)
     use.state = 'casting'
 
     return 'casting'
