@@ -616,10 +616,12 @@ function checks.Place_That_Nobody_Can_Walk_To_Is_Not_Told_As_Dangerous()
 
     object.journal.Note('place', 'before')
 
+    -- What The Bot Has Decided Often Of Late Is Told Only Once It Has Settled
     local text = WaitFor('the line about the place', 5, function()
         local texts = Read('place')
+        local text = texts[#texts]
 
-        return isDangerous and #texts > 0 and texts[#texts]
+        return isDangerous and text ~= nil and text ~= 'place before' and text
     end)
 
     Expect('what the hero finds', text:match('^place (%S+)'), 'nowhere')
