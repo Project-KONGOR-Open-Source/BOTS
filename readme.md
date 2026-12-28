@@ -92,10 +92,12 @@ The new brain comes with checks, which run inside short matches between bots of 
 pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder>
 ```
 
-It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server, and not while the tool above uses the same one. If you close its window, its match servers end by themselves too, but the copy stays until you take it away as described above.
+It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. At the end, it says which checks took the longest, how many passed, and once more which failed. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server, and not while the tool above uses the same one. If you close its window, its match servers end by themselves too, but the copy stays until you take it away as described above.
 
 - **`-Check`** runs a single check, by its name.
-- **`-Parallel`** and **`-StartPort`** work as in the tool above.
+- **`-Shuffle`** runs the checks in a random order, and prints the number that belongs to it. **`-Seed`** with this number plays the same order again, as long as nobody has added or removed a check. No check may depend on those before it, so when one fails only in some orders, find out what an earlier check has left behind.
+- **`-ChecksPerMatch`** is how many checks share a match at most. With fewer, a script error, which ends the match, takes fewer other checks with it, but every match takes time to start.
+- **`-Parallel`** and **`-StartPort`** work as in `Play-Bot-Matches.ps1`.
 - **`-TimeLimitSeconds`** ends a match that takes longer, by the clock of the computer. A check that has not reported by then has failed.
 - **`-ScenePath`** plays a scene of a match again instead of the checks, as often as **`-PlayCount`** says. See [Playing A Moment Again](#playing-a-moment-again).
 
@@ -103,9 +105,16 @@ The checks' bots can play whole matches too, but they cannot fight yet, so no re
 
 ### Adding A Check
 
-A check is a function in one of the files in `tests/bots/checks/`, or in a new one that starts in the same way. It passes when it returns, and fails when it raises an error:
+A check is a function in one of the files in `tests/bots/checks/`, or in a new one that starts in the same way. It passes when it returns, and fails when it raises an error. This is a whole file with one check:
 
 ```lua
+-- Checks Of How A Hero Walks
+
+local object = getfenv(0).object
+local checks = object.checks
+local checking = object.checking
+local WaitFor = checking.WaitFor
+
 -- Match: map:caldavar mode:bm bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
 function checks.Hero_Leaves_Its_Base()
     local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
@@ -117,14 +126,25 @@ end
 
 The tool looks for checks that are written exactly like this: `function checks.`, the name, and the parentheses, at the start of a line, under a name that no other check has in any of the files. Whatever else a file puts into `checks`, such as `checks.Name = function()`, an indented function, or one made in a loop, is reported as an error, because it would never run.
 
-Each `Match` comment above a check holds the settings of a match in which the check runs, as `sv_botAutoMatchSettings` takes them. It must stand directly above the check, with nothing but other comments in between, or the tool refuses to start. Without one, the check runs in the usual match, which is in `Test-Bots.ps1`. The first bot of the match runs the checks, one after another, so leave the match as the next check needs it. `object` is that bot, and `object.checking` holds what a check is written with:
+Each `Match` comment above a check holds the settings of a match in which the check runs, as `sv_botAutoMatchSettings` takes them. It must stand directly above the check, with nothing but other comments in between, or the tool refuses to start. Without one, the check runs in the usual match, which is in `Test-Bots.ps1`. Checks with the same settings share a match, up to the number that `-ChecksPerMatch` sets, and every other text costs a match of its own, so use one that is there already if you can.
+
+The first bot of the match runs the checks one after another, in the order of the files' names, and from top to bottom in each file. Never count on that order: begin with `ResetHeroes`, and with `ClearMap` if the waves would disturb the check. A check that needs a match that has just begun, such as one that waits for the first wave, says `Match From Its Beginning:` instead of `Match:`, and then no other check comes before it. A check that spoils the match for others, such as one that fells the buildings of a base, says `Match At Its End:`, and then only others of that kind come after it.
+
+`object` is the bot that runs the checks, and `object.checking` holds what a check is written with:
 
 - **`Expect(what, actual, expected)`** fails the check unless the two values are equal.
 - **`WaitFor(what, seconds, condition)`** lets the match go on until the condition holds, and returns what the condition returned. The check fails after that many seconds of the match. To wait for the next frame only, call `coroutine.yield()`.
 - **`Replace(owner, field, value)`** gives a field of a table another value until the check is over, such as a part of the brain that the check wants to watch or to keep still.
 - **`ReplaceSetting(name, value)`** does the same with a setting of the match server.
+- **`ReplaceHealth(healths)`** has the forecast of this bot tell healths that the check chooses. The table `healths` has a function for each creep, which takes a time and returns the lowest and the highest health at that time, or one for both.
 - **`ClearMap()`** leaves the map to a check that puts its own creeps somewhere. It lets the match begin, takes away all other creeps, keeps new waves and the creeps of the jungle from coming until the check is over, and begins a new day. Call it before the check creates anything.
+- **`ResetHeroes(options)`** has every hero begin anew in its base, at the first level, unhurt, and with nothing but its starting items. It keeps all bots still until the check is over, and returns the hero of this bot and its number for `Testing`. The table `options` can be left out. Its `player` is a bot that goes on playing, and whose hero is returned instead, its `position` is where that hero then stands, and its `items` are the names of what it carries.
+- **`SpawnCreeps(descriptions)`** puts creeps on the map, each described by its `team`, its `kind`, such as `Melee`, and its `position`. They stay there until something else is ordered. It returns the creeps once the bot sees them, and their numbers for `Testing`. **`SpawnCreep(team, kind, position)`** does so with a single one.
+- **`LowerHealth(unit, entityID, health)`** takes health from a unit until it has hardly more than that.
+- **`WaitForLook(bot)`** lets the match go on until the bot has weighed anew where its hero is, and who could attack it there.
 - **`GetBots(team)`** returns the bots of a team in the order of its line-up, each with everything that its brain knows.
+- **`GetEnemyTeam()`** returns the team that this bot plays against, and **`GetHeroID(bot)`** the number of a bot's hero for `Testing`.
+- **`arena`** is a place where nobody disturbs a check, on even ground away from the lanes and from the camps of the jungle.
 - **`ThinkAs(bot)`** lets the check go on in the frames of another bot until it is over. The game tells a script only what the team of its bot can see, so a check of a bot on the other team needs this.
 - **`ReloadScripts()`** has the match server read all scripts again.
 
@@ -134,7 +154,20 @@ Some checks read files instead of playing a match. They run before all other che
 
 - **`No_Other_File_Knows_A_Level`** fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means.
 - **`No_Other_File_Reads_The_Journal`** fails when a file of the brain does more with the journal than to tell it something, so that no bot goes by what is written down about it.
-- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a part of a match otherwise than `tests/bots/explanations/` says. The sentences there are written by hand, from what the brain weighs. A time in the name of a file, such as `3-25`, is the `-From` with which the tool has to tell them. In the name of a `scene`, it is the time of the scene, with the hero behind it, and the file holds only the sentences at the beginning of the scene. The one named `all` counts both logs together. The files named `match` come from a real match, and the log named `written` is written by hand as well, for the sentences that this match does not need. When you change what the journal writes or what the tool says, work out from the code of the brain what is true, and write that there. Never copy what the tool prints, or the check proves nothing.
+- **`Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings`** fails when a file of the brain mentions `Testing`, `Cmd`, `Exec`, or `Cvar`, with which a script could change the match or the match server, as no player can.
+- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a match otherwise than the files in `tests/bots/explanations/` do.
+
+The logs named `match` in that folder come from a real match. The logs named `written` are written by hand, for the sentences that no line of that match leads to, and so are those named `damaged`, which hold what a log should not. The files beside them say what the tool has to tell about each log:
+
+| File                             | What The Tool Has To Tell |
+|:---------------------------------|:--|
+| `match.story.txt`                | the whole match |
+| `match.story.9-40.txt`           | the match with `-From 9:40` |
+| `match.summary.txt`              | the match with `-Summary`, and with `-From` too if there is a time in the name |
+| `match.scene.9-35.Magmus.txt`    | the sentences at the beginning of the scene that `-Scene 9:35 -Hero Magmus` writes, or why it writes none |
+| `all.summary.8-00.txt`           | all logs in the folder together, with `-Summary -From 8:00` |
+
+These sentences are written by hand, from what the brain weighs. When you change what the journal writes or what the tool says, work out from the code of the brain what is true, and write that there. Never copy what the tool prints, or the check proves nothing. Only when nothing but the wording of a sentence changes may you replace the phrase in all of these files, because every figure and every reason in them then stays as somebody has worked it out.
 
 ## Finding Out Why A Bot Did Something
 
