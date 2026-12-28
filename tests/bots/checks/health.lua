@@ -676,12 +676,14 @@ local function ChaseHero(place, tower, health)
 
     local creepID = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), place.x + away.x * 150, place.y + away.y * 150)
 
-    WaitFor('the creep to chase the hero', 8, function()
+    -- Trees Can Hide The Creep Until It Strikes, And While The Bot Has Not Seen How Hard A Creep Strikes, It Expects The Worst On Every Way Alike
+    WaitFor('the creep to strike the hero', 8, function()
         Testing.OrderAttack(creepID, heroID)
 
-        return object.positioning.IsChased()
+        return object.positioning.IsChased() and hero:GetHealth() < hero:GetMaxHealth()
     end)
 
+    WaitForLook(object)
     LowerHealth(hero, heroID, health)
     object.brain.Act = Act
     WaitFor('the hero to go home', 2, function() return object.health.IsGoingHome() end)
