@@ -51,7 +51,8 @@ local function DescribeItems(hero)
     return table.concat(descriptions, ', ')
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- "ResetHeroes" Gives A Hero Its Starting Items, So Only In A Match That Has Just Begun Can They Be Those That The Brain Has Bought
+-- Match From Its Beginning: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Brain_Loads_For_Every_Test_Hero()
     local bots = GetBots(object:GetTeam())
 
@@ -67,9 +68,6 @@ function checks.Brain_Loads_For_Every_Test_Hero()
         for _, itemName in ipairs(bot.brain.startingItems) do
             WaitFor(name .. ' to buy ' .. itemName, 30, function() return hero:FindItemInInventory(itemName)[1] end)
         end
-
-        -- The Creeps Of Earlier Checks Can Have Made The Hero Stronger
-        Testing.ResetExperience(GetEntityID(hero))
 
         -- With Six Levels, The Highest Slot Comes First And The Others Follow In Order, As Far As The Game Allows Them More Than One Level
         for _ = 1, 5 do

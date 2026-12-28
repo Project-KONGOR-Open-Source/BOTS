@@ -3,18 +3,13 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceSetting, ReplaceHealth, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ReplaceHealth, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceSetting, ReplaceHealth, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ReplaceHealth, checking.ClearMap, checking.ResetHeroes
+local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
 
--- What "HoN.GetUnitsInRadius" Is Asked For
-local units, alive = 0x01, 0x20
-
--- Even Ground Away From The Lanes, With Room To The East, Where Nobody Disturbs A Fight
-local arena = Vector3.Create(11700, 6300)
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
 
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
+-- What A Bot Has Decided Often Of Late Is Told Only Once It Has Settled, So It Has To Decide Nothing New For This Long Before A Check Reads What It Tells, In Milliseconds
+local settlingTime = 6000
 
 local function DoNothing()
 end
@@ -94,80 +89,16 @@ end
 
 -- Has This Bot Stand In The Arena With Nothing In Its Hands, While All Other Heroes Stay In Their Bases, And Returns Its Hero And The Number By Which "Testing" Knows It
 local function SendToArena(player)
-    local playerID
-
     ClearMap()
     Replace(player.map, 'GetCreepMeeting', function() return Vector3.Create(arena.x, arena.y) end)
 
-    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            local heroID = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
+    -- A Hero That Carries Nothing Heals Only At Home
+    local hero, heroID = ResetHeroes { player = player, position = arena, items = {} }
+    local deadline = HoN.GetGameTime() + settlingTime
 
-            Testing.Kill(heroID)
-            coroutine.yield()
-            Testing.RespawnHero(heroID)
+    WaitFor('the bot to tell each change of its decisions at once again', 10, function() return HoN.GetGameTime() >= deadline end)
 
-            if bot == player then
-                playerID = heroID
-                Replace(bot.brain, 'startingItems', {})
-                WaitFor('the shop', 10, function() return bot:GetHeroUnit():GetStashAccess() end)
-
-                -- A Hero That Carries Nothing Heals Only At Home
-                for slot in pairs(bot:GetHeroUnit():GetInventory()) do
-                    bot:GetHeroUnit():SellBySlot(slot)
-                end
-
-                Testing.SetPosition(heroID, arena.x, arena.y)
-            else
-                Replace(bot.brain, 'Act', DoNothing)
-            end
-        end
-    end
-
-    -- The Well Would Still Heal The Hero For A While
-    coroutine.yield()
-    Testing.ClearStates(playerID)
-    coroutine.yield()
-
-    return player:GetHeroUnit(), playerID
-end
-
--- Puts Creeps Where They Stay, Each Given As "team", "kind", And "position", And Returns Them Once The Bot Sees Them, With The Numbers By Which "Testing" Knows Them
-local function SpawnCreeps(descriptions)
-    local creeps, entityIDs = {}, {}
-
-    for index, description in ipairs(descriptions) do
-        local typeName = (description.team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. description.kind
-
-        entityIDs[index] = Testing.SpawnUnit(typeName, -1, description.team, description.position.x, description.position.y)
-        Testing.OrderHold(entityIDs[index])
-    end
-
-    WaitFor('the creeps to come into sight', 5, function()
-        for index, description in ipairs(descriptions) do
-            creeps[index] = nil
-
-            for _, unit in pairs(HoN.GetUnitsInRadius(description.position, 10, units + alive)) do
-                creeps[index] = unit
-            end
-
-            if creeps[index] == nil then
-                return false
-            end
-        end
-
-        return true
-    end)
-
-    return creeps, entityIDs
-end
-
--- Takes Health From A Unit Until It Has Hardly More Than This; Damage Counts Only At The End Of A Frame
-local function LowerHealth(unit, entityID, health)
-    while unit:GetHealth() > health + 1 do
-        Testing.DamageEntity(entityID, unit:GetHealth() - health)
-        coroutine.yield()
-    end
+    return hero, heroID
 end
 
 local function IsDead(unit)
@@ -499,7 +430,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Enemy_Hero_That_Could_Take_The_Creep_Is_Told_With_When()
     local rival = GetBots(GetEnemyTeam())[1]
-    local rivalID = Testing.GetPlayerHeroIndex(rival:GetPlayerID())
+    local rivalID = GetHeroID(rival)
 
     -- Has An Enemy Hero Stand This Far From A Creep That Both Can Take, And Returns When The Bot Says That It Could Do So, And When The Own Hit Lands
     local function TemptBoth(distance)
@@ -548,12 +479,12 @@ function checks.Creep_That_Is_Not_Taken_Is_Told_With_The_Reason()
     local function LookAtCreep(share)
         local Read, Plan = FollowLog(object), object.farming.Plan
 
-        object.farming.Plan = function() return {} end
+        Replace(object.farming, 'Plan', function() return {} end)
 
         local creeps, creepIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 350 } }
 
         LowerHealth(creeps[1], creepIDs[1], object.attack.GetDamage(hero, creeps[1]) * share)
-        object.farming.Plan = Plan
+        Replace(object.farming, 'Plan', Plan)
         -- What The Bot Has Decided Before Must Not Be The Same
         object.journal.Note('creep', 'before')
 
@@ -677,7 +608,7 @@ end
 function checks.Place_That_Nobody_Can_Walk_To_Is_Not_Told_As_Dangerous()
     local hero = SendToArena(object)
     local rival = GetBots(GetEnemyTeam())[1]
-    local rivalID = Testing.GetPlayerHeroIndex(rival:GetPlayerID())
+    local rivalID = GetHeroID(rival)
     local place = arena + east * 500
 
     Replace(object.brain, 'Act', DoNothing)
@@ -704,10 +635,12 @@ function checks.Place_That_Nobody_Can_Walk_To_Is_Not_Told_As_Dangerous()
 
     object.journal.Note('place', 'before')
 
+    -- What The Bot Has Decided Often Of Late Is Told Only Once It Has Settled
     local text = WaitFor('the line about the place', 5, function()
         local texts = Read('place')
+        local text = texts[#texts]
 
-        return isDangerous and #texts > 0 and texts[#texts]
+        return isDangerous and text ~= nil and text ~= 'place before' and text
     end)
 
     Expect('what the hero finds', text:match('^place (%S+)'), 'nowhere')
@@ -901,7 +834,7 @@ function checks.Lost_Creep_Is_Told_With_Its_Reason()
     local IsGoingHome = object.health.IsGoingHome
 
     Expect('what a hero on its way home was doing', GetValue(LoseCreep(function()
-        object.health.IsGoingHome = function() return true end
+        Replace(object.health, 'IsGoingHome', function() return true end)
 
         return true
     end, 'home'), 'hit'), 'none')
@@ -1108,9 +1041,17 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     end), 'unsure')
 
     Expect('the reason for a creep that is out of reach', GiveUp(function()
-        Testing.SetPosition(heroID, arena.x - 6000, arena.y)
+        local friend = GetBots(object:GetTeam())[2]
+        local home = friend:GetHeroUnit():GetPosition()
 
-        return function() Testing.SetPosition(heroID, arena.x, arena.y) end
+        Testing.SetPosition(heroID, arena.x - 6000, arena.y)
+        -- Only What The Team Sees Can Be Seen To Die
+        Testing.SetPosition(GetHeroID(friend), arena.x - 500, arena.y)
+
+        return function()
+            Testing.SetPosition(heroID, arena.x, arena.y)
+            Testing.SetPosition(GetHeroID(friend), home.x, home.y)
+        end
     end), 'away')
 
     Expect('the reason of a hero that is stunned', GiveUp(function()

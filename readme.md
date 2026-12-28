@@ -30,14 +30,14 @@ The documentation on CODEX explains [how bots fit together](https://codex.kongor
 
 This needs [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) and a match server, which is one of the distributions of the game. [COMPEL](https://codex.kongor.net/docs/utilities/compel), the launcher for match servers, downloads it. Whatever lies in a match server's `KONGOR/extensions` folder takes the place of the released file with the same path, and COMPEL leaves this folder alone when it synchronises. So a change can be tried without packing anything.
 
-The command below deletes the `KONGOR/extensions/bots` folder that it created each time before it copies, and `-Remove` deletes it too. Keep your own scripts in the checkout, under `source/bots`, and change them only there. As long as a folder is there that the command did not create, it changes nothing and ends with an error: move your files from there into the checkout, and then delete the empty folder.
+Each time, the command below first deletes the `KONGOR/extensions/bots` folder of its last copy, and then copies anew. `-Remove` deletes that folder too. So whatever you change in that folder is lost: keep your own scripts in the checkout, under `source/bots`, and change them only there. If a `KONGOR/extensions/bots` folder is there that the command did not create, the command changes nothing and ends with an error. Move your files from it into the checkout, and delete it.
 
 ```powershell
 # In The Context Of The Repository Root
 pwsh ./scripts/Copy-Bots-To-Match-Server.ps1 -MatchServerPath <folder>
 ```
 
-The folder is the one that holds the match server's `game` folder. Copy again after each change, and start a new match to see it. Mistakes in a script are reported in the match server's log, with the file and the line.
+The folder is the one that holds the match server's `game` folder. Copy again after each change, and start a new match to see it. CODEX explains how a match server [plays a match by itself](https://codex.kongor.net/docs/modding/bots/testing-bots#an-unattended-match), with the bots that you name and without a game client. Mistakes in a script are reported in the match server's log, with the file and the line.
 
 A new bot appears in the game's menus only when the game client has its definition too, because the client lists the bots from its own files.
 
@@ -56,18 +56,18 @@ A single match says little about which bots are better. This tool plays many mat
 pwsh ./scripts/Play-Bot-Matches.ps1 -MatchServerPath <folder> -Legion 'GlaciusBot@3|MagmusBot@3' -Hellbourne 'GlaciusBot@1|MagmusBot@1' -Matches 20
 ```
 
-A line-up is a list of bots with `|` between them. Each is named as in its definition, and an `@` with a level after it is optional. The levels go from 1, the easiest, to 5, the hardest, and a bot without one plays at 1. The scripts that are being replaced know only 1 to 3, and play at 4 and 5 about as they do at 3.
+A line-up is a list of bots with `|` between them. Each is named by the `name` in its file in `source/bots/definitions/`, and an `@` with a level after it is optional. The levels go from 1, the easiest, to 5, the hardest, and a bot without one plays at 1. The scripts that are being replaced know only 1 to 3, and play at 4 and 5 about as they do at 3.
 
-The line-ups swap sides after every match, so play an even number of matches. Otherwise one of them profits from the better side. Windows may ask once whether the match server may use the network.
+The line-ups swap sides after every match, so play an even number of matches. Otherwise one of them profits from the better side, and the tool warns you. Windows may ask once whether the match server may use the network.
 
 To measure your own scripts, copy them to the match server first, as described above. Copy them again after `Test-Bots.ps1`, which takes the copy away, and change nothing there during a run, or the run ends with an error. Both line-ups play the same scripts, so a changed bot can meet the released one only under another name, with a definition and a hero script of its own.
 
-The match server must be recent enough to know line-ups. Such a server has the setting `sv_botAutoMatchSettings`.
+The match server must be recent enough to know line-ups. Such a server has the setting `sv_botAutoMatchSettings`. If it is too old, the tool ends and says so.
 
 - **`-Map` and `-Casual`** choose another map, and Casual rules instead of Normal ones.
 - **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority, and needs its own share of memory. The default leaves room for other work on the computer, but it goes by the cores alone.
 - **`-MinuteLimit`** ends a match that takes longer, in minutes of the match. A low limit is a quick way to look at the lanes only.
-- **`-StartPort`** is the first of the ports that the match servers use, two for each match that runs at the same time. Two runs at the same time need different ones.
+- **`-StartPort`** is the first of the ports that the match servers use, two for each match that runs at the same time. The tool passes over ports that another program has open already, but two runs that begin at the same moment need different ones.
 - **`-ReportPath`** is the folder for the report, which must not exist yet. Without it, the tool makes a new one in the temporary folder, and says where.
 
 The report has four parts:
@@ -77,11 +77,34 @@ The report has four parts:
 - **`Bots.csv`** has a row for each bot in each match, whatever its result. The columns that end in `InFirstTen` cover the first ten minutes, or all of a match that was shorter. The gold is left out when a match has no winner, because the match server writes part of it only at the end.
 - **`Lanes.csv`** has a row for each side on each lane of each match. It says how many creeps of both sides died on the lane, and how many of them the side last hit and denied. The percentage is both of these together. Creeps that belong to no lane are left out.
 
-A denied creep counts as a deny only. The game's own statistics count it as a creep kill too, so add the last hits and the denies before you compare the two.
+A denied creep counts as a deny only. The statistics that a match server stores after a match count it as a creep kill too, so add the last hits and the denies before you compare the two. During a match, `Unit:GetCreepKills()` leaves the denied creeps out.
 
-The `servers` folder beside the report holds everything the match servers wrote, including the logs that explain why one failed. Delete it when you no longer need it. The report is written again after every match, so you can look into it on the way. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
+The `servers` folder beside the report holds everything the match servers wrote, including the logs that explain why one failed. Delete it when you no longer need it, because it is far larger than the report. In 20 minutes of a match, two full teams with the new brain fill about 7 megabytes, so a night with several hundred matches fills a few gigabytes. The report is written again after every match, so you can read it while the run goes on. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
 
-Stop a run with Ctrl+C, which ends its match servers too, and keeps the report of the matches that were over. If you close the window instead, the match servers go on unseen. Each ends by itself once it has run for some minutes longer than `-MinuteLimit` says, by the clock of the computer. To be rid of them sooner, end the processes named `hon`, except those of a game or a match server of your own.
+Stop a run with Ctrl+C, which ends its match servers too, and keeps the report of the matches that were over. If you close the window instead, the match servers go on unseen. Each ends by itself once it has run for some minutes longer than `-MinuteLimit` says, by the clock of the computer. To be rid of them sooner, end the processes named `hon` that have `bot_matches.cfg` in their command line. All others belong to a game or to a match server of your own.
+
+### The Gold Standard
+
+Bots with the new brain have to take nearly every creep of a lane at the highest level. `tests/bots/gold_standard.psd1` holds how many, and which bots play against each other to show it. This tool plays these matches and counts the creeps:
+
+```powershell
+# In The Context Of The Repository Root
+pwsh ./scripts/Play-Gold-Standard.ps1 -MatchServerPath <folder> -Matches 20
+```
+
+It says which share of the creeps the bots took, how large the standard error of this share is, and how many creeps a bot last hit and denied in a match. Then it ends in one of three ways:
+
+- **`Passed`**, with the exit code 0, when the share has reached the mark.
+- **`Failed`**, with the exit code 1, when the share is below the mark by at least two standard errors, which chance alone seldom does. A mistake that keeps the tool from going on has the same exit code.
+- **`Not Decided`**, with the exit code 2, when the share is below the mark by less than that. The tool then says about how many matches would decide it. It also ends like this when a match crashed, hung, or left no report, because its creeps are missing, and when not every pair of bots has played equally often on both sides.
+
+The smallest number of matches, which is also the default, shows soon whether a change has broken a lot, but it often decides nothing, and does not notice a small loss. A share just above the mark can be chance as well, and the tool says so. To prove that the mark is reached, play ten times as many. Choose the number before you begin, and count all of the matches: whoever plays on until the tool says `Passed` proves nothing.
+
+- **`-Matches`** has to be a multiple of the smallest number, so that all pairs of bots play equally often, and on both sides.
+- **`-Parallel`** and **`-ReportPath`** work as in the tool above, but each match has a folder with a report of its own. **`-StartPort`** does too, but every match has two ports of its own, whether or not it runs at the same time as another.
+- **`-CountPath`** plays nothing, and counts the matches again whose reports are in a folder. To count several runs together, move their folders into one. Every folder in it, apart from those named `servers`, has to hold the report of a match, or other folders that do.
+
+It copies the scripts and the bots in `tests/bots/definitions/` to the match server, and takes the copy away again, as the tool in the next section does.
 
 ## Checking The New Brain
 
@@ -92,10 +115,12 @@ The new brain comes with checks, which run inside short matches between bots of 
 pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder>
 ```
 
-It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server, and not while the tool above uses the same one. If you close its window, its match servers end by themselves too, but the copy stays until you take it away as described above.
+It copies the scripts and the checks to the match server, prints `PASS` or `FAIL` with a reason for each check, and takes the copy away again, also after Ctrl+C. A copy that was already there is replaced, and is gone afterwards too. At the end, it says which checks took the longest, how many passed, and once more which failed. The tool exits with 0 only when every check passed and no script made a mistake. Otherwise it keeps the match servers' logs, and says where they are, even when it was stopped after a check had failed. Run it only once at a time for each match server, and not while the tool above uses the same one. If you close its window, its match servers end by themselves too, but the copy stays until you take it away as described above.
 
 - **`-Check`** runs a single check, by its name.
-- **`-Parallel`** and **`-StartPort`** work as in the tool above.
+- **`-Shuffle`** runs the checks in a random order, and prints the number that belongs to it. **`-Seed`** with this number plays the same order again, as long as `-ChecksPerMatch` is the same and nobody has added or removed a check. No check may depend on those before it, so when one fails only in some orders, find out what an earlier check has left behind.
+- **`-ChecksPerMatch`** is how many checks share a match at most. With fewer, a script error, which ends the match, takes fewer other checks with it, but every match takes time to start.
+- **`-Parallel`** and **`-StartPort`** work as in `Play-Bot-Matches.ps1`.
 - **`-TimeLimitSeconds`** ends a match that takes longer, by the clock of the computer. A check that has not reported by then has failed.
 - **`-ScenePath`** plays a scene of a match again instead of the checks, as often as **`-PlayCount`** says. See [Playing A Moment Again](#playing-a-moment-again).
 
@@ -103,12 +128,19 @@ The checks' bots can play whole matches too, but they cannot fight yet, so no re
 
 ### Adding A Check
 
-A check is a function in one of the files in `tests/bots/checks/`, or in a new one that starts in the same way. It passes when it returns, and fails when it raises an error:
+A check is a function in one of the files in `tests/bots/checks/`, or in a new one that starts in the same way. It passes when it returns, and fails when it raises an error. This is a whole file with one check:
 
 ```lua
+-- Checks Of How A Hero Walks
+
+local object = getfenv(0).object
+local checks = object.checks
+local checking = object.checking
+local WaitFor, ResetHeroes = checking.WaitFor, checking.ResetHeroes
+
 -- Match: map:caldavar mode:bm bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
 function checks.Hero_Leaves_Its_Base()
-    local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
+    local hero = ResetHeroes { player = object }
     local start = hero:GetPosition()
 
     WaitFor('the hero to walk', 60, function() return Vector3.Distance2D(hero:GetPosition(), start) > 1000 end)
@@ -117,14 +149,25 @@ end
 
 The tool looks for checks that are written exactly like this: `function checks.`, the name, and the parentheses, at the start of a line, under a name that no other check has in any of the files. Whatever else a file puts into `checks`, such as `checks.Name = function()`, an indented function, or one made in a loop, is reported as an error, because it would never run.
 
-Each `Match` comment above a check holds the settings of a match in which the check runs, as `sv_botAutoMatchSettings` takes them. It must stand directly above the check, with nothing but other comments in between, or the tool refuses to start. Without one, the check runs in the usual match, which is in `Test-Bots.ps1`. The first bot of the match runs the checks, one after another, so leave the match as the next check needs it. `object` is that bot, and `object.checking` holds what a check is written with:
+Each `Match` comment above a check holds the settings of a match in which the check runs, as `sv_botAutoMatchSettings` takes them. It must stand directly above the check, with nothing but other comments in between, or the tool refuses to start. It also refuses a comment that has a mistake in the words before the settings, and two with the same settings above one check. Without one, the check runs in the usual match, which is in `Test-Bots.ps1`. Checks with the same settings share a match, up to the number that `-ChecksPerMatch` sets, and every other text costs a match of its own, so use one that is there already if you can.
+
+The first bot of the match runs the checks one after another, in the order of the files' names, and from top to bottom in each file. Never count on that order: begin with `ResetHeroes`, and with `ClearMap` if the waves would disturb the check. A check that needs a match that has just begun, such as one that waits for the first wave, says `Match From Its Beginning:` instead of `Match:`, and then no other check comes before it. A check that spoils the match for others, such as one that fells the buildings of a base, says `Match At Its End:`, and then only others of that kind come after it.
+
+`object` is the bot that runs the checks, and `object.checking` holds what a check is written with:
 
 - **`Expect(what, actual, expected)`** fails the check unless the two values are equal.
 - **`WaitFor(what, seconds, condition)`** lets the match go on until the condition holds, and returns what the condition returned. The check fails after that many seconds of the match. To wait for the next frame only, call `coroutine.yield()`.
 - **`Replace(owner, field, value)`** gives a field of a table another value until the check is over, such as a part of the brain that the check wants to watch or to keep still.
 - **`ReplaceSetting(name, value)`** does the same with a setting of the match server.
+- **`ReplaceHealth(healths)`** has the forecast of this bot tell healths that the check chooses. The table `healths` has a function for each creep, which takes a time and returns the lowest and the highest health at that time, or one for both.
 - **`ClearMap()`** leaves the map to a check that puts its own creeps somewhere. It lets the match begin, takes away all other creeps, keeps new waves and the creeps of the jungle from coming until the check is over, and begins a new day. Call it before the check creates anything.
+- **`ResetHeroes(options)`** has every hero begin anew in its base, at the first level, unhurt, and with nothing but its starting items. It keeps all bots still until the check is over, and returns the hero of this bot and its number for `Testing`. The table `options` can be left out. Its `player` is a bot that goes on playing, and whose hero is returned instead, its `position` is where that hero then stands, and its `items` are the names of what it carries.
+- **`SpawnCreeps(descriptions)`** puts creeps on the map, each described by its `team`, its `kind`, such as `Melee`, and its `position`. They stay there until something else is ordered. It returns the creeps once the bot sees them, and their numbers for `Testing`. **`SpawnCreep(team, kind, position)`** does so with a single one.
+- **`LowerHealth(unit, entityID, health)`** takes health from a unit until it has hardly more than that.
+- **`WaitForLook(bot)`** lets the match go on until the bot has weighed anew where its hero is, and who could attack it there.
 - **`GetBots(team)`** returns the bots of a team in the order of its line-up, each with everything that its brain knows.
+- **`GetEnemyTeam()`** returns the team that this bot plays against, and **`GetHeroID(bot)`** the number of a bot's hero for `Testing`.
+- **`arena`** is a place where nobody disturbs a check, on even ground away from the lanes and from the camps of the jungle.
 - **`ThinkAs(bot)`** lets the check go on in the frames of another bot until it is over. The game tells a script only what the team of its bot can see, so a check of a bot on the other team needs this.
 - **`ReloadScripts()`** has the match server read all scripts again.
 
@@ -134,11 +177,24 @@ Some checks read files instead of playing a match. They run before all other che
 
 - **`No_Other_File_Knows_A_Level`** fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means.
 - **`No_Other_File_Reads_The_Journal`** fails when a file of the brain does more with the journal than to tell it something, so that no bot goes by what is written down about it.
-- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a part of a match otherwise than `tests/bots/explanations/` says. The sentences there are written by hand, from what the brain weighs. A time in the name of a file, such as `3-25`, is the `-From` with which the tool has to tell them. In the name of a `scene`, it is the time of the scene, with the hero behind it, and the file holds only the sentences at the beginning of the scene. The one named `all` counts both logs together. The files named `match` come from a real match, and the log named `written` is written by hand as well, for the sentences that this match does not need. When you change what the journal writes or what the tool says, work out from the code of the brain what is true, and write that there. Never copy what the tool prints, or the check proves nothing.
+- **`Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings`** fails when a file of the brain mentions `Testing`, `Cmd`, `Exec`, or `Cvar`, with which a script could change the match or the match server, as no player can.
+- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a match otherwise than the files in `tests/bots/explanations/` do.
+
+The logs named `match` in that folder come from a real match. The logs named `written` are written by hand, for the sentences that no line of that match leads to, and so are those named `damaged`, which hold what a log should not. The files beside them say what the tool has to tell about each log:
+
+| File                             | What The Tool Has To Tell |
+|:---------------------------------|:--|
+| `match.story.txt`                | the whole match |
+| `match.story.9-40.txt`           | the match with `-From 9:40` |
+| `match.summary.txt`              | the match with `-Summary`, and with `-From` too if there is a time in the name |
+| `match.scene.9-35.Magmus.txt`    | the sentences at the beginning of the scene that `-Scene 9:35 -Hero Magmus` writes, or why it writes none |
+| `all.summary.8-00.txt`           | all logs in the folder together, with `-Summary -From 8:00` |
+
+These sentences are written by hand, from what the brain weighs. When you change what the journal writes or what the tool says, work out from the code of the brain what is true, and write that there. Never copy what the tool prints, or the check proves nothing. Only when nothing but the wording of a sentence changes may you replace the phrase in all of these files, because every figure and every reason in them then stays as somebody has worked it out.
 
 ## Finding Out Why A Bot Did Something
 
-A bot with the new brain writes down what it decides and why, and shows the last ten seconds before it died, and now and then those before it lost a creep that it meant to take. The match server puts this into a file beside the log of the match, which has the same name, but ends with `.bots.log`. It does so as long as its settings `sv_botDecisionLog` and `sv_autosaveGameLog` are on. A line holds only what the bot knew itself, and nothing that the bot does later depends on it.
+A bot with the new brain writes down what it decides and why, and shows the last ten seconds before it died, and now and then those before it lost a creep that it meant to take. The match server puts this into a file beside the log of the match, which has the same name, but ends with `.bots.log`. It does so as long as its settings `sv_botDecisionLog` and `sv_autosaveGameLog` are on. A match server that you start yourself keeps both in the folder `HON/server/logs` of your user's home folder, or in `.HON/server/logs` on Linux, unless COMPEL has been given another folder for them. A line holds only what the bot knew itself, and nothing that the bot does later depends on it.
 
 Keep both files side by side, and move them together. One has what the bots decided, and the other has who played, who died, and who took which creep, so the tool below needs both. If one of them is missing, it says which.
 
@@ -151,7 +207,7 @@ pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -From 3:20 -To
 
 - **`-LogPath`** is either of the two logs. In the report of `Play-Bot-Matches.ps1`, they are in the `servers` folder, under `server/logs` of each match.
 - **`-Hero`** names the hero as players know it, with its team if both teams have it, such as `'Magmus (Legion)'`. Without it, the tool tells about all bots.
-- **`-From`** and **`-To`** are times as the clock of the match shows them, in minutes and seconds. A replay of the match shows the same clock at the top of the screen, so what happened at a time can be looked up in either. The control bar of a replay counts from the start of the recording instead, which is earlier. What began before `-From` and still lasts then comes first, at the time at which it began: what each hero wanted with the creeps, its way home, what hindered it, and how it died, if it has decided nothing since. The tool tells which place a hero had chosen, and why it stayed or went home, only if the hero had decided so shortly before, because these reasons are soon out of date. If the log ends before `-From`, the tool only says when it ends.
+- **`-From`** and **`-To`** are times as the clock of the match shows them, in minutes and seconds. A replay of the match shows the same clock at the top of the screen, so what happened at a time can be looked up in either. The control bar of a replay counts from the start of the recording instead, which is earlier. The output begins with what was decided before `-From` and still held at that time, each with the time of its decision: what each hero wanted with the creeps, its way home, what hindered it, and how it died, if it has decided nothing since. The tool tells which place a hero had chosen, and why it stayed or went home, only if the hero had decided so shortly before, because these reasons are soon out of date. If the log ends before `-From`, the tool only says when it ends.
 
 Each decision stands at the time at which the bot made it, with what it weighed at that time. A bot that changes its mind again and again writes only once it has settled, and the tool then says how often it had changed its mind before. Between two such lines, a bot can have wanted something for a moment that no line tells. So if a bot was changing its mind again and again at `-From`, what the last line before it tells about the creeps may no longer hold.
 
@@ -182,7 +238,9 @@ pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -Scene 3:39 -S
 pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder> -ScenePath scene.lua
 ```
 
-A bot shows only the seconds before a mistake, so a scene is possible only for those. If there is none for a time, the tool names the times for which there is one. The bot that decides has to be one of those in `tests/bots/definitions/`.
+A bot shows only the seconds before a mistake, so a scene is possible only for those. If there is none for a time, the tool names the times for which there is one. A scene can only be played for a hero that one of the bots in `tests/bots/definitions/` plays. As when it runs the checks, `Test-Bots.ps1` takes away a copy of the scripts that was on the match server before.
+
+A scene is a script like any other, and the match server runs whatever is in it. So read a scene that somebody else gives you before you play it.
 
 A scene puts back the place, the health, the level, and the target of everybody near the hero, the hero's items and what works on it for a while, and where the creeps of its lane met. It cannot put back everything: the output says what is missing, such as what the bot remembered, what it was already doing, and cooldowns. So a bot can decide otherwise in a scene although nobody has changed the brain.
 
@@ -206,7 +264,7 @@ Pull requests to this repository are welcome. [`agents.md`](agents.md) holds the
 ```
 scripts/    The tools for trying the bots on a match server, for measuring how well they play, for checking the new brain, and for finding out why a bot did something
 source/     What ships with the game, laid out as in the game's resources: the bots, and their string tables
-tests/      The checks of the new brain and the bots they play with, laid out like "source"
+tests/      The checks of the new brain, the bots they play with, and the gold standard, laid out like "source"
 ```
 
 `.pull-requests-backup/` keeps pull requests of the original repository, as saved web pages.

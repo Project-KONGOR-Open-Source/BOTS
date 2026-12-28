@@ -2,7 +2,7 @@
 
 local object = getfenv(0).object
 local checking = object.checking
-local WaitFor, Replace, ClearMap, GetBots, ThinkAs = checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots, checking.ThinkAs
+local WaitFor, Replace, ClearMap, ResetHeroes, GetBots, ThinkAs = checking.WaitFor, checking.Replace, checking.ClearMap, checking.ResetHeroes, checking.GetBots, checking.ThinkAs
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, heroes, buildings, alive = 0x01, 0x04, 0x08, 0x20
@@ -24,9 +24,6 @@ local waitingShare = 0.2
 
 -- By How Much "Testing" Counts The Places Of The Backpack Higher Than An Item Does
 local toolOffset = 47
-
-local function DoNothing()
-end
 
 local function GetOtherTeam(team)
     return team == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
@@ -61,21 +58,6 @@ local function LowerHealth(healths)
     end)
 end
 
--- Sends The Bots' Own Heroes Home, Where They Stay
-local function SendHome()
-    for _, team in ipairs { HoN.GetLegionTeam(), HoN.GetHellbourneTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            local heroID = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
-
-            Replace(bot.brain, 'Act', DoNothing)
-            Replace(bot.brain, 'startingItems', {})
-            Testing.Kill(heroID)
-            coroutine.yield()
-            Testing.RespawnHero(heroID)
-        end
-    end
-end
-
 -- Returns Where The Units Of Each Team Wait For The Scene To Begin, Which Is Out Of Each Other's Sight, But Also Out Of The Wells, Which Would Heal Them
 local function GetWaitingPlaces(player)
     local lane = player.map.GetLanes()[1]
@@ -87,22 +69,8 @@ local function GetWaitingPlaces(player)
     }
 end
 
--- Gives The Hero The Level And The Items Of The Scene
+-- Gives The Hero The Level Of The Scene, And Each Of Its Items The Charges
 local function EquipHero(scene, hero, heroID)
-    WaitFor('the shop', 10, function() return hero:GetStashAccess() end)
-
-    for slot in pairs(hero:GetInventory()) do
-        hero:SellBySlot(slot)
-    end
-
-    coroutine.yield()
-
-    for _, item in ipairs(scene.items) do
-        Testing.GiveItem(heroID, item.name)
-    end
-
-    coroutine.yield()
-
     for _, carried in pairs(hero:GetInventory()) do
         for _, item in ipairs(scene.items) do
             if item.name == carried:GetTypeName() and item.charges ~= nil then
@@ -328,10 +296,16 @@ function checking.PlayScene(scene)
 
     ThinkAs(player)
 
-    local hero, heroID = player:GetHeroUnit(), Testing.GetPlayerHeroIndex(player:GetPlayerID())
+    local itemNames = {}
+
+    for _, item in ipairs(scene.items) do
+        table.insert(itemNames, item.name)
+    end
+
+    local hero, heroID = ResetHeroes { player = player, items = itemNames }
     local owners = { [scene.team] = mate:GetPlayerID(), [otherTeam] = GetBots(otherTeam)[1]:GetPlayerID() }
 
-    SendHome()
+    Replace(player.brain, 'Act', function() end)
 
     -- The Creeps Are As Strong, And The Night Is As Near, As They Were Then
     if scene.time > HoN.GetMatchTime() then

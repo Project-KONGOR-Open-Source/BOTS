@@ -1,48 +1,48 @@
 Deaths: 11
     5: after the bot had decided to go home, but could not move for most or all of the time left
         Killed By: heroes (3 times), a tower and heroes (once), heroes and summoned creatures (once)
-        Stunned Or Immobilised For At Least Half A Second Of The Last Three: 5 of 5
-        What They Had Decided Before: going home with a quarter to a half of its health left (3 times), running home with less than a quarter of its health left (2 times)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 5 of 5
+        What They Had Decided Before: going home with a quarter to a half of their health left (3 times), running home with less than a quarter of their health left (twice)
         When: Glacius (Legion) At 3:40; Predator (Legion) At 1:31, 1:55, 2:31, 2:51
     2: after the bot had decided too late to go home
-        Killed By: heroes (2 times)
-        Stunned Or Immobilised For At Least Half A Second Of The Last Three: 1 of 2
-        What They Had Decided Before: going home with less than a quarter of its health left (2 times)
+        Killed By: heroes (twice)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 1 of 2
+        What They Had Decided Before: going home with less than a quarter of their health left (twice)
         When: Glacius (Legion) At 1:17, 3:00
     1: after the bot had decided to go home, but before it got there
         Killed By: heroes (once)
-        Stunned Or Immobilised For At Least Half A Second Of The Last Three: 1 of 1
-        What They Had Decided Before: going home with a quarter to a half of its health left (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 1 of 1
+        What They Had Decided Before: going home with a quarter to a half of their health left (once)
         When: Predator (Legion) At 3:20
     1: while the bot could not attack
         Killed By: heroes (once)
-        Stunned Or Immobilised For At Least Half A Second Of The Last Three: 1 of 1
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 1 of 1
         What They Had Decided Before: not to go home (once)
         When: Glacius (Legion) At 1:41
     1: while the bot kept away from danger
         Killed By: a tower (once)
-        Stunned Or Immobilised For At Least Half A Second Of The Last Three: 1 of 1
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 1 of 1
         What They Had Decided Before: not to go home (once)
         When: Glacius (Legion) At 1:52
     1: while the bot went for a creep
         Killed By: heroes (once)
-        Stunned Or Immobilised For At Least Half A Second Of The Last Three: 0 of 1
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
         What They Had Decided Before: not to go home (once)
         When: Predator (Legion) At 2:12
-Creeps That The Bots Meant To Take And Lost: 24
+Creeps That The Bots Had Planned For And Did Not Get: 24
     2: after the bot had decided to go home
-        Taken By: other creeps (2 times)
-        What They Had Decided Before: going home (2 times)
+        Taken By: other creeps (twice)
+        What They Had Decided Before: going home (twice)
         When: Glacius (Legion) At 2:16, 2:17
     2: after the bot had given the creep up, for a reason that the log does not tell
         Taken By: other creeps (once), somebody that the log does not tell (once)
         What They Had Decided Before: hitting another creep (once), taking no creep (once)
         When: Glacius (Legion) At 2:13, 2:14
     2: after the bot had seen that its own hit would come too late
-        Taken By: other creeps (2 times)
+        Taken By: other creeps (twice)
         What They Had Decided Before: going home (once), hitting another creep (once)
         When: Glacius (Legion) At 2:02, 2:15
-    2: before the bot began its swing (half of the bots' own hits were at least 1.00 seconds late)
+    2: before the bot began its swing (half of the bots' own hits would have landed at least 1.00 seconds after the creep died)
         Taken By: an enemy hero with a deny (once), other creeps (once)
         What They Had Decided Before: hitting another creep before this one (once), taking this creep next (once)
         When: Glacius (Legion) At 2:00, 2:19
@@ -86,7 +86,7 @@ Creeps That The Bots Meant To Take And Lost: 24
         Taken By: other creeps (once)
         What They Had Decided Before: taking no creep (once)
         When: Glacius (Legion) At 2:11
-    1: because the level of the bot makes it swing late (half of the bots' own hits were at least 0.30 seconds late)
+    1: because the level of the bot makes it swing late (half of the bots' own hits would have landed at least 0.30 seconds after the creep died)
         Taken By: an enemy hero (once)
         What They Had Decided Before: taking this creep next (once)
         When: Glacius (Legion) At 2:22
@@ -94,7 +94,7 @@ Creeps That The Bots Meant To Take And Lost: 24
         Taken By: other creeps (once)
         What They Had Decided Before: something that the log does not tell (once)
         When: Glacius (Legion) At 2:20
-    1: during the bot's own swing (half of the bots' own hits were at least 0.40 seconds late)
+    1: during the bot's own swing (half of the bots' own hits would have landed at least 0.40 seconds after the creep died)
         Taken By: an enemy hero (once)
         What They Had Decided Before: taking this creep next (once)
         When: Glacius (Legion) At 2:21
@@ -102,11 +102,11 @@ Creeps That The Bots Meant To Take And Lost: 24
         Taken By: a tower (once)
         What They Had Decided Before: taking this creep next (once)
         When: Glacius (Legion) At 2:01
-    1: while the bot still had to wound the creep (half of the bots' own hits were at least 0.80 seconds late)
+    1: while the bot still had to wound the creep (half of the bots' own hits would have landed at least 0.80 seconds after the creep died)
         Taken By: other creeps (once)
         What They Had Decided Before: wounding this creep first (once)
         When: Glacius (Legion) At 2:18
-    1: while the bot's own shot was in the air (half of the bots' own hits were at least 0.50 seconds late)
+    1: while the bot's own shot was in the air (half of the bots' own hits would have landed at least 0.50 seconds after the creep died)
         Taken By: a tower (once)
         What They Had Decided Before: taking this creep next (once)
         When: Glacius (Legion) At 2:22

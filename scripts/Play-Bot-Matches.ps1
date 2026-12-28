@@ -266,7 +266,7 @@ function Add-MistakesToReport {
 
     $match = Read-BotMatch -LogPath $botsLog.FullName -Name "Match $($Server.Match)"
 
-    foreach ($mistake in Get-Mistakes -Match $match -Players (Find-Player -Match $match)) {
+    foreach ($mistake in Get-Mistakes -Match $match -Players @(Find-Player -Match $match -Optional)) {
         $mistakeRows.Add([pscustomobject] @{ Match = $Server.Match; LineUp = $Server.LineUps[$mistake.Player.Team - 1].Name; Mistake = $mistake })
     }
 }
@@ -412,7 +412,7 @@ function Get-Summary {
         if ($rows) {
             foreach ($period in @{ Title = 'Whole Match'; Suffix = '' }, @{ Title = $firstTenTitle; Suffix = 'InFirstTen' }) {
                 $lastHits, $denies, $neutralCreeps = 'LastHitsPerMinute', 'DeniesPerMinute', 'NeutralCreepsPerMinute' | ForEach-Object { [Math]::Round(($rows | Measure-Object "$_$($period.Suffix)" -Average).Average, 2) }
-                "    Each Bot For Each Minute Of The $($period.Title): $lastHits Last Hits, $denies Denies, And $neutralCreeps Neutral Creeps"
+                "    Each Bot, In A Minute Of The $($period.Title): $lastHits Last Hits, $denies Denies, And $neutralCreeps Neutral Creeps"
                 Get-LaneLine -Rows @($laneRows | Where-Object { $_.LineUp -eq $lineUp.Name -and $_.Match -in $playedMatches.Match }) -Suffix $period.Suffix -Title $period.Title
             }
         }
@@ -489,6 +489,11 @@ $problems = @()
 $culture = [System.Globalization.CultureInfo]::CurrentCulture
 
 Write-Output "The Report And The Servers' Files Go To ""$reportFolder"""
+
+# A Single Match Is Only A Look At How The Bots Play
+if ($MatchCount -gt 1 -and $MatchCount % 2 -eq 1) {
+    Write-Warning 'The Number Of Matches Is Odd, So One Line-Up Plays Once More Than The Other On The Better Side'
+}
 
 try {
     # Otherwise A Decimal Comma Would Get Into The Report On Computers Set To Some Regions

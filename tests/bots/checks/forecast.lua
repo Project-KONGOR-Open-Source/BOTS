@@ -3,7 +3,8 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceSetting, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceSetting, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ClearMap, checking.ResetHeroes
+local SpawnCreep, GetBots, GetEnemyTeam, GetHeroID, arena = checking.SpawnCreep, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, alive = 0x01, 0x02, 0x20
@@ -14,43 +15,10 @@ local rounding = 0.5
 -- How Far The Middle Of A Forecast May Be Off On Average, Three Seconds Ahead, As A Share Of An Average Hit
 local largestError = 0.35
 
--- Even Ground Without Trees, Away From The Lanes And From The Camps Of The Jungle, With Room To The East, Where Nobody Disturbs A Duel
-local arena = Vector3.Create(11700, 6300)
 local east = Vector3.Create(1, 0)
 
 -- A Place In The River, And One On The Hill Beside It Within The Reach Of A Hero That Shoots
 local riverbed, hillEdge, hilltop = Vector3.Create(3900, 10900), Vector3.Create(3900, 11210), Vector3.Create(3900, 11420)
-
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
-
-local function GetHeroID(bot)
-    return Testing.GetPlayerHeroIndex(bot:GetPlayerID())
-end
-
--- Takes All Heroes Back To Their Bases, Where They Do Only What The Check Orders From Now On
-local function KeepHeroesAtHome()
-    local entityIDs = {}
-
-    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end)
-            Replace(bot.brain, 'Act', function() end)
-            table.insert(entityIDs, GetHeroID(bot))
-        end
-    end
-
-    for _, entityID in ipairs(entityIDs) do
-        Testing.Kill(entityID)
-    end
-
-    coroutine.yield()
-
-    for _, entityID in ipairs(entityIDs) do
-        Testing.RespawnHero(entityID)
-    end
-end
 
 -- Puts The Hero Of A Bot Beside The Place Where The Creeps Of A Lane Meet, Near Enough To Forecast Them, And Too Far Away To Disturb Them
 local function PutBesideLane(bot, lane)
@@ -68,24 +36,6 @@ end
 
 local function PutHero(bot, position)
     Testing.SetPosition(GetHeroID(bot), position.x, position.y)
-end
-
--- Puts A Creep Where It Stays, And Returns It Once The Bot Sees It, With The Number By Which "Testing" Knows It; The Forecast Has It Walk On While It Has No Target, As A Creep Of A Lane Does
-local function SpawnCreep(team, kind, position)
-    local typeName = (team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. kind
-    local entityID = Testing.SpawnUnit(typeName, -1, team, position.x, position.y)
-
-    Testing.OrderHold(entityID)
-
-    local creep = WaitFor('the creep to come into sight', 5, function()
-        for _, unit in pairs(HoN.GetUnitsInRadius(position, 10, units + alive)) do
-            if unit:GetTypeName() == typeName then
-                return unit
-            end
-        end
-    end)
-
-    return creep, entityID
 end
 
 local function WaitForEnemyHero()
@@ -332,7 +282,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Forecast_Matches_What_Happens()
-    KeepHeroesAtHome()
+    ResetHeroes()
     WaitFor('the first wave', 200, function() return HoN.GetMatchTime() > 0 end)
 
     -- On Three Lanes, This Is The Time Of Ten Fights
@@ -341,7 +291,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Siege_Waves_Go_As_Forecast()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- A Siege Creep Comes With One Wave In Several, And With Every Wave But The First From Here On
     ReplaceSetting('g_creepSiegeInterval', '1')
@@ -362,7 +312,7 @@ function checks.Shots_Uphill_Can_Leave_A_Creep_Alive()
     local enemy = GetBots(GetEnemyTeam())[1]
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, hilltop + Vector3.Create(0, 300))
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', hilltop)
@@ -410,7 +360,7 @@ function checks.Own_Projectile_Is_Forecast_And_Own_Swing_Is_Not()
     local hero = object:GetHeroUnit()
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena)
 
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Siege', arena + east * 500)
@@ -440,7 +390,7 @@ function checks.Enemy_Hero_May_Stop_Attacking()
     local enemy = GetBots(GetEnemyTeam())[1]
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - east * 1000)
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
@@ -463,7 +413,7 @@ function checks.Players_Can_Be_Left_Out()
     local enemy = GetBots(GetEnemyTeam())[1]
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - east * 1000)
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
@@ -551,7 +501,7 @@ function checks.Fall_Is_Told_For_The_First_Step_With_So_Little_Health()
     local enemyID = GetHeroID(enemy)
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - east * 1000)
 
     -- A Siege Creep Never Heals, And A Ranged One Heals The Most
@@ -579,7 +529,7 @@ end
 
 function checks.Creep_May_Lose_Health_Without_A_Hit()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - east * 1000)
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
@@ -611,7 +561,7 @@ function checks.Hero_That_Is_Pushed_Can_Be_Near_Sooner_Than_It_Walks()
     local pushed, distance = 100, 1400
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena + Vector3.Create(100, -300))
 
     local place = arena - east * 1000
@@ -665,7 +615,7 @@ function checks.Spell_Is_Not_Taken_For_An_Attack()
     local GetProjectiles = HoN.GetProjectiles
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - east * 1000)
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
@@ -705,7 +655,7 @@ function checks.Hit_That_Has_Landed_Is_Not_Forecast_Again()
     local hero = object:GetHeroUnit()
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena)
 
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Siege', arena + east * 550)
@@ -741,7 +691,7 @@ function checks.Projectile_Lands_Though_Its_Hero_Is_Out_Of_Sight()
     local enemy = GetBots(GetEnemyTeam())[1]
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - east * 1000)
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
@@ -780,7 +730,7 @@ end
 
 function checks.Creep_That_Has_To_Turn_Strikes_Later()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - Vector3.Create(0, 1000))
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', arena - east * 200)
@@ -823,7 +773,7 @@ end
 
 function checks.Attacker_That_Strikes_From_The_Fog_Is_Not_Ready_Again()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, riverbed - Vector3.Create(0, 600))
 
     local creep, _, created = AttackFromTheFog(hilltop)
@@ -862,7 +812,7 @@ end
 
 function checks.Shot_That_Is_Seen_Before_Its_Attacker_Counts_Once()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, riverbed - Vector3.Create(0, 600))
 
     -- The Attacker Stands Right Behind The Edge Of What The Bot's Team Sees, So Its Shot Leaves The Fog At Once
@@ -899,7 +849,7 @@ end
 
 function checks.Attacker_That_Is_Out_Of_Sight_For_A_Moment_Has_Not_Struck_Again()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, riverbed - Vector3.Create(0, 600))
 
     local creep, attackerID, created = AttackFromTheFog(hillEdge)
@@ -923,7 +873,7 @@ end
 
 function checks.Attacker_Out_Of_Sight_Goes_On()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - east * 1000)
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
@@ -964,7 +914,7 @@ end
 
 function checks.Creep_That_Is_Taken_Over_Is_None_Of_The_Lane_Any_More()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - east * 1000)
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', arena)
@@ -992,7 +942,7 @@ function checks.Heroes_Of_Either_Side_May_Stop_Attacking()
     local allyID, enemyID = GetHeroID(ally), GetHeroID(enemy)
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- One Of The Two Goes On, And The Other One Walks Away
     for _, stoppingID in ipairs { allyID, enemyID } do
@@ -1024,7 +974,7 @@ function checks.Heroes_Of_Either_Side_May_Stop_Attacking()
 
         Testing.Delete(creepID)
         Testing.Delete(targetID)
-        KeepHeroesAtHome()
+        ResetHeroes()
     end
 end
 
@@ -1034,7 +984,7 @@ function checks.Heroes_Who_Attack_Each_Other_Leave_The_Forecast_Certain()
     local allyID, enemyID = GetHeroID(ally), GetHeroID(enemy)
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - Vector3.Create(0, 1000))
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', arena)
@@ -1070,7 +1020,7 @@ end
 
 function checks.Hits_Of_The_Bot_Change_What_Others_Do()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - east * 1000)
 
     local attacker, attackerID = SpawnCreep(object:GetTeam(), 'Melee', arena)
@@ -1113,7 +1063,7 @@ end
 
 function checks.Tower_Kills_A_Creep_When_Forecast()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     local tower = GetTower(GetEnemyTeam())
     local direction = Vector3.Normalize(arena - tower:GetPosition())
@@ -1156,7 +1106,7 @@ end
 
 function checks.Siege_Creep_Goes_On_With_Its_Target()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - east * 1000)
 
     local first, firstID = SpawnCreep(object:GetTeam(), 'Ranged', arena)
@@ -1186,7 +1136,7 @@ end
 
 function checks.Next_Target_Is_The_Same_Whenever_A_Bot_Asks()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - Vector3.Create(0, 1000))
 
     local target, targetID = SpawnCreep(GetEnemyTeam(), 'Melee', arena + east * 400)
@@ -1236,7 +1186,7 @@ end
 
 function checks.Tower_Chooses_Its_Next_Target_When_It_Can_Swing_Again()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     local tower = GetTower(GetEnemyTeam())
     local place = tower:GetPosition()
@@ -1284,7 +1234,7 @@ end
 
 function checks.Tower_Waits_For_Its_Next_Look_When_Its_Target_Is_Gone()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     local tower = GetTower(GetEnemyTeam())
     local place = tower:GetPosition()
@@ -1300,6 +1250,7 @@ function checks.Tower_Waits_For_Its_Next_Look_When_Its_Target_Is_Gone()
     local nextTarget, nextTargetID = SpawnCreep(object:GetTeam(), 'Melee', place + direction * 480 + Vector3.Create(-direction.y, direction.x) * 150)
 
     Testing.Stun(nextTargetID, 60000)
+    WaitFor('the next swing at the target', 5, function() return tower:GetAttackTarget() == target and IsSwinging(tower) end)
     WaitFor('the launch', 5, function() return not IsSwinging(tower) end)
     object.forecast.Look()
 
@@ -1330,7 +1281,7 @@ function checks.Tower_Turns_To_A_Hero_Who_Attacks_A_Hero()
     local direction = Vector3.Normalize(object.map.GetLanePosition('middle', distance - 400) - place)
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     PutHero(object, object.map.GetLanePosition('middle', distance - 900))
     PutHero(enemy, place - direction * 200)
@@ -1357,7 +1308,7 @@ function checks.Ranged_Creep_Turns_To_A_Hero_Who_Attacks_A_Hero_For_A_While()
     local hero, enemy = object:GetHeroUnit(), GetBots(GetEnemyTeam())[1]
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena + Vector3.Create(200, -600))
     PutHero(enemy, arena + Vector3.Create(400, 200))
     Testing.Stun(GetHeroID(enemy), 60000)
@@ -1414,7 +1365,7 @@ function checks.Hero_Who_Attacks_A_Hero_May_Stop_Or_Go_On_Whatever_The_Other_One
 
     -- One Of The Two Goes On, And The Other One Stops
     for _, stoppingID in ipairs { enemyID, heroID } do
-        KeepHeroesAtHome()
+        ResetHeroes()
 
         local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', arena)
         local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena + east * 400)
@@ -1456,7 +1407,7 @@ function checks.Hits_Of_The_Bot_Count_Whether_Or_Not_An_Enemy_Goes_On_Attacking_
 
     -- The Weakest Hit Lands While The Enemy Hero Goes On, Or The Hardest One After It Has Stopped
     for _, isStopping in ipairs { false, true } do
-        KeepHeroesAtHome()
+        ResetHeroes()
         PutHero(object, arena + Vector3.Create(400, 200))
 
         local target, targetID = SpawnCreep(GetEnemyTeam(), 'Melee', arena)
@@ -1497,7 +1448,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5 bots2:BrainGlaciusBot@5
 function checks.Shot_That_Is_Shown_As_Two_Projectiles_Is_One_Hit()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena)
 
     local hero, heroID = object:GetHeroUnit(), GetHeroID(object)
@@ -1564,7 +1515,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Own_Swing_Does_Not_Change_What_Comes_Without_Players()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - Vector3.Create(0, 300))
 
     local hero, forecast = object:GetHeroUnit(), object.forecast
@@ -1590,7 +1541,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_Of_Either_Side_May_Arrive_Late()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - Vector3.Create(0, 300))
 
     for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
@@ -1610,7 +1561,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Tower_Of_Either_Side_May_Notice_A_Creep_Late()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
         local otherTeam = team == object:GetTeam() and GetEnemyTeam() or object:GetTeam()
@@ -1648,7 +1599,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Shot_At_A_Creep_That_Walks_Away_Lands_When_Forecast()
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - Vector3.Create(0, 600))
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
@@ -1691,7 +1642,7 @@ function checks.Shot_Under_Another_Name_Counts_Once_Between_Two_Looks()
     local GetProjectiles = HoN.GetProjectiles
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena - Vector3.Create(0, 600))
 
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Siege', arena)
@@ -1751,7 +1702,7 @@ function checks.Bots_Look_Together_In_Every_Second_Step_Unless_Their_Hero_Is_Att
     end
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- The Hero That Is Attacked Is Out Of The Way Of The Other One
     PutHero(bots[1], arena)
@@ -1808,7 +1759,7 @@ function checks.Bots_Near_Each_Other_Share_A_Forecast()
     end
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
 
     -- The Bots Look Only When The Check Has Them Do So
     for index, bot in ipairs(bots) do
@@ -1841,7 +1792,7 @@ function checks.Nothing_Is_Forecast_That_A_Bot_Cannot_Know()
     local tower
 
     ClearMap()
-    KeepHeroesAtHome()
+    ResetHeroes()
     PutHero(object, arena)
 
     local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena + east * 400)

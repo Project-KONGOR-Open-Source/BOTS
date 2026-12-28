@@ -30,6 +30,13 @@ if ($firstTime -gt $lastTime) {
     throw """-From $From"" Is Later Than ""-To $To"""
 }
 
+$folder = (Resolve-Path -LiteralPath $LogPath).ProviderPath
+$isFolder = Test-Path -LiteralPath $folder -PathType Container
+
+if ($isFolder -and -not $Summary) {
+    throw """$LogPath"" Is A Folder, And Only A Summary Can Tell Of All The Logs In It: Add ""-Summary"", Or Name The Log Of One Match"
+}
+
 if ($Scene) {
     $match = Read-BotMatch -LogPath $LogPath
     $players = @(Find-Player -Match $match -Name $Hero)
@@ -53,16 +60,15 @@ if ($Scene) {
 
 if (-not $Summary) {
     $match = Read-BotMatch -LogPath $LogPath
-    Get-MatchStory -Match $match -Players (Find-Player -Match $match -Name $Hero) -From $firstTime -To $lastTime -WithTeams:(-not $Hero)
+    Get-MatchStory -Match $match -Players @(Find-Player -Match $match -Name $Hero) -From $firstTime -To $lastTime -WithTeams:(-not $Hero)
     Get-LogGap -Match $match | Write-Warning
 
     return
 }
 
-$folder = (Resolve-Path -LiteralPath $LogPath).ProviderPath
 $logPaths = @($folder)
 
-if (Test-Path -LiteralPath $folder -PathType Container) {
+if ($isFolder) {
     $logPaths = @(Get-ChildItem -LiteralPath $folder -File -Recurse -Filter '*.bots.log' | Sort-Object FullName | ForEach-Object FullName)
 }
 
@@ -89,8 +95,9 @@ $mistakes = foreach ($path in $logPaths) {
     Get-Mistakes -Match $match -Players $writers -From $firstTime -To $lastTime
 }
 
-if ($Hero -and $heroCount -eq 0) {
-    throw "No Bot Named ""$Hero"" Wrote Decisions In Any Of The $($logPaths.Count) Matches In ""$LogPath"""
+if ($heroCount -eq 0) {
+    $name = $Hero ? " Named ""$Hero""" : ''
+    throw "No Bot$name Wrote Decisions In Any Of The $($logPaths.Count) Matches In ""$LogPath"""
 }
 
 $logEnds

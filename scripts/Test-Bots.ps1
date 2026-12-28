@@ -2,15 +2,21 @@
 
 #Requires -Version 7.0
 
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Checks')]
 param(
     [Parameter(Mandatory)] [string] $MatchServerPath,
     # Without A Name, Every Check Runs
-    [string] $Check,
+    [Parameter(ParameterSetName = 'Checks')] [string] $Check,
     # Plays A Scene Of A Match Instead, Which "Explain-Bot-Match.ps1" Has Written, And Compares What The Bot Decides With What It Decided Then
-    [string] $ScenePath,
+    [Parameter(Mandatory, ParameterSetName = 'Scene')] [string] $ScenePath,
     # How Often The Scene Is Played, Since The Same Brain Can Decide It Differently Each Time
-    [ValidateRange('Positive')] [int] $PlayCount = 5,
+    [Parameter(ParameterSetName = 'Scene')] [ValidateRange('Positive')] [int] $PlayCount = 5,
+    # Plays The Checks In A Random Order, Which Shows Whether One Of Them Depends On Those Before It
+    [Parameter(ParameterSetName = 'Checks')] [switch] $Shuffle,
+    # Plays The Random Order Again That Had This Number, With As Many Checks In Each Match As Then
+    [Parameter(ParameterSetName = 'Checks')] [ValidateRange('NonNegative')] [int] $Seed,
+    # How Many Checks Share A Match At Most, Since Several Match Servers Can Share Many Matches, But Not One Match, And An Error In A Match Ends It For All Of Its Checks
+    [Parameter(ParameterSetName = 'Checks')] [ValidateRange('Positive')] [int] $ChecksPerMatch = 50,
     # A Match Server Keeps One Processor Core Busy
     [ValidateRange('Positive')] [int] $Parallel = [Math]::Clamp([Environment]::ProcessorCount -shr 1, 1, 4),
     # Each Match Server That Runs At The Same Time Takes Two Ports From Here On, One For The Game And One For Voice, So Two Runs At The Same Time Need Different Ones
@@ -31,18 +37,30 @@ $sceneCheckName = 'Scene_Is_Decided_As_In_Its_Match'
 $usualSettings = 'map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5'
 
 # Returns The Checks In The Files, With A Row For Each Match That A Check Needs
-# A Check Is A Function In The Table "checks", And Each "Match" Comment Above It Holds The Settings Of A Match, As "sv_botAutoMatchSettings" Takes Them
+# A Check Is A Function In The Table "checks", And Each "Match" Comment Above It Holds The Settings Of A Match, As "sv_botAutoMatchSettings" Takes Them; With "Match From Its Beginning", No Other Check Comes Before It In That Match, And With "Match At Its End", Only Others Of That Kind Come After It
 # A Check That Is Written In Any Other Form Is Missed Here, And Reported By "brain_check.lua"
 function Get-Check {
     $files = @{}
 
     foreach ($file in $checkFiles) {
-        $matchSettings = @()
+        $matchSettings = [ordered] @{}
 
         # The Empty Line That Is Added Shows A "Match" Comment At The End Of The File To Belong To No Check
         foreach ($line in @(Get-Content -LiteralPath $file.FullName) + '') {
-            if ($line -match '^\s*--\s*Match:\s*(.*)') {
-                $matchSettings += $Matches[1]
+            if ($line -match '^\s*--\s*Match(?: (?<part>From Its Beginning|At Its End))?:\s*(?<settings>\w+:.*)') {
+                # Settings That Differ Only In Their Spaces Are Those Of The Same Match
+                $settings = $Matches['settings'].Trim() -replace '\s+', ' '
+
+                if ($matchSettings.Contains($settings)) {
+                    throw "Two ""Match"" Comments Above One Check In ""$($file.Name)"" Name The Same Match: ""$settings"""
+                }
+
+                $matchSettings[$settings] = "$($Matches['part'])"
+            }
+
+            # Otherwise The Check Would Run In The Usual Match, And Nobody Would Notice
+            elseif ($line -match '^\s*--\s*Match\b.*(?:\bmap:|:\s*$)') {
+                throw "A ""Match"" Comment In ""$($file.Name)"" Is Not Written Like ""Match:"", ""Match From Its Beginning:"", Or ""Match At Its End:"" With The Settings Behind It: ""$($line.Trim())"""
             }
 
             elseif ($line -cmatch '^function checks\.(\w+)\(') {
@@ -54,15 +72,19 @@ function Get-Check {
 
                 $files[$name] = $file.Name
 
-                foreach ($settings in $matchSettings.Count -gt 0 ? $matchSettings : $usualSettings) {
-                    [pscustomobject] @{ Name = $name; Settings = $settings }
+                if ($matchSettings.Count -eq 0) {
+                    $matchSettings[$usualSettings] = ''
                 }
 
-                $matchSettings = @()
+                foreach ($settings in $matchSettings.Keys) {
+                    [pscustomobject] @{ Name = $name; Settings = $settings; Part = $matchSettings[$settings] }
+                }
+
+                $matchSettings.Clear()
             }
 
             elseif ($matchSettings.Count -gt 0 -and $line -notmatch '^--') {
-                throw "A ""Match"" Comment In ""$($file.Name)"" Does Not Stand Directly Above A Check: ""$($matchSettings[-1])"""
+                throw "A ""Match"" Comment In ""$($file.Name)"" Does Not Stand Directly Above A Check: ""$(@($matchSettings.Keys)[-1])"""
             }
         }
     }
@@ -88,7 +110,7 @@ function Get-LevelProblem {
                 $handOvers++
             }
 
-            elseif ($line -match 'difficulty|\blevels\s*\.\s*Set\b') {
+            elseif ($line -match 'difficulty|\blevels\s*\.\s*Set\b|\bspreads\b|\bGetActCount\b') {
                 "$($file.Name):${lineNumber}: only ""levels.lua"" may know what a level means"
             }
         }
@@ -114,6 +136,21 @@ function Get-JournalProblem {
     }
 }
 
+# Returns Where A File Of The Brain Uses What Any Script Of A Match Could, But No Player Can: Changing The Match With "Testing", And The Match Server With Its Commands And Settings
+function Get-FairnessProblem {
+    foreach ($file in Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua') {
+        $lineNumber = 0
+
+        foreach ($line in Get-Content -LiteralPath $file.FullName) {
+            $lineNumber++
+
+            if ($line -cmatch '\b(?:Testing|Cmd|Exec|Cvar)\b') {
+                "$($file.Name):${lineNumber}: the brain may not use ""$($Matches[0])"", since no player could"
+            }
+        }
+    }
+}
+
 # Returns Where "Explain-Bot-Match.ps1" Tells A Part Of A Match Otherwise Than The Sentences And Counts Beside Its Logs, Which Were Written By Hand From What The Brain Weighs
 function Get-ExplanationProblem {
     foreach ($file in Get-ChildItem -LiteralPath $explanationsFolder -Filter '*.txt') {
@@ -132,15 +169,15 @@ function Get-ExplanationProblem {
             }
 
             catch {
-                "$($file.Name): $($_.Exception.Message)"
-                continue
+                $told = @($_.Exception.Message)
             }
         }
 
         else {
             $options = @($time ? '-From', $time : @()) + @($kind -eq 'summary' ? '-Summary' : @())
             # The Tool Loads Its Modules Anew, Which Would Take Their Functions Away From This Script
-            $told = @(pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath $logPath @options)
+            # It Also Colours Its Warnings
+            $told = @(pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath $logPath @options | ForEach-Object { $_ -replace '\e\[[\d;]*m' })
         }
 
         # After A Line That Is Missing Or Too Many, All Others Would Differ As Well
@@ -162,13 +199,15 @@ function Get-MatchResult {
     $console = Read-ServerLog -LogsPath $Server.LogsPath -Filter 'Slave*.log'
 
     $reports = foreach ($name in $Server.Checks) {
-        $report = [regex]::Match($console, "BOT CHECK (?:(?<passed>PASS) $name|FAIL ${name}: (?<reason>.*?))\r?\n")
+        $report = [regex]::Match($console, "BOT CHECK (?<duration>\d+) (?:(?<passed>PASS) $name|FAIL ${name}: (?<reason>.*?))\r?\n")
 
         [pscustomobject] @{
             Name        = $name
             HasReported = $report.Success
             HasPassed   = $report.Groups['passed'].Success
             Reason      = $report.Success ? $report.Groups['reason'].Value : 'It Never Reported'
+            # In Seconds Of The Match
+            Duration    = $report.Success ? [int] $report.Groups['duration'].Value / 1000 : 0
         }
     }
 
@@ -183,7 +222,7 @@ function Get-MatchResult {
         }
 
         elseif ($Server.Clock.Elapsed.TotalSeconds -ge $TimeLimitSeconds) {
-            $problems = @("The Match Reached Its Limit Of $TimeLimitSeconds Seconds")
+            $problems = @("The Match Reached Its Limit Of $TimeLimitSeconds Seconds, Which ""-TimeLimitSeconds"" Sets")
         }
 
         else {
@@ -205,14 +244,15 @@ $chosenChecks = @($Check ? ($checks | Where-Object Name -eq $Check) : $checks)
 if ($ScenePath) {
     $scene = Get-Content -LiteralPath $ScenePath -Raw
     $Check = $sceneCheckName
-    $chosenChecks = @([pscustomobject] @{ Name = $sceneCheckName; Settings = Get-SceneSettings -Text $scene -DefinitionsPath (Join-Path $PSScriptRoot '..' 'tests' 'bots' 'definitions') })
+    $chosenChecks = @([pscustomobject] @{ Name = $sceneCheckName; Settings = Get-SceneSettings -Text $scene -DefinitionsPath (Join-Path $PSScriptRoot '..' 'tests' 'bots' 'definitions'); Part = '' })
 }
 
 # These Checks Read Files Instead Of Playing A Match, Since A Script In A Match Cannot List A Folder
 $fileChecks = [ordered] @{
-    No_Other_File_Knows_A_Level                     = 'Get-LevelProblem'
-    No_Other_File_Reads_The_Journal                 = 'Get-JournalProblem'
-    Match_Is_Explained_With_The_Reasons_Of_The_Bots = 'Get-ExplanationProblem'
+    No_Other_File_Knows_A_Level                          = 'Get-LevelProblem'
+    No_Other_File_Reads_The_Journal                      = 'Get-JournalProblem'
+    Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings = 'Get-FairnessProblem'
+    Match_Is_Explained_With_The_Reasons_Of_The_Bots      = 'Get-ExplanationProblem'
 }
 $chosenFileChecks = @($fileChecks.Keys | Where-Object { -not $Check -or $_ -eq $Check })
 
@@ -220,34 +260,76 @@ if (-not $chosenChecks -and -not $chosenFileChecks) {
     throw $Check ? "There Is No Check Named ""$Check"" In ""tests/bots/checks""" : 'There Is No Check In "tests/bots/checks"'
 }
 
-# The Checks That Need The Same Match Run In It One After Another
-$groups = @($chosenChecks | Group-Object Settings)
+if ($PSBoundParameters.ContainsKey('Seed')) {
+    $Shuffle = $true
+}
+
+elseif ($Shuffle) {
+    $Seed = Get-Random -Maximum 1000000
+}
+
+if ($Shuffle) {
+    $random = [System.Random]::new($Seed)
+    $chosenChecks = @($chosenChecks | Sort-Object { $random.Next() })
+}
+
+# The Checks That Need The Same Match Run In It One After Another, But A Match Has Only One Beginning, And What Spoils It For Others Comes Last
+$groups = @(foreach ($group in $chosenChecks | Group-Object Settings) {
+    $openers = @($group.Group | Where-Object Part -eq 'From Its Beginning')
+    $others = @($group.Group | Where-Object Part -ne 'From Its Beginning' | Sort-Object { $_.Part -eq 'At Its End' } -Stable)
+
+    while ($openers.Count + $others.Count -gt 0) {
+        $matchChecks = @($openers | Select-Object -First 1)
+        $matchChecks += @($others | Select-Object -First ($ChecksPerMatch - $matchChecks.Count))
+        $openers = @($openers | Select-Object -Skip 1)
+        $others = @($others | Where-Object { $_ -notin $matchChecks })
+
+        [pscustomobject] @{ Settings = $group.Name; Checks = @($matchChecks.Name) }
+    }
+})
+
+if (@($groups | ForEach-Object Checks).Count -ne $chosenChecks.Count) {
+    throw 'Not Every Chosen Check Has Got A Match, Which Is A Mistake Of This Tool'
+}
 
 if ($ScenePath) {
-    $groups = @($groups) * $PlayCount
+    $groups = $groups * $PlayCount
 }
+
+# A Long Match That Begins Last Would Keep One Match Server Busy While The Others Have Nothing Left To Do
+$groups = @($groups | Sort-Object { $_.Checks.Count } -Descending -Stable)
+
+# Less Than A Match Has Otherwise Before Its First Wave, And Enough To Prepare A Check
+$preMatchSeconds = 20
 
 $copyScript = Join-Path $PSScriptRoot 'Copy-Bots-To-Match-Server.ps1'
 # Two Runs Can Start In The Same Second, But Not In The Same Process
 $serversFolder = Join-Path ([System.IO.Path]::GetTempPath()) "bot-checks-$(Get-Date -Format 'yyyyMMdd-HHmmss')-$PID"
 $servers = [System.Collections.Generic.List[object]]::new()
 $outcomes = [System.Collections.Generic.List[object]]::new()
+$allReports = [System.Collections.Generic.List[object]]::new()
+$failures = [System.Collections.Generic.List[string]]::new()
+$filePassCount = 0
 $nextMatch = 1
-$failures = 0
 
 if ($chosenFileChecks) {
     Write-Output 'The Files'
 }
 
 foreach ($name in $chosenFileChecks) {
-    $problems = @(& $fileChecks[$name])
-    $failures += $problems.Count
-    $problems.Count -eq 0 ? "    PASS $name" : ($problems | ForEach-Object { "    FAIL ${name}: $_" })
+    $problems = @(& $fileChecks[$name] | ForEach-Object { "    FAIL ${name}: $_" })
+    $problems | ForEach-Object { $failures.Add($_) }
+    $filePassCount += $problems.Count -eq 0 ? 1 : 0
+    $problems.Count -eq 0 ? "    PASS $name" : $problems
 }
 
 # Only A Check Of The Files Was Asked For, So No Match Server Has To Be Touched
 if ($groups.Count -eq 0) {
-    exit ($failures -gt 0 ? 1 : 0)
+    exit ($failures.Count -gt 0 ? 1 : 0)
+}
+
+if ($Shuffle) {
+    Write-Output "The Order Is Random, And ""-Seed $Seed -ChecksPerMatch $ChecksPerMatch"" Plays It Again"
 }
 
 # A Folder That Somebody Else Put There Ends The Run Here, Before Anything Has To Be Taken Away Again
@@ -260,8 +342,8 @@ try {
         while ($nextMatch -le $groups.Count -and $servers.Count -lt $Parallel) {
             $server = [pscustomobject] @{
                 Port     = Get-NextPort -StartPort $StartPort -Servers $servers
-                Settings = $groups[$nextMatch - 1].Name
-                Checks   = @($groups[$nextMatch - 1].Group.Name | Select-Object -Unique)
+                Settings = $groups[$nextMatch - 1].Settings
+                Checks   = $groups[$nextMatch - 1].Checks
                 Process  = $null
                 LogsPath = $null
                 Clock    = [System.Diagnostics.Stopwatch]::StartNew()
@@ -279,7 +361,11 @@ try {
             )
 
             $servers.Add($server)
-            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath $userPath -Settings $server.Settings -LimitSeconds $TimeLimitSeconds -Commands 'set bot_checkScript ~/chosen_checks.lua'
+            Start-MatchServer -Server $server -ExecutablePath $executablePath -UserPath $userPath -Settings $server.Settings -LimitSeconds $TimeLimitSeconds -Commands @(
+                'set bot_checkScript ~/chosen_checks.lua'
+                # Only The Checks That See A Match Begin Need Some Time Before That, And All Others Would Wait For It
+                "set sv_preMatchTime $(1000 * $preMatchSeconds)"
+            )
             $nextMatch++
         }
 
@@ -295,28 +381,43 @@ try {
             Stop-MatchServer -Server $server
             $servers.Remove($server) | Out-Null
 
-            $newFailures = $result.Problems.Count + @($result.Reports | Where-Object HasPassed -eq $false).Count
-            $failures += $newFailures
+            $lines = @(
+                $result.Reports | ForEach-Object { $_.HasPassed ? "    PASS $($_.Name)" : "    FAIL $($_.Name): $($_.Reason)" }
+                $result.Problems | ForEach-Object { "    ERROR $_" }
+            )
+            $newFailures = @($lines | Where-Object { $_ -notlike '    PASS *' })
+            $newFailures | ForEach-Object { $failures.Add($_) }
+            $result.Reports | ForEach-Object { $allReports.Add($_) }
 
-            if ($ScenePath -and $newFailures -eq 0) {
-                $outcomes.Add((Get-SceneOutcome -Text $scene -Match (Read-BotMatch -LogPath (Get-ChildItem -LiteralPath $server.LogsPath -Filter '*.bots.log').FullName)))
+            if ($ScenePath -and $newFailures.Count -eq 0) {
+                $botsLog = Get-ChildItem -LiteralPath $server.LogsPath -Filter '*.bots.log'
+
+                if (-not $botsLog) {
+                    throw 'This Match Server Did Not Write What The Bots Decided, So There Is Nothing To Compare. It Writes That Only While "sv_botDecisionLog" And "sv_autosaveGameLog" Are On, And An Old One Cannot'
+                }
+
+                $outcomes.Add((Get-SceneOutcome -Text $scene -Match (Read-BotMatch -LogPath $botsLog.FullName)))
                 continue
             }
 
             Write-Output $server.Settings
-            $result.Reports | ForEach-Object { $_.HasPassed ? "    PASS $($_.Name)" : "    FAIL $($_.Name): $($_.Reason)" }
-            $result.Problems | ForEach-Object { "    ERROR $_" }
+            $lines
         }
     }
 
     if ($outcomes.Count -gt 0) {
         Get-SceneComparison -Text $scene -Outcomes $outcomes
     }
+
+    elseif ($allReports.Count -gt 10) {
+        Write-Output '' 'The Checks That Took The Longest, In Seconds Of The Match'
+        $allReports | Sort-Object Duration -Descending -Top 10 | ForEach-Object { "    $($_.Duration.ToString('0.0', [cultureinfo]::InvariantCulture)) $($_.Name)" }
+    }
 }
 
 catch {
     # The Logs May Say Why The Tool Itself Could Not Go On; Ctrl+C Does Not Run This Block
-    $failures++
+    $failures.Add("    ERROR $($_.Exception.Message)")
     throw
 }
 
@@ -328,7 +429,7 @@ finally {
     & $copyScript -MatchServerPath $MatchServerPath -Remove | Out-Null
 
     # The Logs Are Only Of Use When They Can Say Why Something Failed
-    if ($failures -eq 0 -and (Test-Path -LiteralPath $serversFolder)) {
+    if ($failures.Count -eq 0 -and (Test-Path -LiteralPath $serversFolder)) {
         Remove-Item -LiteralPath $serversFolder -Recurse
     }
 
@@ -338,6 +439,15 @@ finally {
     }
 }
 
-if ($failures -gt 0) {
+if (-not $ScenePath) {
+    $passCount = $filePassCount + @($allReports | Where-Object HasPassed).Count
+    $errorCount = @($failures -like '    ERROR *').Count
+    $order = $Shuffle ? ", In The Order Of ""-Seed $Seed -ChecksPerMatch $ChecksPerMatch""" : ''
+
+    Write-Output '' "$passCount Passed, $($failures.Count - $errorCount) Failed, $errorCount Errors$order"
+    $failures
+}
+
+if ($failures.Count -gt 0) {
     exit 1
 }

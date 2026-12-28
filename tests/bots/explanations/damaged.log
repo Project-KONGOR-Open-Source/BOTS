@@ -1,0 +1,6 @@
+INFO_MAP name:"caldavar" version:"0.0.0"
+PLAYER_TEAM_CHANGE player:0 team:1
+PLAYER_TEAM_CHANGE player:1 team:2
+PLAYER_SELECT player:0 hero:"Hero_Frosty"
+PLAYER_SELECT player:1 hero:"Hero_Magmar"
+KILL time:80000 x:1000 y:1000 z:128 player:0 team:1 target:"Hero_Magmar" attacker:"Hero_Frosty" owner:1
