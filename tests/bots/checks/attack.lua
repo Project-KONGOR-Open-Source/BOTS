@@ -40,10 +40,11 @@ local function TakeHero()
 
     Replace(object.brain, 'Act', function() end)
 
-    if not hero:IsAlive() then
-        Testing.RespawnHero(heroID)
-        coroutine.yield()
-    end
+    -- An Earlier Check Can Have Stunned The Hero For Longer Than It Lasted
+    Testing.Kill(heroID)
+    coroutine.yield()
+    Testing.RespawnHero(heroID)
+    coroutine.yield()
 
     return hero, heroID
 end
