@@ -38,10 +38,15 @@ local function WaitUntil(time)
     WaitFor('the time to pass', 30, function() return HoN.GetGameTime() >= time end)
 end
 
+-- Waits Until The Bot Has Weighed What Has Just Changed, Since Its Next Look Can Still Go By What It Saw A Moment Before
+local function LookAround()
+    WaitForLook(object)
+    WaitForLook(object)
+end
+
 -- Expects That It Costs The Hero Something To Be At A Place For This Long, In Milliseconds, Although Nobody Would Hit It There At First
 local function ExpectLoss(name, place, duration)
-    WaitForLook(object)
-    WaitForLook(object)
+    LookAround()
 
     local now = HoN.GetGameTime()
 
@@ -55,11 +60,12 @@ end
 
 -- Puts The Hero Where A Creep Of The Jungle That Stands At A Place Just Notices It, And Waits Until The Bot Knows That The Creep Comes
 local function LureCreep(hero, creep, post)
-    local reach, lookCount = GetNoticingReach(creep, hero), object.positioning.GetLookCount()
+    local reach = GetNoticingReach(creep, hero)
 
     -- The Bot Has To See The Creep Before It Can Tell That The Creep Walks, Which Would Take Too Long Once The Creep Is On Its Way
     Testing.SetPosition(GetHeroID(object), post.x - reach - 100, post.y)
-    WaitFor('the bot to see the creep in its camp', 5, function() return creep:GetHealth() ~= nil and object.positioning.GetLookCount() > lookCount + 1 end)
+    WaitFor('the creep to come into sight', 5, function() return creep:GetHealth() ~= nil end)
+    LookAround()
     Testing.SetPosition(GetHeroID(object), post.x - reach + 20, post.y)
     WaitFor('the creep to notice the hero', 2, function() return creep:GetHealth() ~= nil and Vector3.Distance2D(creep:GetPosition(), post) > 10 end)
     WaitFor('the hero to notice the creep', 0.5, function() return object.positioning.IsChased() end)
@@ -459,7 +465,6 @@ function checks.Creep_Of_The_Jungle_Counts_Where_It_Notices_The_Hero()
 
     Replace(object.brain, 'Act', function() end)
     object:Order(hero, 'Hold')
-    WaitFor('nobody to chase the hero any more while it is alone', 5, function() return not positioning.IsChased() end)
 
     local creep, creepID, reach
 
@@ -483,12 +488,6 @@ function checks.Creep_Of_The_Jungle_Counts_Where_It_Notices_The_Hero()
         return (positioning.GetDamageOnWay({ arena - north * distance, arena - north * distance + east * 1600 }, HoN.GetGameTime()))
     end
 
-    local function LookAgain()
-        local lookCount = positioning.GetLookCount()
-
-        WaitFor('the bot to look around', 5, function() return positioning.GetLookCount() > lookCount + 1 end)
-    end
-
     -- One That Shoots Farther Than It Notices Somebody, And One That Has To Come Near
     for _, typeName in ipairs { 'Neutral_Dragon', 'Neutral_Catman' } do
         if creepID ~= nil then
@@ -497,7 +496,7 @@ function checks.Creep_Of_The_Jungle_Counts_Where_It_Notices_The_Hero()
         end
 
         PutCreep(typeName)
-        LookAgain()
+        LookAround()
         Expect('whether the forecast counts ' .. typeName, object.forecast.GetScene().byUnit[creep] ~= nil, false)
         Expect('whether it costs something to stand where ' .. typeName .. ' notices the hero', GetLossAt(reach - 50) > 0, true)
         Expect('what it costs to stand a little farther away from ' .. typeName, GetLossAt(reach + 50), 0)
@@ -508,11 +507,11 @@ function checks.Creep_Of_The_Jungle_Counts_Where_It_Notices_The_Hero()
     -- Nobody Of The Team Sees The Creep Any More, Which The Bot Remembers For A Moment, But It Matters Only To Heroes Nearby
     Testing.SetPosition(heroID, arena.x - 6000, arena.y)
     WaitFor('the creep to go out of sight', 1, function() return creep:GetHealth() == nil end)
-    LookAgain()
+    LookAround()
     Expect('how many creeps the bot remembers', #object.forecast.GetScene().bystanders, 1)
     Expect('what it costs a hero far away', GetLossAt(reach - 50), 0)
     Testing.SetPosition(heroID, arena.x - 1500, arena.y)
-    LookAgain()
+    LookAround()
     Expect('whether the creep is out of the sight of the hero', creep:GetHealth() == nil, true)
     Expect('whether it still costs something to stand at the creep a moment later', GetLossAt(reach - 50) > 0, true)
     WaitUntil(HoN.GetGameTime() + object.sight.horizon + 500)
@@ -538,7 +537,6 @@ function checks.Creep_Of_The_Jungle_That_Gives_Up_Is_Not_Back_In_Its_Camp_At_Onc
 
     Replace(object.brain, 'Act', function() end)
     object:Order(hero, 'Hold')
-    WaitFor('nobody to chase the hero any more while it is alone', 5, function() return not positioning.IsChased() end)
 
     local creepID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), post.x, post.y)
 
@@ -547,9 +545,8 @@ function checks.Creep_Of_The_Jungle_That_Gives_Up_Is_Not_Back_In_Its_Camp_At_Onc
     -- It Stands Still Before It Is Near Enough To Strike
     Testing.ApplyState(creepID, 'State_SkeletonBoss_Ability1', 60000)
 
-    local lookCount = positioning.GetLookCount()
-
-    WaitFor('the bot to look around', 5, function() return positioning.GetLookCount() > lookCount + 2 end)
+    LookAround()
+    WaitForLook(object)
 
     local difference, damage = CompareWays(hero)
 
@@ -568,7 +565,6 @@ function checks.Creep_Out_Of_Sight_Does_Not_Go_On_Coming()
 
     Replace(object.brain, 'Act', function() end)
     object:Order(hero, 'Hold')
-    WaitFor('nobody to chase the hero any more while it is alone', 5, function() return not positioning.IsChased() end)
 
     local creepID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), post.x, post.y)
     local creep = WaitFor('the creep to come into sight', 5, function() return select(2, next(HoN.GetUnitsInRadius(post, 50, units + alive))) end)
@@ -637,9 +633,7 @@ function checks.Creep_Of_The_Jungle_Turns_To_The_Hero_Once_Nobody_Else_Is_Left()
 
     -- Expects Whether It Costs Something To Stand Where The Creep Of The Jungle Would Notice The Hero, And To Walk Past It There, While It Still Attacks Somebody Else
     local function ExpectDanger(name, isDangerous)
-        local lookCount = positioning.GetLookCount()
-
-        WaitFor('the bot to look around', 5, function() return positioning.GetLookCount() > lookCount + 1 end)
+        LookAround()
 
         local now, actor = HoN.GetGameTime(), object.forecast.GetScene().byUnit[neutral]
         local function GetDamagePast(distance) return (positioning.GetDamageOnWay({ arena - north * distance, arena - north * distance + east * 1600 }, now)) end
@@ -683,9 +677,7 @@ function checks.Unit_Of_Unknown_Strength_Is_Deadly_Only_Where_It_Reaches()
     end)
 
     local function ExpectDamage(name, way, isDeadly)
-        local lookCount = positioning.GetLookCount()
-
-        WaitFor('the bot to look around', 5, function() return positioning.GetLookCount() > lookCount + 1 end)
+        LookAround()
 
         local now = HoN.GetGameTime()
         local highest, average = positioning.GetDamageOnWay(way, now)
@@ -745,9 +737,7 @@ function checks.Creep_That_Sleeps_Is_No_Danger()
     WaitFor('the creep to come into sight', 5, function() return next(HoN.GetUnitsInRadius(post, 50, units + alive)) ~= nil end)
 
     for _, case in ipairs { { name = 'by day', isDangerous = true }, { name = 'at night', isDangerous = false }, { name = 'on the next day', isDangerous = true } } do
-        local lookCount = positioning.GetLookCount()
-
-        WaitFor('the bot to look around', 5, function() return positioning.GetLookCount() > lookCount + 1 end)
+        LookAround()
 
         local now = HoN.GetGameTime()
         local damage = positioning.GetDamageOnWay({ arena, arena + east * 1600 }, now)

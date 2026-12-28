@@ -125,9 +125,7 @@ local function ShowForAMoment(unitID, place, victimID)
         bot.positioning.Update = updates[bot]
     end
 
-    local lookCount = object.positioning.GetLookCount()
-
-    WaitFor('the bot to weigh its dangers', 1, function() return object.positioning.GetLookCount() > lookCount end)
+    WaitForLook(object)
     Expect('whether the team still knows of the unit', FindActor(), actor)
 
     return actor
@@ -1222,7 +1220,6 @@ function checks.Goes_Home_Around_The_Creeps_Of_The_Enemy()
     -- The Hero Stays Where It Is Until Everybody Is In Place
     Replace(object.brain, 'Act', function() end)
     object:Order(hero, 'Hold')
-    Testing.SetPosition(heroID, clearing.x, clearing.y)
 
     local creepIDs = BarTheWay()
 
@@ -1332,7 +1329,6 @@ function checks.Unit_That_Was_Seen_For_A_Moment_Hides_No_Other_Danger()
         -- The Hero Stays Where It Is Until Everybody Is In Place
         Replace(object.brain, 'Act', function() end)
         object:Order(hero, 'Hold')
-        Testing.SetPosition(heroID, clearing.x, clearing.y)
 
         local unitIDs = BarTheWay()
 
@@ -1362,8 +1358,6 @@ function checks.Unit_That_Was_Seen_For_A_Moment_Is_As_Strong_As_It_Was_Seen()
 
     Replace(object.brain, 'Act', function() end)
     object:Order(hero, 'Hold')
-    Testing.SetPosition(heroID, clearing.x, clearing.y)
-    coroutine.yield()
 
     -- One That Aims At Nobody, And One That Attacks The Hero
     for _, case in ipairs { { typeName = 'Neutral_Catman', team = HoN.GetNeutralTeam(), place = camp }, { typeName = laneCreepName, team = GetEnemyTeam(), place = clearing + Vector3.Create(-120, 0), victimID = heroID } } do
