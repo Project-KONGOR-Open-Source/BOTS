@@ -322,9 +322,7 @@ local function Watch(use, now)
 
     local isRunning = activity == 'Ability'
 
-    if isWindingUp or isChannelling then
-        making.windUpTime = making.windUpTime or now
-    end
+    making.hasBegun = making.hasBegun or isWindingUp or isChannelling
 
     if isChannelling then
         making.latestTime = now + patience
@@ -333,7 +331,7 @@ local function Watch(use, now)
     local reason = obstacle or FindLoss(use) or not isChannelling and IsOutOfRange(use, isWindingUp) and 'outOfRange' or nil
 
     if reason == nil and now > making.latestTime then
-        reason = making.windUpTime ~= nil and 'ended' or 'neverBegun'
+        reason = making.hasBegun and 'ended' or 'neverBegun'
     end
 
     if reason ~= nil then
