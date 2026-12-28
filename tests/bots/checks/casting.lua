@@ -460,6 +460,31 @@ function checks.Line_Is_Laid_Through_Two_Enemies()
     end
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Push_Goes_Where_The_Others_Are_By_Then()
+    local own, enemies = Begin('Hero_Grinex')
+
+    Meet(enemies, { At(300, 0), At(300, 300) })
+    Replace(object.levels, 'GetDelay', function() return 300 end)
+
+    local use = Ask(own, FindAbility(own, 'Ability_Grinex1'))[1]
+    local target = use.target == enemies[1].hero and enemies[1] or enemies[2]
+    local other = target == enemies[1] and enemies[2] or enemies[1]
+
+    ExpectWithin('how many the push is expected to meet', #use.hits, 2, 3)
+
+    -- The Other One Goes To The Other Side Before The Order
+    local place = target.hero:GetPosition() * 2 - other.hero:GetPosition()
+
+    Testing.SetPosition(other.entityID, place.x, place.y)
+    Testing.OrderHold(other.entityID)
+    Expect('how a push ends', Play(own, use), 'done')
+
+    local wanted = Vector3.Normalize(place - target.hero:GetPosition())
+
+    ExpectWithin('how much the push points at where the other one is by then', use.direction.x * wanted.x + use.direction.y * wanted.y, 0.9, 1.001)
+end
+
 -- One Ability For Each Way In Which An Order Can Be Given, With Its Hero; The First One Is The Hero That The Match Begins With, Because An Attack Has No Cooldown, And Only Such A Hero Gets The Events That Tell Of Its Effect
 local waysOfUse = {
     { 'attack', 'Hero_Arachna', 'Ability_Arachna1' },
@@ -1225,7 +1250,11 @@ function checks.Nobody_Walks_Back_To_A_Place_Out_Of_Reach()
     ExpectWithin('how far the hero has walked after that', Vector3.Distance2D(own.hero:GetPosition(), place), 0, 5)
     Expect('whether the ability is still ready', ability:CanActivate(), true)
 
-    -- A Step Later, It Goes On
+    -- A Step Later, It Goes On; Somebody Else Watches The Enemy, Whom The Hero Itself Loses From Sight For A Moment
+    local watcherID = Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), arena.x + 400, arena.y + 300)
+
+    Testing.Stun(watcherID, 60000)
+    Testing.Stun(enemies[1].entityID, 60000)
     Put(own, arena)
     LookEast(own)
     Meet(enemies, { At(400, 0) })
@@ -1235,6 +1264,7 @@ function checks.Nobody_Walks_Back_To_A_Place_Out_Of_Reach()
         end
     end)
     Expect('how a use at a place ends during which the hero was pushed away', ending .. ' ' .. tostring(reason), 'done nil')
+    Testing.Delete(watcherID)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
@@ -1261,6 +1291,26 @@ function checks.An_Enemy_Beyond_A_Cliff_Is_Out_Of_Reach()
             Expect('whether ' .. names[2] .. ' is offered on an enemy beyond a cliff ' .. tostring(isBeyond), isOffered, not isBeyond)
         end
     end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Half_Of_An_Error_Has_To_Do_Beside_A_Cliff()
+    local own, enemies = Begin('Hero_Adrenaline')
+    local ability = FindAbility(own, 'Ability_Adrenaline2')
+    local distanceError = Vector3.Create(0, -660)
+
+    Put(own, At(90, 100))
+    Meet(enemies, { At(90, 320) })
+
+    local exact = Ask(own, ability)[1].position
+
+    Expect('whether the way to where the whole error leads is long', HoN.GetPathLength(own.hero:GetPosition(), exact + distanceError) > 1000, true)
+    Replace(object.levels, 'GetDistanceError', function() return distanceError end)
+
+    local use = Ask(own, ability)[1]
+
+    Expect('how the use ends', Play(own, use), 'done')
+    ExpectWithin('how far beside the exact place the bot aims', Vector3.Distance2D(use.position, exact), 329, 331)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
@@ -1299,6 +1349,26 @@ function checks.A_Long_Wind_Up_Is_Waited_For()
 
     Expect('how a use ends that winds up for long', ending .. ' ' .. tostring(reason), 'done nil')
     ExpectWithin('how many steps it lasts', stepCount, 25, 32)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.What_Is_Wound_Up_Instead_Is_Not_Waited_For()
+    local own, enemies = Begin('Hero_Tempest')
+    local ability, other = FindAbility(own, 'Ability_Tempest1'), FindAbility(own, 'Ability_Tempest3')
+
+    LookEast(own)
+    Meet(enemies, { At(-400, 0) })
+
+    -- The Hero Has Not Turned Yet When The Enemy Vanishes, And Then Winds Up Something Else For Longer
+    local ending, reason, stepCount = Follow(own, StartUse(own, ability), function(step)
+        if step == 1 then
+            Testing.ApplyState(enemies[1].entityID, 'State_Pet_Stealth', 5000)
+            object.orders.Give('OrderAbilityPosition', other, At(-400, 0))
+        end
+    end)
+
+    Expect('how a use ends when the hero winds up something else', ending .. ' ' .. tostring(reason), 'failed otherOrder')
+    Expect('whether the hero still winds that up', own.hero:GetBehavior():GetCastingActionState():IsActive(), true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
@@ -1720,6 +1790,7 @@ function checks.An_Ally_In_The_Area_Is_Told_But_Not_Meant()
     ExpectWithin('how likely the enemy is met', FindHit(use, enemies[1].hero), 0.8, 1)
     ExpectWithin('how likely the ally is met', allyChance, 0.8, 1)
     Expect('whether the ally is harmed', allyHit.isHarmed, true)
+    Expect('whether the enemy comes first among those who are met', use.hits[1].unit == enemies[1].hero, true)
 
     -- Once Both Enemies Are Gone, Only The Ally Would Be Left
     Meet(enemies, { At(400, 0), At(400, -100) })
