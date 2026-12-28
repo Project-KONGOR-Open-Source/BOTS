@@ -30,14 +30,14 @@ The documentation on CODEX explains [how bots fit together](https://codex.kongor
 
 This needs [PowerShell 7](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell) and a match server, which is one of the distributions of the game. [COMPEL](https://codex.kongor.net/docs/utilities/compel), the launcher for match servers, downloads it. Whatever lies in a match server's `KONGOR/extensions` folder takes the place of the released file with the same path, and COMPEL leaves this folder alone when it synchronises. So a change can be tried without packing anything.
 
-The command below deletes the `KONGOR/extensions/bots` folder that it created each time before it copies, and `-Remove` deletes it too. Keep your own scripts in the checkout, under `source/bots`, and change them only there. As long as a folder is there that the command did not create, it changes nothing and ends with an error: move your files from there into the checkout, and then delete the empty folder.
+Each time, the command below first deletes the `KONGOR/extensions/bots` folder of its last copy, and then copies anew. `-Remove` deletes that folder too. So whatever you change in that folder is lost: keep your own scripts in the checkout, under `source/bots`, and change them only there. If a `KONGOR/extensions/bots` folder is there that the command did not create, the command changes nothing and ends with an error. Move your files from it into the checkout, and delete it.
 
 ```powershell
 # In The Context Of The Repository Root
 pwsh ./scripts/Copy-Bots-To-Match-Server.ps1 -MatchServerPath <folder>
 ```
 
-The folder is the one that holds the match server's `game` folder. Copy again after each change, and start a new match to see it. Mistakes in a script are reported in the match server's log, with the file and the line.
+The folder is the one that holds the match server's `game` folder. Copy again after each change, and start a new match to see it. CODEX explains how a match server [plays a match by itself](https://codex.kongor.net/docs/modding/bots/testing-bots#an-unattended-match), with the bots that you name and without a game client. Mistakes in a script are reported in the match server's log, with the file and the line.
 
 A new bot appears in the game's menus only when the game client has its definition too, because the client lists the bots from its own files.
 
@@ -56,18 +56,18 @@ A single match says little about which bots are better. This tool plays many mat
 pwsh ./scripts/Play-Bot-Matches.ps1 -MatchServerPath <folder> -Legion 'GlaciusBot@3|MagmusBot@3' -Hellbourne 'GlaciusBot@1|MagmusBot@1' -Matches 20
 ```
 
-A line-up is a list of bots with `|` between them. Each is named as in its definition, and an `@` with a level after it is optional. The levels go from 1, the easiest, to 5, the hardest, and a bot without one plays at 1. The scripts that are being replaced know only 1 to 3, and play at 4 and 5 about as they do at 3.
+A line-up is a list of bots with `|` between them. Each is named by the `name` in its file in `source/bots/definitions/`, and an `@` with a level after it is optional. The levels go from 1, the easiest, to 5, the hardest, and a bot without one plays at 1. The scripts that are being replaced know only 1 to 3, and play at 4 and 5 about as they do at 3.
 
-The line-ups swap sides after every match, so play an even number of matches. Otherwise one of them profits from the better side. Windows may ask once whether the match server may use the network.
+The line-ups swap sides after every match, so play an even number of matches. Otherwise one of them profits from the better side, and the tool warns you. Windows may ask once whether the match server may use the network.
 
 To measure your own scripts, copy them to the match server first, as described above. Copy them again after `Test-Bots.ps1`, which takes the copy away, and change nothing there during a run, or the run ends with an error. Both line-ups play the same scripts, so a changed bot can meet the released one only under another name, with a definition and a hero script of its own.
 
-The match server must be recent enough to know line-ups. Such a server has the setting `sv_botAutoMatchSettings`.
+The match server must be recent enough to know line-ups. Such a server has the setting `sv_botAutoMatchSettings`. If it is too old, the tool ends and says so.
 
 - **`-Map` and `-Casual`** choose another map, and Casual rules instead of Normal ones.
 - **`-Parallel`** says how many matches run at the same time. Each keeps about one processor core busy, at a low priority, and needs its own share of memory. The default leaves room for other work on the computer, but it goes by the cores alone.
 - **`-MinuteLimit`** ends a match that takes longer, in minutes of the match. A low limit is a quick way to look at the lanes only.
-- **`-StartPort`** is the first of the ports that the match servers use, two for each match that runs at the same time. Two runs at the same time need different ones.
+- **`-StartPort`** is the first of the ports that the match servers use, two for each match that runs at the same time. The tool passes over ports that another program has open already, but two runs that begin at the same moment need different ones.
 - **`-ReportPath`** is the folder for the report, which must not exist yet. Without it, the tool makes a new one in the temporary folder, and says where.
 
 The report has four parts:
@@ -79,7 +79,7 @@ The report has four parts:
 
 A denied creep counts as a deny only. The game's own statistics count it as a creep kill too, so add the last hits and the denies before you compare the two.
 
-The `servers` folder beside the report holds everything the match servers wrote, including the logs that explain why one failed. Delete it when you no longer need it. The report is written again after every match, so you can look into it on the way. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
+The `servers` folder beside the report holds everything the match servers wrote, including the logs that explain why one failed. Delete it when you no longer need it, because it is far larger than the report. In 20 minutes of a match, two full teams with the new brain fill about 7 megabytes, so a night with several hundred matches fills a few gigabytes. The report is written again after every match, so you can read it while the run goes on. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
 
 Stop a run with Ctrl+C, which ends its match servers too, and keeps the report of the matches that were over. If you close the window instead, the match servers go on unseen. Each ends by itself once it has run for some minutes longer than `-MinuteLimit` says, by the clock of the computer. To be rid of them sooner, end the processes named `hon`, except those of a game or a match server of your own.
 
@@ -171,7 +171,7 @@ These sentences are written by hand, from what the brain weighs. When you change
 
 ## Finding Out Why A Bot Did Something
 
-A bot with the new brain writes down what it decides and why, and shows the last ten seconds before it died, and now and then those before it lost a creep that it meant to take. The match server puts this into a file beside the log of the match, which has the same name, but ends with `.bots.log`. It does so as long as its settings `sv_botDecisionLog` and `sv_autosaveGameLog` are on. A line holds only what the bot knew itself, and nothing that the bot does later depends on it.
+A bot with the new brain writes down what it decides and why, and shows the last ten seconds before it died, and now and then those before it lost a creep that it meant to take. The match server puts this into a file beside the log of the match, which has the same name, but ends with `.bots.log`. It does so as long as its settings `sv_botDecisionLog` and `sv_autosaveGameLog` are on. A match server that you start yourself keeps both in the folder `HON/server/logs` of your user's home folder, or in `.HON/server/logs` on Linux, unless COMPEL has been given another folder for them. A line holds only what the bot knew itself, and nothing that the bot does later depends on it.
 
 Keep both files side by side, and move them together. One has what the bots decided, and the other has who played, who died, and who took which creep, so the tool below needs both. If one of them is missing, it says which.
 
@@ -184,7 +184,7 @@ pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -From 3:20 -To
 
 - **`-LogPath`** is either of the two logs. In the report of `Play-Bot-Matches.ps1`, they are in the `servers` folder, under `server/logs` of each match.
 - **`-Hero`** names the hero as players know it, with its team if both teams have it, such as `'Magmus (Legion)'`. Without it, the tool tells about all bots.
-- **`-From`** and **`-To`** are times as the clock of the match shows them, in minutes and seconds. A replay of the match shows the same clock at the top of the screen, so what happened at a time can be looked up in either. The control bar of a replay counts from the start of the recording instead, which is earlier. What began before `-From` and still lasts then comes first, at the time at which it began: what each hero wanted with the creeps, its way home, what hindered it, and how it died, if it has decided nothing since. The tool tells which place a hero had chosen, and why it stayed or went home, only if the hero had decided so shortly before, because these reasons are soon out of date. If the log ends before `-From`, the tool only says when it ends.
+- **`-From`** and **`-To`** are times as the clock of the match shows them, in minutes and seconds. A replay of the match shows the same clock at the top of the screen, so what happened at a time can be looked up in either. The control bar of a replay counts from the start of the recording instead, which is earlier. The output begins with what was decided before `-From` and still held at that time, each with the time of its decision: what each hero wanted with the creeps, its way home, what hindered it, and how it died, if it has decided nothing since. The tool tells which place a hero had chosen, and why it stayed or went home, only if the hero had decided so shortly before, because these reasons are soon out of date. If the log ends before `-From`, the tool only says when it ends.
 
 Each decision stands at the time at which the bot made it, with what it weighed at that time. A bot that changes its mind again and again writes only once it has settled, and the tool then says how often it had changed its mind before. Between two such lines, a bot can have wanted something for a moment that no line tells. So if a bot was changing its mind again and again at `-From`, what the last line before it tells about the creeps may no longer hold.
 
@@ -215,7 +215,9 @@ pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -Scene 3:39 -S
 pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder> -ScenePath scene.lua
 ```
 
-A bot shows only the seconds before a mistake, so a scene is possible only for those. If there is none for a time, the tool names the times for which there is one. The bot that decides has to be one of those in `tests/bots/definitions/`.
+A bot shows only the seconds before a mistake, so a scene is possible only for those. If there is none for a time, the tool names the times for which there is one. A scene can only be played for a hero that one of the bots in `tests/bots/definitions/` plays. As when it runs the checks, `Test-Bots.ps1` takes away a copy of the scripts that was on the match server before.
+
+A scene is a script like any other, and the match server runs whatever is in it. So read a scene that somebody else gives you before you play it.
 
 A scene puts back the place, the health, the level, and the target of everybody near the hero, the hero's items and what works on it for a while, and where the creeps of its lane met. It cannot put back everything: the output says what is missing, such as what the bot remembered, what it was already doing, and cooldowns. So a bot can decide otherwise in a scene although nobody has changed the brain.
 
