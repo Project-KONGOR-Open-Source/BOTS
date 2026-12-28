@@ -92,7 +92,13 @@ Bots with the new brain have to take nearly every creep of a lane at the highest
 pwsh ./scripts/Play-Gold-Standard.ps1 -MatchServerPath <folder> -Matches 20
 ```
 
-It ends with `Passed` or `Failed`, and exits with 0 only when the bots have passed. Before that, it says which share of the creeps the bots took and how large the standard error of this share is, and how many creeps a bot last hit and denied in a match. When it adds that the share is close to the mark, chance can have decided the outcome, and only more matches tell more. The smallest number, which is also the default, shows soon whether a change has broken something. To prove that the mark is reached, play ten times as many.
+It says which share of the creeps the bots took, how large the standard error of this share is, and how many creeps a bot last hit and denied in a match. Then it ends in one of three ways:
+
+- **`Passed`**, with the exit code 0, when the share has reached the mark.
+- **`Failed`**, with the exit code 1, when the share is below the mark by at least two standard errors, which chance alone seldom does. A mistake that keeps the tool from going on has the same exit code.
+- **`Not Decided`**, with the exit code 2, when the share is below the mark by less than that. The tool then says about how many matches would decide it. It also ends like this when a match crashed or hung, because its creeps are missing.
+
+The smallest number of matches, which is also the default, shows soon whether a change has broken a lot, but it is often not decided, and does not notice a small loss. A share just above the mark can be chance as well, and the tool says so. To prove that the mark is reached, play ten times as many. Choose the number before you begin, and count all of the matches: whoever plays on until the tool says `Passed` proves nothing.
 
 - **`-Matches`** has to be a multiple of the smallest number, so that all pairs of bots play equally often, and on both sides.
 - **`-Parallel`** and **`-ReportPath`** work as in the tool above, but each match has a folder with a report of its own. **`-StartPort`** does too, but every match has two ports of its own, whether or not it runs at the same time as another.

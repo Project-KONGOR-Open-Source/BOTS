@@ -1,4 +1,5 @@
 # Plays The Matches Of The Gold Standard, Which "tests/bots/gold_standard.psd1" Describes, And Tells Whether The Bots Take As Many Creeps As It Asks For
+# It Exits With 0 When They Have Passed, With 1 When They Have Failed Or When The Tool Itself Could Not Go On, And With 2 When The Matches Do Not Decide It
 
 #Requires -Version 7.0
 
@@ -21,6 +22,8 @@ $ErrorActionPreference = 'Stop'
 
 $standard = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot '..' 'tests' 'bots' 'gold_standard.psd1')
 $countedMinutes = 10
+# Every Pair Of Bots Plays On Both Sides
+$smallestCount = 2 * $standard.Pairs.Count
 $expectedCount = $CountPath ? 0 : $MatchCount
 
 # Returns Each Match In The Reports Of A Folder, With What Its Bots Took On The Lane Of The Gold Standard
@@ -80,8 +83,8 @@ function Format-Number {
 
 if (-not $CountPath) {
     # Otherwise Some Pairs Would Count For More Than Others, Or One Side For More Than The Other
-    if ($MatchCount % (2 * $standard.Pairs.Count) -ne 0) {
-        throw "The Number Of Matches Has To Be A Multiple Of $(2 * $standard.Pairs.Count), So That All Pairs Of Bots Play Equally Often, And On Both Sides"
+    if ($MatchCount % $smallestCount -ne 0) {
+        throw "The Number Of Matches Has To Be A Multiple Of $smallestCount, So That All Pairs Of Bots Play Equally Often, And On Both Sides"
     }
 
     $copyScript = Join-Path $PSScriptRoot 'Copy-Bots-To-Match-Server.ps1'
@@ -154,15 +157,36 @@ Write-Output @(
 
 if ($lostCount -gt 0) {
     Write-Output "Not Decided, Since $lostCount Of The Matches Crashed, Hung, Or Never Began"
-    exit 1
+    exit 2
 }
 
-Write-Output "$($isReached ? 'Passed' : 'Failed'): The Mark Is $($standard.Mark)%"
+# Both Are In Percent, And Chance Alone Seldom Moves The Share By More Than Two Standard Errors
+$distance = [Math]::Abs(100 * $share - $standard.Mark)
+$chance = $null -ne $shareError ? 200 * $shareError : [double]::PositiveInfinity
 
-if ($null -eq $shareError -or [Math]::Abs(100 * $share - $standard.Mark) -lt 200 * $shareError) {
-    Write-Output 'The Share Is So Close To The Mark That This Can Be Chance, Which Only More Matches Make Less Likely'
+if ($isReached) {
+    Write-Output "Passed: The Mark Is $($standard.Mark)%"
+
+    if ($distance -lt $chance) {
+        Write-Output 'The Share Is So Close To The Mark That This Can Be Chance, Which Only More Matches Make Less Likely'
+    }
+
+    exit 0
 }
 
-if (-not $isReached) {
-    exit 1
+if ($distance -lt $chance) {
+    Write-Output "Not Decided: The Mark Is $($standard.Mark)%, And The Share Is So Little Below It That This Can Be Chance"
+
+    if ($null -ne $shareError) {
+        # The Standard Error Shrinks With The Square Root Of The Number Of Matches
+        $neededCount = $smallestCount * [Math]::Ceiling($playedMatches.Count * [Math]::Pow($chance / $distance, 2) / $smallestCount)
+        # Close To The Mark, The Number Would Grow Without End
+        $largestCount = [Math]::Max(20 * $smallestCount, $playedMatches.Count)
+        Write-Output "If The Share Stays As It Is, $($neededCount -gt $largestCount ? "More Than $largestCount" : "About $neededCount") Matches In All Would Decide It"
+    }
+
+    exit 2
 }
+
+Write-Output "Failed: The Mark Is $($standard.Mark)%"
+exit 1
