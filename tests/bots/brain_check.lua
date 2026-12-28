@@ -184,6 +184,24 @@ local function GetHeroID(bot)
     return Testing.GetPlayerHeroIndex(bot:GetPlayerID())
 end
 
+-- Puts A New Hero Of This Type Into The Base Of A Bot, In The Place Of The One That It Has
+local function ExchangeHero(bot, heroName)
+    local playerID, formerID = bot:GetPlayerID(), GetHeroID(bot)
+    local heroID = Testing.SpawnUnit(heroName, playerID, bot:GetTeam(), arena.x, arena.y)
+
+    Testing.SetPlayerHero(playerID, heroID)
+    Testing.RespawnHero(heroID)
+    Testing.Delete(formerID)
+end
+
+-- Gives A Bot Another Hero Until The Check Is Over, Whether Or Not It Passes; After That, It Has A New One Of The Type That It Had Before
+local function ReplaceHero(bot, heroName)
+    local formerName = bot:GetHeroUnit():GetTypeName()
+
+    table.insert(BrainCheck.replaced, function() ExchangeHero(bot, formerName) end)
+    ExchangeHero(bot, heroName)
+end
+
 -- Has Every Hero Begin Anew In Its Base, At The First Level, Unhurt, And Ready, So That Nothing Is Left Of What Earlier Checks Did To It Or Had It Do; Until The Check Is Over, No Bot Gives Its Hero An Order Any More
 -- What "options" Can Have: "player" Is A Bot That Goes On Playing, "position" Is Where Its Hero Stands Then, And "items" Are The Names Of All That The Hero Carries, Which Otherwise Is What A Hero Buys At The Beginning Of A Match
 -- Returns The Hero Of The Player, Or The One Of This Bot If Nobody Goes On Playing, And The Number By Which "Testing" Knows It
@@ -359,6 +377,7 @@ object.checking = {
     Replace = Replace,
     ReplaceSetting = ReplaceSetting,
     ReplaceHealth = ReplaceHealth,
+    ReplaceHero = ReplaceHero,
     ClearMap = ClearMap,
     ResetHeroes = ResetHeroes,
     SpawnCreeps = SpawnCreeps,

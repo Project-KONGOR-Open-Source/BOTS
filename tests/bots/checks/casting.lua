@@ -3,7 +3,8 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceHero, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHero, checking.ClearMap, checking.ResetHeroes
+local GetBots, GetEnemyTeam, GetHeroID = checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local creeps, buildings, heroes, alive = 0x01, 0x02, 0x04, 0x20
@@ -21,10 +22,6 @@ local longestUse = 20
 
 -- A Turn By This Angle, Again And Again, Spreads Directions Evenly Over A Circle, In Degrees
 local evenTurn = 137.5
-
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
 
 -- Returns A Place So Far East And North Of The Arena
 local function At(east, north)
@@ -55,7 +52,7 @@ local function TakeOver(team, index)
     WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end)
 
     function side.Refresh()
-        side.hero, side.entityID = bot:GetHeroUnit(), Testing.GetPlayerHeroIndex(bot:GetPlayerID())
+        side.hero, side.entityID = bot:GetHeroUnit(), GetHeroID(bot)
     end
 
     -- Also While Nobody Of The Other Team Sees It
@@ -96,18 +93,12 @@ local function Put(side, position)
     Testing.OrderHold(side.entityID)
 end
 
--- Gives A Bot Another Hero In The Place Of The One That It Has, With Everything Learned
+-- Gives A Bot This Hero Until The Check Is Over, With Everything Learned
 local function GiveHero(side, heroName)
     if side.hero:GetTypeName() ~= heroName then
-        local playerID, formerID = side.bot:GetPlayerID(), side.entityID
-
-        Testing.SetPlayerHero(playerID, Testing.SpawnUnit(heroName, playerID, side.team, arena.x, arena.y))
-        coroutine.yield()
-        Testing.Delete(formerID)
+        ReplaceHero(side.bot, heroName)
         coroutine.yield()
         side.Refresh()
-        Testing.RespawnHero(side.entityID)
-        coroutine.yield()
     end
 
     for _ = side.hero:GetLevel(), heroLevel - 1 do
@@ -155,16 +146,15 @@ local function FindWell(team)
     end
 end
 
--- Leaves The Arena To The Bot's Hero, Which Is Given To It, And Sends All Enemies Home
+-- Leaves The Arena To The Bot's Hero, Which Is Given To It And Carries Nothing, While All Others Are At Home
 local function Begin(heroName)
     ClearMap()
+    ResetHeroes { items = {} }
 
     local own, enemies = TakeOver(object:GetTeam()), {}
 
     for index in ipairs(GetBots(GetEnemyTeam())) do
         enemies[index] = TakeOver(GetEnemyTeam(), index)
-        Put(enemies[index], FindWell(GetEnemyTeam()))
-        Testing.ClearStates(enemies[index].entityID)
 
         for _ = enemies[index].hero:GetLevel(), heroLevel - 1 do
             Testing.LevelUp(enemies[index].entityID)
@@ -2246,6 +2236,7 @@ function checks.A_Taunt_Is_Told_As_Such()
     -- One That Breaks The Taunt Can Be Used
     own, enemies = Begin('Hero_Berzerker')
     enemy = enemies[1]
+    LearnAll(enemy)
     Meet(enemies, { At(-150, 0) })
     StartTaunt()
     WaitFor('the next taunt', 5, IsTaunted)
