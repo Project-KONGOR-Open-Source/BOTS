@@ -18,6 +18,9 @@ local reactionTime = 300
 -- Whoever Moves Faster Than It Can Walk Is Pushed Or Jumps, Which Says Nothing About Where It Goes Next; The Little More Is For Rounding
 local walkingTolerance = 1.1
 
+-- How Long The Copy Of A Hero Lasts At Most, In Milliseconds; Whoever Is Left Of Several After That Is The Hero
+local longestCopy = 75000
+
 -- What Was Worked Out In This Step
 local present = {}
 
@@ -180,7 +183,7 @@ local function IsGuess(unit)
         end
     end
 
-    return memory.guessTime > 0
+    return memory.guessTime > 0 and HoN.GetGameTime() - memory.guessTime <= longestCopy
 end
 
 -- Returns The Heroes In Sight, Each With Its Side, Its Course, What It Is Protected From, And Whether The Team Only Guesses That It Is The Hero, Without Those That Are Known To Be Copies
