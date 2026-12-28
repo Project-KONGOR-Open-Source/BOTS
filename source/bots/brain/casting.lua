@@ -136,14 +136,14 @@ local function Prepare(ability)
         return nil, 'notLearned'
     end
 
-    local context = { ability = ability, typeName = typeName, user = ability:GetOwnerUnit(), way = way, isItem = ability.GetItemDefinition ~= nil }
+    local attributes = shared.GetDefinition(typeName).attributes
+    local context = { ability = ability, typeName = typeName, user = ability:GetOwnerUnit(), way = way, isItem = ability.GetItemDefinition ~= nil, ignoresForce = GetAtLevel(attributes.noforce, level) == 'true' }
     local obstacle = shared.FindObstacle(context)
 
     if obstacle ~= nil then
         return nil, obstacle
     end
 
-    local attributes = shared.GetDefinition(typeName).attributes
     local effects, unread = knowledge.GetEffects(ability)
     local castType = ' ' .. GetAtLevel(attributes.casteffecttype, level) .. ' '
 

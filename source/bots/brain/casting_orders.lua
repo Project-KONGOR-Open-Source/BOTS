@@ -8,7 +8,7 @@
 --
 -- Why A Use Fails Is One Of These:
 --     "dead", "forced", "stunned", "silenced", "perplexed", "noMana", "notReady"
---                     What Keeps The Hero From It; "forced" Means That It Has To Attack Or Walk And Takes No Orders, As Under A Taunt
+--                     What Keeps The Hero From It; "forced" Means That It Has To Attack Or Walk And Takes No Such Order, As Under A Taunt
 --     "targetDead", "targetUnseen", "targetIsCopy", "targetImmune", "outOfRange"
 --                     What Has Become Of The Target, Or Of The Last One Of Those Whom A Use At A Place Was Meant For, Or That The Place Is Too Far Away Now
 --     "noAim"         There Is No Place Any More At Which The Order Could Be Given
@@ -54,7 +54,7 @@ function shared.FindObstacle(context)
 
     local behaviour = user:GetBehavior()
 
-    if behaviour ~= nil and behaviour:IsValid() and behaviour:IsForced() then
+    if behaviour ~= nil and behaviour:IsValid() and behaviour:IsForced() and not context.ignoresForce then
         return 'forced'
     elseif user:IsStunned() and not ability:GetNoStun() then
         return 'stunned'
