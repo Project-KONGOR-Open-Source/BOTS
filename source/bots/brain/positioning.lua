@@ -257,7 +257,8 @@ local function LookAtDangers(scene, heroActor)
 
     for _, actor in ipairs(scene.bystanders) do
         if actor.canStrike then
-            if IsComing(actor, heroActor) then
+            -- Nobody Knows Whether One That Is Out Of Sight Still Comes
+            if actor.time >= scene.time and IsComing(actor, heroActor) then
                 NotePursuit(actor)
             end
 

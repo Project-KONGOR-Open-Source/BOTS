@@ -613,6 +613,29 @@ function checks.Creep_Of_The_Jungle_That_Gives_Up_Is_Not_Back_In_Its_Camp_At_Onc
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Out_Of_Sight_Does_Not_Go_On_Coming()
+    local positioning = object.positioning
+    local hero = PutHero(object, arena, function() return arena end)
+    local post = arena + east * 800
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+    WaitFor('nobody to chase the hero any more while it is alone', 5, function() return not positioning.IsChased() end)
+
+    local creepID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), post.x, post.y)
+    local creep = WaitFor('the creep to come into sight', 5, function() return select(2, next(HoN.GetUnitsInRadius(post, 50, units + alive))) end)
+
+    LureCreep(hero, creep, post)
+    Testing.SetPosition(creepID, arena.x + 6000, arena.y)
+    WaitFor('the creep to go out of sight', 1, function() return creep:GetHealth() == nil end)
+
+    -- The Bot Remembers The Creep For Longer
+    WaitFor('the bot to believe that nobody chases the hero any more', (object.sight.horizon - 2000) / 1000, function() return not positioning.IsChased() end)
+    Expect('how many creeps the bot still remembers', #object.forecast.GetScene().bystanders, 1)
+    Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_Of_The_Jungle_Turns_To_The_Hero_Once_Nobody_Else_Is_Left()
     local positioning = object.positioning
     local hero = PutHero(object, arena, function() return arena end)
