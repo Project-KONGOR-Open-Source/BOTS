@@ -198,10 +198,18 @@ local function IsReplaced(use)
 end
 
 -- Returns Whether The Hero Channels This Very Use: Every Order That Counts Breaks Off What Was Channelled Before, But The Next Channel Can Follow Without A Step Between
+-- If The Hero Was Still Busy With An Earlier Use At The Order, It May Channel That One Now, Which Shows By The Order For This One Still Standing First Without Being Channelled
 local function IsChannelling(use)
     local context = use.making.context
+    local user = context.user
 
-    return context.isChannelled and not IsReplaced(use) and context.user:IsAlive() and context.user:IsChanneling()
+    if not context.isChannelled or IsReplaced(use) or not user:IsAlive() or not user:IsChanneling() then
+        return false
+    end
+
+    local behaviour = use.making.followsAnother and user:GetBehavior() or nil
+
+    return behaviour == nil or not behaviour:IsValid() or behaviour:GetType() ~= 'Ability' or behaviour:IsChanneling()
 end
 
 -- Returns Whether A Use That Was Ordered Has Taken Effect, Which The Game Tells With An Event; If Something Blocks It, Only What It Has Cost Shows That It Is Over, And So It Does If The Effect Waits For The End Of The Channelling
@@ -288,8 +296,10 @@ local function Watch(use, now)
         making.effectTime = now
     end
 
+    making.followsAnother = making.followsAnother and not isChannelling and making.effectTime == nil
+
     if making.effectTime ~= nil then
-        return WatchChannel(use, isChannelling, now)
+        return WatchChannel(use, IsChannelling(use), now)
     end
 
     local obstacle = shared.FindObstacle(context)
@@ -384,6 +394,7 @@ function casting.Cast(use)
     local _, isWindingUp, isTooLate = GetActivity(making.context.user)
 
     making.waits, making.wasTooLate = isWindingUp or isTooLate, isTooLate
+    making.followsAnother = making.waits
     use.state = 'casting'
 
     return 'casting'

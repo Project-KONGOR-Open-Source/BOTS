@@ -1647,6 +1647,46 @@ function checks.A_Use_Waits_For_What_The_Hero_Winds_Up_Before_It()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.The_Channel_Of_The_Use_Before_Is_Not_Its_Own()
+    -- The Hero, What It Channels First, And How Far Away; One Ends The Wind-Up With The Effect, And The Other Goes On For A While
+    for _, case in ipairs({ { 'Hero_Devourer', 'Ability_Devourer4', 140 }, { 'Hero_WitchSlayer', 'Ability_WitchSlayer3', 300 } }) do
+        local heroName, formerName, distance = unpack(case)
+        local own, enemies = Begin(heroName)
+        local former, well = FindAbility(own, formerName), FindWell(object:GetTeam())
+
+        for _, turns in ipairs({ true, false }) do
+            local what = ' that is ordered while the hero winds up ' .. formerName .. ' and has to turn for ' .. tostring(turns)
+            local item = FindGivenItem(own, 'Item_HomecomingStone')
+            local towards = Vector3.Normalize(well - arena) * (turns and -1 or 1)
+
+            Testing.Refresh(own.entityID)
+            Testing.OrderMove(own.entityID, arena.x + towards.x * 60, arena.y + towards.y * 60)
+            WaitSteps(20)
+            Put(own, arena)
+            Meet(enemies, { arena + towards * distance })
+
+            local wayHome
+
+            for _, use in ipairs(Ask(own, item)) do
+                wayHome = Vector3.Distance2D(use.goal, well) < 1000 and use or wayHome
+            end
+
+            StartUse(own, former)
+
+            local hasChannelledFormer = false
+            local ending, reason = Follow(own, wayHome, function()
+                hasChannelledFormer = hasChannelledFormer or own.hero:IsChanneling() and item:IsValid() and item:CanActivate()
+            end)
+
+            Expect('how a teleport ends' .. what, ending .. ' ' .. tostring(reason), 'done nil')
+            Expect('whether the hero is home after a teleport' .. what, Vector3.Distance2D(own.hero:GetPosition(), well) < 400, true)
+            Expect('whether the other was channelled before a teleport' .. what, hasChannelledFormer, true)
+            Put(own, arena)
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.A_Use_That_No_Event_Tells_Of_Shows_By_Its_Cooldown()
     local own, enemies = Begin('Hero_Frosty')
 
