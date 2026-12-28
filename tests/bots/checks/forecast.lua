@@ -131,14 +131,12 @@ local function StartAttack(attacker, attackerID, target, targetID)
     object.forecast.Look()
 end
 
--- Has A Creep Walk To Another One To Attack It, And Waits Until It Is On Its Way; The Order Is Repeated, Since It Comes To Nothing As Long As The Team Of The Creep Does Not See The Other One
+-- Has A Creep Walk To Another One To Attack It, And Waits Until It Is On Its Way; The Order Is Repeated, Since It Comes To Nothing As Long As The Team Of The Creep Does Not See The Other One, And The Game Tells Whom A Creep Attacks Only Once It Has Arrived
 local function WalkToAttack(walker, walkerID, targetID)
     local start = walker:GetPosition()
 
     WaitFor('the walk to the target', 3, function()
-        if walker:GetAttackTarget() == nil then
-            Testing.OrderAttack(walkerID, targetID)
-        end
+        Testing.OrderAttack(walkerID, targetID)
 
         return Vector3.Distance2D(walker:GetPosition(), start) > 50
     end)
