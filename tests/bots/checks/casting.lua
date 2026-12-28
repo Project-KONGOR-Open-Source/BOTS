@@ -1438,7 +1438,7 @@ function checks.Walking_Heroes_Are_Met_As_Often_As_Foretold()
                     local x, y = shared.Expect(item.course, now)
                     local deviation = item.hero:GetPosition() - Vector3.Create(x, y)
                     local distances = {
-                        area = math.sqrt(deviation.x * deviation.x + deviation.y * deviation.y),
+                        circle = math.sqrt(deviation.x * deviation.x + deviation.y * deviation.y),
                         line = math.abs(deviation.x * item.lineDirection.y - deviation.y * item.lineDirection.x)
                     }
 
