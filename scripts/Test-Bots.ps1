@@ -37,7 +37,7 @@ $sceneCheckName = 'Scene_Is_Decided_As_In_Its_Match'
 $usualSettings = 'map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5'
 
 # Returns The Checks In The Files, With A Row For Each Match That A Check Needs
-# A Check Is A Function In The Table "checks", And Each "Match" Comment Above It Holds The Settings Of A Match, As "sv_botAutoMatchSettings" Takes Them; With "Match From Its Beginning", No Other Check Comes Before It In That Match
+# A Check Is A Function In The Table "checks", And Each "Match" Comment Above It Holds The Settings Of A Match, As "sv_botAutoMatchSettings" Takes Them; With "Match From Its Beginning", No Other Check Comes Before It In That Match, And With "Match At Its End", Only Others Of That Kind Come After It
 # A Check That Is Written In Any Other Form Is Missed Here, And Reported By "brain_check.lua"
 function Get-Check {
     $files = @{}
@@ -47,9 +47,9 @@ function Get-Check {
 
         # The Empty Line That Is Added Shows A "Match" Comment At The End Of The File To Belong To No Check
         foreach ($line in @(Get-Content -LiteralPath $file.FullName) + '') {
-            if ($line -match '^\s*--\s*Match(?<beginning> From Its Beginning)?:\s*(?<settings>.*)') {
+            if ($line -match '^\s*--\s*Match(?: (?<part>From Its Beginning|At Its End))?:\s*(?<settings>.*)') {
                 # Settings That Differ Only In Their Spaces Are Those Of The Same Match
-                $matchSettings[$Matches['settings'].Trim() -replace '\s+', ' '] = $null -ne $Matches['beginning']
+                $matchSettings[$Matches['settings'].Trim() -replace '\s+', ' '] = "$($Matches['part'])"
             }
 
             elseif ($line -cmatch '^function checks\.(\w+)\(') {
@@ -62,11 +62,11 @@ function Get-Check {
                 $files[$name] = $file.Name
 
                 if ($matchSettings.Count -eq 0) {
-                    $matchSettings[$usualSettings] = $false
+                    $matchSettings[$usualSettings] = ''
                 }
 
                 foreach ($settings in $matchSettings.Keys) {
-                    [pscustomobject] @{ Name = $name; Settings = $settings; NeedsBeginning = $matchSettings[$settings] }
+                    [pscustomobject] @{ Name = $name; Settings = $settings; Part = $matchSettings[$settings] }
                 }
 
                 $matchSettings.Clear()
@@ -262,9 +262,10 @@ if ($Shuffle) {
     $chosenChecks = @($chosenChecks | Sort-Object { $random.Next() })
 }
 
-# The Checks That Need The Same Match Run In It One After Another, But A Match Has Only One Beginning
+# The Checks That Need The Same Match Run In It One After Another, But A Match Has Only One Beginning, And What Spoils It For Others Comes Last
 $groups = @(foreach ($group in $chosenChecks | Group-Object Settings) {
-    $openers, $others = $group.Group.Where({ $_.NeedsBeginning }, 'Split')
+    $openers = @($group.Group | Where-Object Part -eq 'From Its Beginning')
+    $others = @($group.Group | Where-Object Part -eq '') + @($group.Group | Where-Object Part -eq 'At Its End')
 
     while ($openers.Count + $others.Count -gt 0) {
         $matchChecks = @($openers | Select-Object -First 1)

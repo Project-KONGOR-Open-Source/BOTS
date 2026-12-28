@@ -687,8 +687,8 @@ function checks.Creeps_Are_Met_No_Farther_Out_Than_The_Enemy_Spawner()
     ExpectWithin('how far the meeting is from the spawner, along the lane', math.abs(map.GetLaneDistance(lane, map.GetCreepMeeting(lane)) - spawnerDistance), tolerance / 2)
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
--- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match At Its End: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match At Its End: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_In_A_Base_Counts_Only_For_Its_Own_Lane()
     local map = object.map
     local maps = { [object:GetTeam()] = map, [GetEnemyTeam()] = GetBots(GetEnemyTeam())[1].map }
@@ -761,7 +761,7 @@ function checks.Creep_In_A_Base_Counts_Only_For_Its_Own_Lane()
     Testing.KillCreeps()
 end
 
--- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match At Its End: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creeps_At_The_Base_Of_Midwars_Are_Met_There()
     ResetHeroes()
 
@@ -814,7 +814,7 @@ function checks.Creeps_At_The_Base_Of_Midwars_Are_Met_There()
     Testing.KillCreeps()
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match At Its End: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_In_The_Own_Base_Is_Remembered()
     local map = object.map
     local lane = 'middle'
@@ -904,7 +904,7 @@ local function FindNearestMeeting(position)
     return nearest, nearestLane
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match At Its End: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_That_Walks_Out_Of_Sight_In_The_Own_Base_Is_Remembered()
     local start = PrepareEdgeOfSight()
     local creep, creepID = SendCreepOutOfSight(start)
@@ -924,7 +924,7 @@ function checks.Creep_That_Walks_Out_Of_Sight_In_The_Own_Base_Is_Remembered()
     Expect('whether a creep that has died is forgotten', FindNearestMeeting(edge) > tolerance, true)
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match At Its End: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_That_Comes_Back_To_The_Lane_Is_Not_Looked_For_In_The_Base()
     local map = object.map
     local creep, creepID = SendCreepOutOfSight(PrepareEdgeOfSight())
@@ -948,7 +948,7 @@ function checks.Creep_That_Comes_Back_To_The_Lane_Is_Not_Looked_For_In_The_Base(
     Testing.KillCreeps()
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
+-- Match At Its End: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_That_Dies_As_Soon_As_It_Is_Seen_Again_Is_Forgotten()
     local start = PrepareEdgeOfSight()
 
