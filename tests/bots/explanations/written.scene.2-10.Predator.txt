@@ -1,0 +1,6 @@
+-- Predator (Legion) At 2:10
+-- What Happened Then:
+--     2.5 seconds later, it has died of this damage in the last 10 seconds: 500 by Magmus. It was stunned from 3.40 to 2.75 seconds before its death, silenced from 2.00 to 1.00 seconds before its death, and immobilised for the last 0.20 seconds.
+-- What It Had Decided:
+--     At 2:10: It was set on wounding the Hellbourne melee creep with the number 1, to take it with a later hit. The log does not say why, because it was changing its mind too often.
+--     At 2:04: It has nearly all of its health, and thinks neither of an item nor of the way home. [It has 800 of 800 health]

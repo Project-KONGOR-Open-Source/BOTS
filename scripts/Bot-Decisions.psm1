@@ -1398,8 +1398,10 @@ function Get-Scene {
 
     $plan, $target = $picture.Plan ? $picture.Plan : 'none', $null
     $targetName = $target ? $units[[int] $target - 1].Name : $null
-    $toldCreep = @(Get-Rows -Text "$($decisions.creep.Text)" -Name 'creeps')[0]
-    $isPlanTold = $decisions.creep -and ($decisions.creep.Choice -eq 'home' -or $plan -eq (Get-ChoiceKind $decisions.creep.Choice) -and ($plan -eq 'none' -or $toldCreep -and $toldCreep[0] -eq $targetName))
+    # A Bot That Goes Home Or Cannot Attack Takes No Creep Either
+    $toldPlan = "$($decisions.creep.Choice)" -match '#' ? (Get-ChoiceKind $decisions.creep.Choice) : 'none'
+    $toldName = Get-Rows -Text "$($decisions.creep.Text)" -Name 'creeps' | Select-Object -First 1 | ForEach-Object { $_[0] }
+    $isPlanTold = $decisions.creep -and $plan -eq $toldPlan -and "$toldName" -eq "$targetName"
 
     "-- $($Player.Label) At $(ConvertTo-MatchClock $picture.Time)"
     '-- What Happened Then:'

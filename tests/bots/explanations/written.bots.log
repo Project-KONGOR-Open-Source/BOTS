@@ -59,6 +59,7 @@ DECISION time:131500 player:2 hero:"Hero_Predator" hindered silenced held:1000
 DECISION time:132100 player:0 hero:"Hero_Frosty" mistake creep#212 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:none hit:none dropped:unknown late:500
 DECISION time:132600 player:2 hero:"Hero_Predator" hindered immobilised held:300
 DECISION time:132600 player:2 hero:"Hero_Predator" mistake death hurt:Hero_Magmar,500 health:0/800
+DECISION time:132600 player:2 hero:"Hero_Predator" pictures names:-Creep_HellbourneRanged;-Creep_HellbourneMelee / at:131000 me:1000,1000,500,800,1 plan:take,1 to:0,0 meeting:0,0 units:1=300,0,320 / at:130000 me:1000,1000,500,800,1 plan:prepare,1 to:0,0 meeting:0,0 units:2=300,0,560
 DECISION time:133100 player:0 hero:"Hero_Frosty" mistake creep#213 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:other hit:none late:500
 DECISION time:134100 player:0 hero:"Hero_Frosty" mistake creep#214 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:none hit:none dropped:bored late:500
 DECISION time:135100 player:0 hero:"Hero_Frosty" mistake creep#215 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:home hit:none dropped:late late:500
@@ -106,6 +107,7 @@ DECISION time:202000 player:0 hero:"Hero_Frosty" health home expected:100 worth:
 DECISION time:202000 player:0 hero:"Hero_Frosty" way around cost:45 health:100/600
 DECISION time:202000 player:0 hero:"Hero_Frosty" creep home
 DECISION time:205500 player:0 hero:"Hero_Frosty" hindered stunned held:1000
+DECISION time:206000 player:0 hero:"Hero_Frosty" pictures names:-Creep_HellbourneMelee / at:204000 me:1000,1000,100,600,1 to:-500,0 meeting:0,0 units:1=300,0,560
 DECISION time:210000 player:0 hero:"Hero_Frosty" health healthy weighed:no health:600/600
 DECISION time:211000 player:0 hero:"Hero_Frosty" creep take#302 creeps:Creep_HellbourneMelee,120,560,107,0,1000 health:600/600
 DECISION time:220000 player:0 hero:"Hero_Frosty" health flee weighed:no health:60/600

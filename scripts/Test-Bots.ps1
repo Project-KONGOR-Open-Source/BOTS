@@ -117,12 +117,30 @@ function Get-JournalProblem {
 # Returns Where "Explain-Bot-Match.ps1" Tells A Part Of A Match Otherwise Than The Sentences And Counts Beside Its Logs, Which Were Written By Hand From What The Brain Weighs
 function Get-ExplanationProblem {
     foreach ($file in Get-ChildItem -LiteralPath $explanationsFolder -Filter '*.txt') {
-        # A Time At The End Of The Name Is The One From Which On The Match Is Told, Such As "3-25" For 3:25
-        $name, $kind, $from = $file.BaseName -split '\.'
-        $options = @($from ? '-From', ($from -replace '-', ':') : @()) + @($kind -eq 'summary' ? '-Summary' : @())
+        # A Time In The Name Is The One From Which On The Match Is Told, Such As "3-25" For 3:25, Or The One Of A Scene, With The Hero Behind It
+        $name, $kind, $time, $hero = $file.BaseName -split '\.'
+        $time = $time -replace '-', ':'
+        $logPath = Join-Path $explanationsFolder "$name.bots.log"
         $expected = @(Get-Content -LiteralPath $file.FullName)
-        # The Tool Loads Its Modules Anew, Which Would Take Their Functions Away From This Script
-        $told = @(pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath (Join-Path $explanationsFolder "$name.bots.log") @options)
+
+        if ($kind -eq 'scene') {
+            try {
+                $match = Read-BotMatch -LogPath $logPath
+                # What Follows The Comments At The Beginning Is For The Match Server
+                $told = @(Get-Scene -Match $match -Player (Find-Player -Match $match -Name $hero) -Time (ConvertFrom-MatchClock $time) | Where-Object { $_.StartsWith('-- ') })
+            }
+
+            catch {
+                "$($file.Name): $($_.Exception.Message)"
+                continue
+            }
+        }
+
+        else {
+            $options = @($time ? '-From', $time : @()) + @($kind -eq 'summary' ? '-Summary' : @())
+            # The Tool Loads Its Modules Anew, Which Would Take Their Functions Away From This Script
+            $told = @(pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Explain-Bot-Match.ps1') -LogPath $logPath @options)
+        }
 
         # After A Line That Is Missing Or Too Many, All Others Would Differ As Well
         for ($index = 0; $index -lt [Math]::Max($expected.Count, $told.Count); $index++) {

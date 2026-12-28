@@ -1,0 +1,8 @@
+-- Glacius (Legion) At 3:24
+-- What Happened Then:
+--     Nothing went wrong for it in the next 10 seconds.
+-- What It Had Decided:
+--     At 3:22: It leaves the creeps alone, because it wants to go home.
+--     At 3:14: It takes another place, which brings 20 gold. [It has 600 of 600 health]
+--     At 3:22: It wants to go home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
+--     At 3:22: It wants to go home around the danger, which can cost it up to 45 gold on the first part of the way. [It has 100 of 600 health]
