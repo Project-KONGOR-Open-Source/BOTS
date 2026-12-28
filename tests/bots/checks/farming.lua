@@ -209,7 +209,9 @@ local function BeginSwing(worths)
 
     ControlHealth(healths)
     Replace(object.brain, 'Act', function() end)
-    Replace(object.attack, 'GetBounty', function(creep) return 0, worthsByCreep[creep] end)
+
+    -- The Bot Can See A Creep Before The Check Does
+    Replace(object.attack, 'GetBounty', function(creep) return 0, worthsByCreep[creep] or 0 end)
 
     for index = 0, #worths - 1 do
         table.insert(descriptions, { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * (200 + index % 5 * 80) + north * (math.floor(index / 5) * 80 - 160) })
@@ -611,7 +613,9 @@ function checks.Shot_That_Can_Miss_Is_Worth_Less()
 
     ControlHealth(healths)
     Replace(object.brain, 'Act', function() end)
-    Replace(object.attack, 'GetBounty', function(creep) return 0, worths[creep] end)
+
+    -- The Bot Can See A Creep Before The Check Does
+    Replace(object.attack, 'GetBounty', function(creep) return 0, worths[creep] or 0 end)
     Testing.SetPosition(Testing.GetPlayerHeroIndex(object:GetPlayerID()), riverbed.x, riverbed.y)
 
     -- From Below, The Bot Sees The Hill Only Through A Courier In The Air
