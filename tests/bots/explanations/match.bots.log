@@ -28,7 +28,7 @@ DECISION time:339250 player:6 hero:"Hero_WitchSlayer" creep take#6440 held:1000 
 DECISION time:340300 player:8 hero:"Hero_FlintBeastwood" place back held:1000 changes:1 within:300 here:122,135 here-damage:Hero_Frosty,54 there:138,death,kept there-damage:Hero_Frosty,215 health:188/568 enemies:Hero_Frosty,589,322;Hero_Magmar,208,620
 DECISION time:340550 player:8 hero:"Hero_FlintBeastwood" health flee weighed:no health:83/568 enemies:Hero_Frosty,947,279;Hero_Magmar,195,622
 DECISION time:340550 player:8 hero:"Hero_FlintBeastwood" way straight cost:death health:83/568 enemies:Hero_Frosty,947,279;Hero_Magmar,195,622
-DECISION time:340650 player:0 hero:"Hero_Frosty" mistake creep#6431 of:Creep_LegionMelee at:7409,7266 worth:62 plan:other hit:none late:-100
+DECISION time:340650 player:0 hero:"Hero_Frosty" mistake creep#6431 of:Creep_LegionMelee at:7409,7266 worth:62 plan:other hit:none dropped:late late:-100
 DECISION time:340950 player:0 hero:"Hero_Frosty" creep take#6443 held:1000 creeps:Creep_HellbourneMelee,151,560,107,0,2250;Creep_HellbourneRanged,310,310,86,0;Creep_LegionMelee,33,560,62,0 rival:2200 health:514/625 enemies:Hero_FlintBeastwood,930,601
 DECISION time:341050 player:8 hero:"Hero_FlintBeastwood" health stay expected:125 pending:38 worth:-160 health:87/568 enemies:Hero_Frosty,1232,280;Hero_Magmar,207,623
 DECISION time:341450 player:6 hero:"Hero_WitchSlayer" creep prepare#6436 creeps:Creep_LegionMelee,245,560,60,0,850;Creep_HellbourneMelee,259,560,118,0,2400;Creep_HellbourneRanged,310,310,95,0,5850 rival:4500 errors:544,11,-3 health:250/568 enemies:Hero_WitchSlayer,1186,606

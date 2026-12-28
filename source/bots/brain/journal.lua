@@ -241,7 +241,7 @@ local function DescribeCreeps(plan, creeps)
     return 'creeps:' .. concat(parts, ';') .. (rivalTime ~= nil and ' rival:' .. rivalTime or '') .. DescribeErrors(planned[1].unit)
 end
 
--- Returns The Best Creep That Costs More Than It Brings, One That A Shot Of The Hero Is On Its Way To, And The Best One That No Hit Of The Hero Takes, Each With What Speaks Against Another Hit, Or Nothing If No Creep Gets Weak Enough
+-- Returns The Best Creep That Costs More Than It Brings, One That A Shot Of The Hero Is On Its Way To, And The Best One That No Hit Of The Hero Takes, Each With What Speaks Against Another Hit, Or "none" If No Creep Gets Weak Enough
 local function DescribeRefused(creeps, refused)
     local now, dangerous, others, parts = HoN.GetGameTime(), {}, {}, {}
 
@@ -267,10 +267,15 @@ local function DescribeRefused(creeps, refused)
     end
 
     if others[1] ~= nil then
-        insert(parts, DescribeCreep(others[1]) .. ',' .. object.farming.GetObstacle(others[1]))
+        -- The Hero Would Have Taken A Creep That Nothing Speaks Against
+        insert(parts, DescribeCreep(others[1]) .. ',' .. (object.farming.GetObstacle(others[1].unit) or 'unsure'))
     end
 
-    return parts[1] ~= nil and 'refused:' .. concat(parts, ';') or ''
+    return parts[1] ~= nil and 'refused:' .. concat(parts, ';') or refused[1] == nil and 'refused:none' or ''
+end
+
+local function DescribeHindrance(hindrance)
+    return 'by:' .. hindrance
 end
 
 -- Returns What The Hero Means To Do With A Creep Now: To Go Home Instead ("home"), To Take It Or To Prepare It With Its Next Swing ("take" Or "prepare"), To Do So After Other Creeps ("later"), To Hit Only Others ("other"), Or To Hit None ("none")
@@ -290,6 +295,32 @@ local function GetIntention(unit)
     return plan[1] ~= nil and 'other' or 'none'
 end
 
+-- Remembers Of Each Creep That The Hero Meant To Take What Has Become Of That: What It Meant To Do When The Creep Died, Or Why It Has Given The Creep Up, As Long As It Does Not Want It Again
+local function FollowPlan(plan)
+    if next(wanted) == nil then
+        return
+    end
+
+    local isPlanned = {}
+
+    for _, swing in ipairs(plan) do
+        isPlanned[swing.target] = true
+    end
+
+    for unit, want in pairs(wanted) do
+        if want.intention == nil then
+            if unit:IsValid() and unit:IsAlive() == false then
+                -- The Bot Can Make A New Plan Before It Looks At Who Has Died, And Then The Old One Is Lost
+                want.intention = GetIntention(unit)
+            elseif isPlanned[unit] then
+                want.obstacle = nil
+            elseif want.obstacle == nil then
+                want.obstacle = object.health.IsGoingHome() and 'home' or object.farming.GetObstacle(unit) or 'other'
+            end
+        end
+    end
+end
+
 -- Takes In What The Hero Means To Do With The Creeps, Of Which "creeps" Has All That Are Worth What They Cost, And "refused" The Others, And Remembers Which Of Them It Means To Take
 function journal.NotePlan(plan, creeps, refused)
     if not isOpen then
@@ -298,12 +329,7 @@ function journal.NotePlan(plan, creeps, refused)
 
     local now, first = HoN.GetGameTime(), plan[1]
 
-    -- The Bot Can Make A New Plan Before It Looks At Who Has Died, And Then The Old One Is Lost
-    for unit, want in pairs(wanted) do
-        if want.intention == nil and unit:IsValid() and unit:IsAlive() == false then
-            want.intention = GetIntention(unit)
-        end
-    end
+    FollowPlan(plan)
 
     for _, swing in ipairs(plan) do
         if swing.takes then
@@ -325,7 +351,13 @@ function journal.NotePlan(plan, creeps, refused)
         -- The Hero Goes On Planning, But Does Not Go By It
         journal.Note('creep', 'home')
     elseif first == nil then
-        journal.Note('creep', 'none', DescribeRefused, creeps, refused)
+        local hindrance = object.farming.GetHindrance()
+
+        if hindrance ~= nil then
+            journal.Note('creep', 'unable', DescribeHindrance, hindrance)
+        else
+            journal.Note('creep', 'none', DescribeRefused, creeps, refused)
+        end
     else
         journal.Note('creep', (first.takes and 'take#' or 'prepare#') .. first.target:GetUniqueID(), DescribeCreeps, plan, creeps)
     end
@@ -629,13 +661,15 @@ end
 -- What Went Otherwise Than Planned
 -----------------------------------------------------------------------------
 
--- Returns What The Hero Was Doing When It Lost A Creep: What It Meant To Do, How Far The Hit Had Come That Was To Take It, In How Many Milliseconds From Now That Would Have Landed, How Far The Hero Still Had To Walk, And How Often It Had Hit The Creep Before
+-- Returns What The Hero Was Doing When It Lost A Creep: What It Meant To Do, How Far The Hit Had Come That Was To Take It, Why It Had Given The Creep Up Before That Hit, If It Had, In How Many Milliseconds From Now That Would Have Landed, How Far The Hero Still Had To Walk, And How Often It Had Hit The Creep Before
 local function DescribeLoss(want)
     local hero = object:GetHeroUnit()
     local missing = Vector3.Distance2D(hero:GetPosition(), Vector3.Create(want.x, want.y)) - want.reach
     local isFlying = want.launchedTime ~= nil and want.deathTime - want.launchedTime <= flyingTime
+    local hit = isFlying and 'flying' or want.isSwungAt and 'begun' or 'none'
 
-    return 'of:' .. want.typeName .. ' at:' .. Round(want.x) .. ',' .. Round(want.y) .. ' worth:' .. Round(want.worth) .. ' plan:' .. want.intention .. ' hit:' .. (isFlying and 'flying' or want.isSwungAt and 'begun' or 'none')
+    return 'of:' .. want.typeName .. ' at:' .. Round(want.x) .. ',' .. Round(want.y) .. ' worth:' .. Round(want.worth) .. ' plan:' .. want.intention .. ' hit:' .. hit
+        .. (hit == 'none' and want.obstacle ~= nil and ' dropped:' .. want.obstacle or '')
         .. ' late:' .. want.landingTime - HoN.GetGameTime() .. (missing > 0 and ' missing:' .. Round(missing) or '') .. (want.hitCount > 0 and ' hits:' .. want.hitCount or '') .. want.errors
 end
 

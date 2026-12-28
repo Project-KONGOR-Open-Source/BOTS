@@ -560,7 +560,7 @@ function checks.Creep_That_Is_Not_Taken_Is_Told_With_The_Reason()
     local text, kind = LookAtCreep(6)
 
     Expect('what the bot does with a creep that is far too strong', text:match('^creep (%S+)'), 'none')
-    Expect('the creep that is refused', GetValue(text, 'refused'), nil)
+    Expect('the creep that is refused', GetValue(text, 'refused'), 'none')
 
     -- Its Place Costs More Than The Creep Brings
     Replace(object.positioning, 'GetLoss', function() return 5000 end)
@@ -1002,6 +1002,273 @@ function checks.Lost_Creep_Is_Told_With_The_Plan_For_Others()
 
         return first.target
     end), 'none')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
+    local hero, heroID = SendToArena(object)
+    local attack, farming, forecast, journal, positioning = object.attack, object.farming, object.forecast, object.journal, object.positioning
+
+    Replace(object.brain, 'Act', DoNothing)
+    Replace(object.health, 'Decide', DoNothing)
+    -- The Last Order Of The Hero Could Lead It Away
+    Testing.OrderHold(heroID)
+
+    -- Has The Hero Give Up A Creep That It Means To Take By Changing What It Goes By, Kills The Creep, And Returns The Reason That The Bot Writes
+    local function GiveUp(Change)
+        local creep, creepID = TemptHero(object)
+        local Read, Restore = FollowLog(object), Change(creep)
+
+        WaitFor('the hero to give the creep up', 5, function()
+            for _, swing in ipairs(object.brain.plan) do
+                if swing.target == creep then
+                    return false
+                end
+            end
+
+            return true
+        end)
+
+        KillCreep(creep, creepID)
+        Restore()
+
+        local texts = Read('mistake')
+
+        Expect('the count of the mistakes', #texts, 1)
+        WaitFor('the hero to be ready', 5, function() return hero:IsAttackReady() and not hero:IsStunned() and not hero:IsDisarmed() end)
+
+        return GetValue(texts[1], 'dropped')
+    end
+
+    -- Has Another Function Stand In For One That The Hero Goes By, And Returns What Puts The Old One Back
+    local function StandIn(owner, name, GetReplacement)
+        local former = owner[name]
+
+        owner[name] = GetReplacement(former)
+
+        return function() owner[name] = former end
+    end
+
+    Expect('the reason for a creep that dies before a hit can land', GiveUp(function(creep)
+        local deathTime = HoN.GetGameTime() + 1000
+        local RestoreHealth = StandIn(forecast, 'GetHealth', function(GetHealth)
+            return function(unit, time, ...)
+                if unit == creep and time >= deathTime then
+                    return 0, 0
+                end
+
+                return GetHealth(unit, time, ...)
+            end
+        end)
+
+        local RestoreLanding = StandIn(attack, 'GetLandingTime', function() return function() return HoN.GetGameTime() + 2000 end end)
+
+        return function()
+            RestoreHealth()
+            RestoreLanding()
+        end
+    end), 'late')
+
+    Expect('the reason for a creep that no hit takes any more', GiveUp(function()
+        return StandIn(attack, 'GetDamage', function() return function() return 1, 1 end end)
+    end), 'strong')
+
+    Expect('the reason for a creep at a place that is too dangerous', GiveUp(function()
+        return StandIn(positioning, 'GetLoss', function() return function() return 5000 end end)
+    end), 'danger')
+
+    Expect('the reason for a creep that a hit takes too seldom', GiveUp(function(creep)
+        local worth, damage = object.brain.plan[1].worth, attack.GetDamage(hero, creep)
+        -- Every Second Hit Takes The Creep, And Costs More Than Half Of What It Brings
+        local RestoreHealth = StandIn(forecast, 'GetHealth', function(GetHealth)
+            return function(unit, ...)
+                if unit == creep then
+                    return damage * 0.5, damage * 20
+                end
+
+                return GetHealth(unit, ...)
+            end
+        end)
+
+        local RestoreLoss = StandIn(positioning, 'GetLoss', function() return function() return worth * 0.7 end end)
+
+        return function()
+            RestoreHealth()
+            RestoreLoss()
+        end
+    end), 'unsure')
+
+    Expect('the reason for a creep that is out of reach', GiveUp(function()
+        Testing.SetPosition(heroID, arena.x - 6000, arena.y)
+
+        return function() Testing.SetPosition(heroID, arena.x, arena.y) end
+    end), 'away')
+
+    Expect('the reason of a hero that is stunned', GiveUp(function()
+        Testing.Stun(heroID, 1500)
+
+        return DoNothing
+    end), 'stunned')
+
+    Expect('the reason of a hero that is disarmed', GiveUp(function()
+        Testing.ApplyState(heroID, 'State_SpikedBola', 1500)
+
+        return DoNothing
+    end), 'disarmed')
+
+    Expect('the reason of a hero that goes home', GiveUp(function(creep)
+        local RestoreHome = StandIn(object.health, 'IsGoingHome', function() return function() return true end end)
+        local RestorePlan = StandIn(farming, 'Plan', function()
+            return function()
+                journal.NotePlan({}, {}, {})
+
+                return {}
+            end
+        end)
+
+        return function()
+            RestoreHome()
+            RestorePlan()
+        end
+    end), 'home')
+
+    -- Nothing Speaks Against The Creep, But The Hero Has Another One In Mind
+    Expect('the reason for a creep that is given up for another one', GiveUp(function(creep)
+        local Plan, NotePlan = farming.Plan, journal.NotePlan
+        local others, otherIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 350 + north * 150 } }
+        local other = { target = others[1], time = HoN.GetGameTime() + 5000, landingTime = HoN.GetGameTime() + 5500, takes = true, reach = 600, worth = 50 }
+        local RestoreNote = StandIn(journal, 'NotePlan', function()
+            return function(plan, creeps, ...) NotePlan({ other }, creeps, ...) end
+        end)
+
+        -- The Creep In The Plan Is None That The Brain Would Take, So The Decision About It Is Not Told
+        local RestoreTelling = StandIn(journal, 'Note', function() return DoNothing end)
+        local RestorePlan = StandIn(farming, 'Plan', function()
+            return function()
+                Plan()
+
+                return { other }
+            end
+        end)
+
+        return function()
+            Testing.Delete(otherIDs[1])
+            RestoreNote()
+            RestoreTelling()
+            RestorePlan()
+        end
+    end), 'other')
+
+    -- The Swing That Has Begun Would Land Before The Creep Is Weak Enough, And Another One After Its Death
+    local swungAt, swungAtID = TemptHero(object)
+
+    Testing.OrderAttack(heroID, swungAtID)
+    WaitFor('the end of the swing', 5, function()
+        local impactTime = hero:GetAttackTiming().impactTime
+
+        return impactTime ~= nil and impactTime - HoN.GetGameTime() <= 100
+    end)
+
+    local earlyTime, damage = attack.GetLandingTime(hero, swungAt), attack.GetDamage(hero, swungAt)
+    local RestoreHealth = StandIn(forecast, 'GetHealth', function(GetHealth)
+        return function(unit, time, ...)
+            if unit ~= swungAt then
+                return GetHealth(unit, time, ...)
+            end
+
+            local health = time <= earlyTime and damage * 10 or time <= earlyTime + 100 and damage * 0.5 or 0
+
+            return health, health
+        end
+    end)
+    local RestoreKeeping = StandIn(forecast, 'IsFulfilled', function() return function() return false end end)
+
+    WaitFor('the hero to give the creep up', 5, function() return object.brain.plan[1] == nil end)
+
+    local obstacle, isSwinging = farming.GetObstacle(swungAt), hero:GetAttackTiming().impactTime ~= nil
+
+    RestoreHealth()
+    RestoreKeeping()
+    Expect('whether the hero is still swinging', isSwinging, true)
+    Expect('the reason for a creep that the swing takes neither now nor later', obstacle, 'late')
+    WaitFor('the death of the creep', 5, function() return IsDead(swungAt) end)
+    Testing.OrderHold(heroID)
+    WaitFor('the hero to be ready', 5, function() return hero:IsAttackReady() end)
+
+    -- A Creep That Comes Back Into The Plan Has Not Been Given Up
+    local creep, creepID = TemptHero(object)
+    local Read = FollowLog(object)
+    local Restore = StandIn(positioning, 'GetLoss', function() return function() return 5000 end end)
+
+    WaitFor('the hero to give the creep up', 5, function() return object.brain.plan[1] == nil end)
+    Restore()
+    WaitFor('the hero to want the creep again', 5, function() return object.brain.plan[1] ~= nil and object.brain.plan[1].target == creep end)
+
+    -- The Journal Takes In The Plan When The Bot Looks Around
+    for _ = 1, 2 * object.sight.lookingInterval do
+        coroutine.yield()
+    end
+
+    KillCreep(creep, creepID)
+    Expect('the reason for a creep that the hero still wants', GetValue(Read('mistake')[1], 'dropped'), nil)
+    Expect('what the hero means to do with it', GetValue(Read('mistake')[1], 'plan'), 'take')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Hero_That_Cannot_Strike_Is_Told_As_Such()
+    local hero, heroID = SendToArena(object)
+
+    Replace(object.brain, 'Act', DoNothing)
+    Replace(object.health, 'Decide', DoNothing)
+    -- The Last Order Of The Hero Could Lead It Away
+    Testing.OrderHold(heroID)
+
+    -- Returns What The Bot Writes About The Creeps, From The Moment At Which Something Keeps The Hero From Striking At One That It Means To Take, Until Some Time After That Is Over
+    local function Hinder(Begin, distance)
+        local creeps, creepIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * distance } }
+
+        -- The Creep Heals In The Meantime, But Not So Much That One Hit Does Not Take It
+        LowerHealth(creeps[1], creepIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.3)
+        WaitFor('the bot to mean to take the creep', 5, function() return object.brain.plan[1] ~= nil and object.brain.plan[1].target == creeps[1] end)
+
+        -- What Has Changed A Lot Before Is Told Only Once It Has Settled
+        for _ = 1, 160 do
+            coroutine.yield()
+        end
+
+        local Read = FollowLog(object)
+
+        Begin()
+
+        for _ = 1, 60 do
+            coroutine.yield()
+        end
+
+        local texts = Read('creep')
+
+        Testing.Delete(creepIDs[1])
+
+        for _ = 1, 10 do
+            coroutine.yield()
+        end
+
+        return texts
+    end
+
+    for _, case in ipairs {
+        { name = 'stunned', distance = 350, Begin = function() Testing.Stun(heroID, 1000) end },
+        { name = 'disarmed', distance = 350, Begin = function() Testing.ApplyState(heroID, 'State_SpikedBola', 1000) end },
+        { name = 'immobilised', distance = 1200, Begin = function() Testing.ApplyState(heroID, 'State_Moraxus_Ability3_Immobilize', 1000) end }
+    } do
+        local texts = Hinder(case.Begin, case.distance)
+
+        Expect('what the hero does that is ' .. case.name, texts[1]:match('^creep (%S+)'), 'unable')
+        Expect('what keeps it from striking', GetValue(texts[1], 'by'), case.name)
+        Expect('what it does after that', texts[2]:match('^creep (%a+)'), 'take')
+    end
+
+    -- A Creep That Can Be Struck From Where The Hero Stands Is Taken All The Same
+    Expect('what a hero does that only cannot walk', #Hinder(function() Testing.ApplyState(heroID, 'State_Moraxus_Ability3_Immobilize', 1000) end, 350), 0)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5

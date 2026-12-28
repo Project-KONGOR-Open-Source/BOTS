@@ -7,12 +7,12 @@ Deaths: 2
         When: Flint Beastwood (Legion) At 5:47
 Creeps That The Bots Meant To Take And Lost: 4
     2: an enemy hero took it during the bot's own swing (half of the bots' own hits were at least 0.75 seconds late)
-        What They Had Decided Before: hitting another creep instead (once), taking this creep next (once)
+        What They Had Decided Before: hitting another creep (once), taking this creep next (once)
         When: Glacius (Legion) At 5:37, 5:49
     1: an enemy hero took it while the bot's own shot was in the air (half of the bots' own hits were at least 0.50 seconds late)
         What They Had Decided Before: taking this creep next (once)
         When: Glacius (Legion) At 5:36
-    1: other creeps took it after the bot had given it up for another creep
-        What They Had Decided Before: hitting another creep instead (once)
+    1: other creeps took it after the bot had seen that its own hit would come too late
+        What They Had Decided Before: hitting another creep (once)
         When: Glacius (Legion) At 5:40
 Creeps That A Teammate Took Instead: 4

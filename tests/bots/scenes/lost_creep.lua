@@ -1,7 +1,7 @@
 -- Glacius (Legion) At 5:11
 -- What Happened Then:
 --     2.5 seconds later, it loses the Legion melee creep, which was worth 62 gold to it, to Glacius (Hellbourne). Its own shot was in the air already, and would have landed 0.25 seconds later.
---     8.0 seconds later, it loses the Legion ranged creep, which was worth 41 gold to it, to Glacius (Hellbourne). It had given this one up, to hit another creep instead.
+--     8.0 seconds later, it loses the Legion ranged creep, which was worth 41 gold to it, to Glacius (Hellbourne). It had given this one up, but this log does not tell why.
 -- What It Had Decided:
 --     At 5:10: It wants to deny the Legion melee creep with 160 health (worth 62 gold) in 3.2 seconds. An enemy hero could take it at about the same time, in 3.2 seconds. It leaves out the Hellbourne melee creep with 88 health (worth 107 gold) and the Hellbourne ranged creep with 300 health (worth 86 gold). [It has 625 of 625 health, and knows of Glacius (Hellbourne) with 584 health 956 units away]
 --     At 4:07: It keeps the place where it is or is going already, which brings 97 gold. [It has 616 of 625 health, and knows of Glacius (Hellbourne) with 587 health 1208 units away]

@@ -17,15 +17,27 @@ $teamNames = @{ 1 = 'Legion'; 2 = 'Hellbourne' }
 
 # Why A Bot Has Lost A Creep, In A Sentence About One Creep And As A Part Of One About Many; The Sentence Takes When The Hit Of The Bot Would Have Landed, The Same Behind "and" Or "although", How Far It Still Had To Walk, And How Long Its Level Delays It
 $lossReasons = @{
-    home    = @{ Sentence = 'It was going home, and left the creeps alone.'; Cause = 'after the bot had decided to go home' }
-    other   = @{ Sentence = 'It had given this one up, to hit another creep instead.'; Cause = 'after the bot had given it up for another creep' }
-    none    = @{ Sentence = 'It had given this one up, and meant to take no creep at all.'; Cause = 'after the bot had decided to take no creep' }
-    level   = @{ Sentence = 'Its own hit {0}, and its level delays this one by {3}.'; Cause = 'because the level of the bot makes it swing late' }
-    flying  = @{ Sentence = 'Its own shot was in the air already, and {0}.'; Cause = 'while the bot''s own shot was in the air' }
-    begun   = @{ Sentence = 'Its own swing had begun, and its hit {0}.'; Cause = 'during the bot''s own swing' }
-    prepare = @{ Sentence = 'It meant to wound the creep first, and the hit that was to take it {0}.'; Cause = 'while the bot still had to wound it' }
-    walking = @{ Sentence = 'It still had to come {2} units closer, {1}.'; Cause = 'while the bot still had to walk to it' }
-    waiting = @{ Sentence = 'It had not begun its swing yet, {1}.'; Cause = 'before the bot began its swing' }
+    level       = @{ Sentence = 'Its own hit {0}, and its level delays this one by {3}.'; Cause = 'because the level of the bot makes it swing late' }
+    flying      = @{ Sentence = 'Its own shot was in the air already, and {0}.'; Cause = 'while the bot''s own shot was in the air' }
+    begun       = @{ Sentence = 'Its own swing had begun, and its hit {0}.'; Cause = 'during the bot''s own swing' }
+    prepare     = @{ Sentence = 'It meant to wound the creep first, and the hit that was to take it {0}.'; Cause = 'while the bot still had to wound it' }
+    walking     = @{ Sentence = 'It still had to come {2} units closer, {1}.'; Cause = 'while the bot still had to walk to it' }
+    waiting     = @{ Sentence = 'It had not begun its swing yet, {1}.'; Cause = 'before the bot began its swing' }
+
+    # What The Brain Had Found Against The Creep When The Bot Gave It Up
+    home        = @{ Sentence = 'It was going home, and left the creeps alone.'; Cause = 'after the bot had decided to go home' }
+    late        = @{ Sentence = 'It had given this one up, because it expected the creep to be dead before its own hit could land.'; Cause = 'after the bot had seen that its own hit would come too late' }
+    strong      = @{ Sentence = 'It had given this one up, because it no longer expected the creep to get weak enough soon.'; Cause = 'after the bot had seen that it would not get weak enough soon' }
+    danger      = @{ Sentence = 'It had given this one up, because the creep would have cost more than it brings.'; Cause = 'after the bot had found that it cost more than it brought' }
+    unsure      = @{ Sentence = 'It had given this one up, because a hit would have taken the creep too seldom for what it costs.'; Cause = 'after the bot had found its own hit too unlikely to take it' }
+    other       = @{ Sentence = 'It had given this one up, to hit another creep instead.'; Cause = 'after the bot had given it up for another creep' }
+    stunned     = @{ Sentence = 'It had given this one up, because it was stunned.'; Cause = 'after the bot had been stunned' }
+    disarmed    = @{ Sentence = 'It had given this one up, because it was disarmed.'; Cause = 'after the bot had been disarmed' }
+    immobilised = @{ Sentence = 'It had given this one up, because it was immobilised, and could not walk up to the creep.'; Cause = 'after the bot had been immobilised' }
+    unable      = @{ Sentence = 'It had given this one up, because it could not attack.'; Cause = 'after the bot had become unable to attack' }
+    away        = @{ Sentence = 'It had given this one up, because the creep was too far away, or out of its sight.'; Cause = 'after it had got out of the reach or the sight of the bot' }
+    unknown     = @{ Sentence = 'It had given this one up, because it could not tell how the health of the creep would go on.'; Cause = 'after the bot could no longer tell how its health would go on' }
+    untold      = @{ Sentence = 'It had given this one up, but this log does not tell why.'; Cause = 'after the bot had given it up, for a reason that the log does not tell' }
 }
 
 # What A Bot Meant To Do When It Lost A Creep
@@ -33,7 +45,7 @@ $intentions = @{
     take    = 'taking this creep next'
     prepare = 'wounding this creep first'
     later   = 'hitting another creep before this one'
-    other   = 'hitting another creep instead'
+    other   = 'hitting another creep'
     none    = 'taking no creep'
     home    = 'going home'
 }
@@ -452,6 +464,11 @@ function Get-CreepPhrase {
 function Get-RefusalSentence {
     param([object] $Match, [object] $Decision)
 
+    switch (Get-Field -Text $Decision.Text -Name 'refused') {
+        $null  { return 'takes no creep, but this log does not tell why.' }
+        'none' { return 'takes no creep, because it sees none that gets weak enough soon.' }
+    }
+
     $reasons = @(foreach ($creep in Get-Rows -Text $Decision.Text -Name 'refused') {
         $phrase = Get-CreepPhrase -Match $Match -Creep $creep
 
@@ -464,7 +481,19 @@ function Get-RefusalSentence {
         }
     })
 
-    return $reasons ? "takes no creep, because $(Join-Words -Words $reasons)." : 'takes no creep, because it sees none that gets weak enough soon.'
+    return "takes no creep, because $(Join-Words -Words $reasons)."
+}
+
+# Returns Why A Bot Cannot Attack Any Creep
+function Get-InabilitySentence {
+    param([object] $Decision)
+
+    switch (Get-Field -Text $Decision.Text -Name 'by') {
+        'stunned'     { return 'cannot attack any creep, because it is stunned.' }
+        'disarmed'    { return 'cannot attack any creep, because it is disarmed.' }
+        'immobilised' { return 'cannot attack any creep that gets weak enough soon, because it is immobilised, and has none of them in its reach.' }
+        default       { return 'cannot attack any creep, but this log does not tell what keeps it from that.' }
+    }
 }
 
 # Returns What A Decision About The Creeps Says
@@ -473,8 +502,9 @@ function Get-CreepSentence {
     param([object] $Match, [object] $Player, [object] $Decision)
 
     switch ($Decision.Choice) {
-        'none' { return Get-RefusalSentence -Match $Match -Decision $Decision }
-        'home' { return 'leaves the creeps alone on its way home.' }
+        'none'   { return Get-RefusalSentence -Match $Match -Decision $Decision }
+        'unable' { return Get-InabilitySentence -Decision $Decision }
+        'home'   { return 'leaves the creeps alone on its way home.' }
     }
 
     $creeps = @(Get-Rows -Text $Decision.Text -Name 'creeps')
@@ -615,6 +645,7 @@ function Get-ChoicePhrase {
         'creep take'     { return 'taking a creep' }
         'creep prepare'  { return 'wounding a creep first' }
         'creep none'     { return 'taking none' }
+        'creep unable'   { return 'being unable to attack' }
         'place back'     { return 'staying away from danger' }
         'place best'     { return 'taking the best place' }
         'place nowhere'  { return 'finding no place that is worth its danger' }
@@ -731,17 +762,21 @@ function Get-Loss {
         return
     }
 
+    # Whoever Has A Hit On The Way Has Not Given The Creep Up, Whatever It Plans Next
+    $isGivenUp = $hit -eq 'none' -and $plan -in 'home', 'other', 'none'
+    $obstacle = (Get-Field -Text $text -Name 'dropped') ?? ($plan -eq 'home' ? 'home' : 'untold')
+
     $taker = -not $kill ? 'unknown' : $null -ne $kill.Player ? ($Match.Players[$kill.Player].Team -eq $Player.Team ? 'teammate' : $kill.IsDeny ? 'denier' : 'enemy') : $kill.Attacker -match '^Building_' ? 'tower' : 'creeps'
 
-    # The First Of These That Holds Is What Somebody Would Have To Change; A Bot That Has Given A Creep Up Can Still Have A Hit On The Way
-    $reason = $hit -eq 'none' -and $plan -in 'home', 'other', 'none' ? $plan
+    # The First Of These That Holds Is What Somebody Would Have To Change
+    $reason = $isGivenUp ? ($lossReasons.ContainsKey($obstacle) ? $obstacle : 'untold')
         : $delay -gt 0 -and $late -gt 0 -and $late -le $delay ? 'level'
         : $hit -in 'flying', 'begun' ? $hit
         : $plan -eq 'prepare' ? $plan
         : $missing ? 'walking'
         : 'waiting'
 
-    return [pscustomobject] @{ Kill = $kill; Taker = $taker; Plan = $plan; Reason = $reason; Late = $late; Delay = $delay; Missing = $missing; Hits = [int] (Get-Field -Text $text -Name 'hits') }
+    return [pscustomobject] @{ Kill = $kill; Taker = $taker; Plan = $plan; Reason = $reason; IsGivenUp = $isGivenUp; Late = $late; Delay = $delay; Missing = $missing; Hits = [int] (Get-Field -Text $text -Name 'hits') }
 }
 
 # Returns What Is Wrong When A Bot Has Lost A Creep, In A Sentence
@@ -1000,7 +1035,7 @@ function Get-Mistakes {
                 $row.Kind = $loss.Taker -eq 'teammate' ? 'teammate' : 'creep'
                 $row.Cause = "$taker $($lossReasons[$loss.Reason].Cause)"
                 # A Hit That Was Given Up Would Not Have Come At All
-                $row.Late = $loss.Reason -in 'home', 'other', 'none' ? $null : [Math]::Max(0, $loss.Late)
+                $row.Late = $loss.IsGivenUp ? $null : [Math]::Max(0, $loss.Late)
                 $row.Before = $intentions["$($loss.Plan)"] ?? 'something that the log does not tell'
             }
 
@@ -1010,6 +1045,7 @@ function Get-Mistakes {
 
                 $doing = $retreat ? ($retreat.IsTooLate ? 'after it had set out for home too late' : 'on its way home')
                     : $creepChoice -match '#' ? 'while it went for a creep'
+                    : $creepChoice -eq 'unable' ? 'while it could not attack'
                     : $placeChoice -in 'back', 'nowhere' ? 'while it kept away from danger'
                     : 'while it waited for creeps'
 
