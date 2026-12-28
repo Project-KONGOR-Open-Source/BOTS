@@ -58,9 +58,9 @@ function shared.FindObstacle(context)
         return 'forced'
     elseif user:IsStunned() and not ability:GetNoStun() then
         return 'stunned'
-    elseif not context.isItem and user:IsSilenced() then
+    elseif not context.isItem and user:IsSilenced() and ability:IsDisabled() then
         return 'silenced'
-    elseif context.isItem and user:IsPerplexed() then
+    elseif context.isItem and user:IsPerplexed() and not ability:GetNoPerplex() then
         return 'perplexed'
     elseif not ability:CanActivate() then
         -- The Game Knows What It Costs Now, Which Can Be Less Than Its Definition Says
