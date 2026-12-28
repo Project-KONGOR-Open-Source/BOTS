@@ -922,6 +922,35 @@ function checks.Nobody_Turns_Away_From_What_It_Does_Not_See()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.At_Night_Only_An_Enemy_That_Is_Near_Notices_The_Hero()
+    local own, enemies = Begin('Hero_Devourer')
+    local ability = FindAbility(own, 'Ability_Devourer1')
+
+    Testing.ToggleDayNight()
+
+    for _, case in ipairs({ { 'far away at night', 1000, false }, { 'near at night', 500, true }, { 'far away by day', 1000, true } }) do
+        local what, distance, isNoticed = unpack(case)
+
+        if what == 'far away by day' then
+            Testing.SetTimeOfDawn(HoN.GetMatchTime())
+        end
+
+        -- The Hero Itself Does Not See That Far At Night Either
+        local creepID = Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), arena.x + distance, arena.y + 300)
+
+        Testing.Stun(creepID, 60000)
+        Meet(enemies, { At(distance, 0) })
+
+        local use = Ask(own, ability)[1]
+
+        Expect('whether there is a use on an enemy ' .. what, use ~= nil, true)
+        Expect('whether an enemy ' .. what .. ' notices the hero', use.isNoticed, isNoticed)
+        Testing.Delete(creepID)
+        WaitSteps(2)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.Errors_Of_The_Level_Are_In_Every_Use()
     local own, enemies = Begin('Hero_Frosty')
     local ability = FindAbility(own, 'Ability_Frosty1')

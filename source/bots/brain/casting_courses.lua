@@ -5,7 +5,7 @@ local shared = object.casting.shared
 
 local stepLength = object.attack.stepLength
 
-local asin, exp, huge, max, min, pi, sqrt = math.asin, math.exp, math.huge, math.max, math.min, math.pi, math.sqrt
+local abs, asin, exp, huge, max, min, pi, sqrt = math.abs, math.asin, math.exp, math.huge, math.max, math.min, math.pi, math.sqrt
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, heroes, alive = 0x01, 0x04, 0x20
@@ -133,6 +133,22 @@ function shared.GetChance(course, margin, time, noticedTime, isStrip)
     return chance
 end
 
+-- Returns How Far Heroes Of A Type See By Day Or At Night, Or 0 If Their Definition Does Not Say It
+local function GetSightRange(typeName, isNight)
+    local definition = shared.GetDefinition(typeName)
+    local attributes = definition and definition.attributes or {}
+    local text = isNight and attributes.sightrangenight or attributes.sightrangeday or ''
+
+    return tonumber((text:match('^[^,]+'))) or 0
+end
+
+-- Returns Whether It Is Night, Which The Bot Tells By How Far Its Own Hero Sees
+local function IsNight(user)
+    local typeName, range = user:GetTypeName(), user:GetSightRange()
+
+    return abs(range - GetSightRange(typeName, true)) < abs(range - GetSightRange(typeName, false))
+end
+
 -- Returns Whether The Enemies Whom The Bot Sees Would See The Hero At Its Place, And So What It Does There
 function shared.IsWatched(user)
     local current = GetPresent()
@@ -141,14 +157,13 @@ function shared.IsWatched(user)
         return current.isWatched
     end
 
-    local position, scene = user:GetPosition(), object.forecast.GetScene()
+    local position, scene, isNight = user:GetPosition(), object.forecast.GetScene(), IsNight(user)
 
     current.isWatched = false
 
     for _, actor in ipairs(not user:IsStealth() and scene ~= nil and scene.actors or {}) do
         if actor.isInSight and not actor.isOwn then
-            local definition = shared.GetDefinition(actor.typeName)
-            local range = tonumber(((definition and definition.attributes.sightrangeday or ''):match('^[^,]+'))) or 0
+            local range = GetSightRange(actor.typeName, isNight)
             local isNear = (actor.startX - position.x) ^ 2 + (actor.startY - position.y) ^ 2 <= range * range
 
             if isNear and HoN.WouldSee(actor.unit:GetPosition(), range, { position })[1] then
