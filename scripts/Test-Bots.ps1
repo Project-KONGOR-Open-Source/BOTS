@@ -88,7 +88,7 @@ function Get-LevelProblem {
                 $handOvers++
             }
 
-            elseif ($line -match 'difficulty|\blevels\s*\.\s*Set\b') {
+            elseif ($line -match 'difficulty|\blevels\s*\.\s*Set\b|\bspreads\b|\bGetActCount\b') {
                 "$($file.Name):${lineNumber}: only ""levels.lua"" may know what a level means"
             }
         }
@@ -109,6 +109,21 @@ function Get-JournalProblem {
 
             if ($line -cmatch '\bjournal\b' -and $line -cnotmatch '^\s*(?:object\.journal\.\w+\(.*\)|runfile ''/bots/brain/journal\.lua'')$') {
                 "$($file.Name):${lineNumber}: the brain may only tell the journal something, on a line of its own"
+            }
+        }
+    }
+}
+
+# Returns Where A File Of The Brain Uses What Any Script Of A Match Could, But No Player Can: Changing The Match With "Testing", And The Match Server With Its Commands And Settings
+function Get-FairnessProblem {
+    foreach ($file in Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua') {
+        $lineNumber = 0
+
+        foreach ($line in Get-Content -LiteralPath $file.FullName) {
+            $lineNumber++
+
+            if ($line -cmatch '\b(?:Testing|Cmd|Exec|Cvar)\b') {
+                "$($file.Name):${lineNumber}: the brain may not use ""$($Matches[0])"", since no player could"
             }
         }
     }
@@ -210,9 +225,10 @@ if ($ScenePath) {
 
 # These Checks Read Files Instead Of Playing A Match, Since A Script In A Match Cannot List A Folder
 $fileChecks = [ordered] @{
-    No_Other_File_Knows_A_Level                     = 'Get-LevelProblem'
-    No_Other_File_Reads_The_Journal                 = 'Get-JournalProblem'
-    Match_Is_Explained_With_The_Reasons_Of_The_Bots = 'Get-ExplanationProblem'
+    No_Other_File_Knows_A_Level                          = 'Get-LevelProblem'
+    No_Other_File_Reads_The_Journal                      = 'Get-JournalProblem'
+    Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings = 'Get-FairnessProblem'
+    Match_Is_Explained_With_The_Reasons_Of_The_Bots      = 'Get-ExplanationProblem'
 }
 $chosenFileChecks = @($fileChecks.Keys | Where-Object { -not $Check -or $_ -eq $Check })
 
