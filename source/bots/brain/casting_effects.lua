@@ -7,12 +7,17 @@ local stepLength, CountSteps = object.attack.stepLength, object.attack.CountStep
 local Expect, GetChance = shared.Expect, shared.GetChance
 
 local abs, atan2, deg, floor, huge, max, min, sqrt = math.abs, math.atan2, math.deg, math.floor, math.huge, math.max, math.min, math.sqrt
+local insert = table.insert
 
 -- The Kinds Of Effects That Somebody Has To Be Met By
 local meetingKinds = { block = true, damage = true, dispel = true, heal = true, interrupt = true, mana = true, push = true, state = true }
 
--- What Tells Two Effects Apart That Do Not Meet The Same Units At The Same Time
-local placeFields = { 'on', 'around', 'radius', 'radiusAtStart', 'arc', 'length', 'speed', 'impactDistance', 'delay', 'areaDuration', 'targetCount', 'side', 'isForAll', 'isForOthers' }
+-- What Tells Two Effects Apart That Do Not Come To The Same Place At The Same Time, And What Tells Those Apart That Do Not Meet The Same Units There
+local placeFields = { 'around', 'radius', 'radiusAtStart', 'arc', 'length', 'speed', 'impactDistance', 'delay' }
+local unitFields = { 'on', 'areaDuration', 'targetCount', 'side', 'isForAll', 'isForOthers' }
+
+-- Whoever Is Less Likely Met Than This Is Not Told
+local leastChance = 0.05
 
 -- How Often The Place Of A Unit Is Worked Out Again, Because A Projectile Needs Another Time To Get There
 local rounds = 2
@@ -39,7 +44,23 @@ local plans = setmetatable({}, { __mode = 'k' })
 -- Who Is Met
 -----------------------------------------------------------------------------
 
--- Returns The Effects In Groups Which Meet The Same Units At The Same Time, With What Else The Use Brings
+-- Notes That Nobody Knows Whether An Effect Comes
+local function NoteCondition(effect, doubts)
+    doubts[effect.kind .. ',condition,' .. (effect.condition or 'again'):gsub('%s+', '_')] = true
+end
+
+-- Returns The Values Of Some Fields In One Text
+local function JoinFields(effect, fields)
+    local parts = {}
+
+    for index, field in ipairs(fields) do
+        parts[index] = tostring(effect[field])
+    end
+
+    return table.concat(parts, ' ')
+end
+
+-- Returns The Effects In Groups Which Meet The Same Units At The Same Time, With What Else The Use Brings, And What Of It Is Not Certain
 function shared.GetPlan(effects)
     local plan = plans[effects]
 
@@ -47,9 +68,9 @@ function shared.GetPlan(effects)
         return plan
     end
 
-    local groups = {}
+    local groups, shots = {}, {}
 
-    plan = { groups = {}, effects = {}, later = {}, isForTarget = false, moves = false, moveDelay = 0, summons = false, hasTriggers = false }
+    plan = { groups = {}, effects = {}, later = {}, doubts = {}, isForTarget = false, moves = false, moveDelay = 0, summons = false, hasTriggers = false, isForSight = false }
     plans[effects] = plan
 
     for _, effect in ipairs(effects) do
@@ -60,24 +81,28 @@ function shared.GetPlan(effects)
             plan.hasTriggers = true
 
             if effect.within ~= nil or effect.unknown ~= nil and effect.unknown.within ~= nil then
-                table.insert(plan.later, effect)
+                insert(plan.later, effect)
             end
         elseif meetingKinds[effect.kind] then
-            local parts = { tostring(plan.moves) }
-
-            for index, field in ipairs(placeFields) do
-                parts[index + 1] = tostring(effect[field])
-            end
-
-            local key = table.concat(parts, ' ')
+            -- Whatever Comes Around The Hero After It Has Moved Comes Where It Has Got To
+            local place = tostring(plan.moves) .. ' ' .. (effect.on == 'allies' and 'area' or effect.on) .. ' ' .. JoinFields(effect, placeFields)
+            local key = place .. ' ' .. JoinFields(effect, unitFields)
             local group = groups[key]
 
             if group == nil then
-                -- Whatever Comes Around The Hero After It Has Moved Comes Where It Has Got To
-                group = { index = #plan.groups + 1, isAfterMove = plan.moves }
+                group = { index = #plan.groups + 1, isAfterMove = plan.moves, place = place }
 
-                for _, field in ipairs(placeFields) do
-                    group[field] = effect[field]
+                for _, fields in ipairs({ placeFields, unitFields }) do
+                    for _, field in ipairs(fields) do
+                        group[field] = effect[field]
+                    end
+                end
+
+                -- One Shot Can Do Different Things To Different Units, And Any Of Them Takes It
+                if group.targetCount ~= nil then
+                    shots[place] = shots[place] or {}
+                    insert(shots[place], group)
+                    group.shot = shots[place]
                 end
 
                 groups[key] = group
@@ -85,9 +110,13 @@ function shared.GetPlan(effects)
                 plan.isForTarget = plan.isForTarget or group.on == 'target'
             end
 
-            table.insert(plan.effects, { effect = effect, group = group })
-        elseif effect.kind == 'move' and effect.condition == nil then
+            insert(plan.effects, { effect = effect, group = group })
+        elseif effect.kind == 'move' and effect.condition ~= nil then
+            NoteCondition(effect, plan.doubts)
+        elseif effect.kind == 'move' then
             plan.moves, plan.moveDelay = true, effect.delay
+        elseif effect.kind == 'sight' then
+            plan.isForSight = true
         elseif effect.kind == 'summon' then
             plan.summons = true
         end
@@ -153,8 +182,15 @@ local function GetFlightTime(group, distance)
     return CountSteps(max(0, distance - (group.impactDistance or 0)) / group.speed * 1000) * stepLength
 end
 
+-- Returns How Far From Its Middle Something Meets Units Of A Size That Flies In A Direction; The Game Moves A Square, Which Is Broader Where It Flies Askew, Although Many Are Made Smaller There
+local function GetFlyingReach(radius, size, directionX, directionY)
+    local across, along = abs(directionX), abs(directionY)
+
+    return (radius * max(across, along) + size) * (across + along)
+end
+
 -- Returns How Likely A Line Meets Somebody, When, How Far From Its Edge That Is Expected To Be, And How Far From Its Beginning
-local function MeetOnLine(group, shape, course)
+local function MeetOnLine(group, shape, course, noticedTime)
     local startX, startY, endX, endY = GetEnds(group, shape)
     local lengthX, lengthY = endX - startX, endY - startY
     local length = sqrt(lengthX * lengthX + lengthY * lengthY)
@@ -173,11 +209,13 @@ local function MeetOnLine(group, shape, course)
 
         along = (x - startX) * lengthX + (y - startY) * lengthY
         aside = abs((x - startX) * lengthY - (y - startY) * lengthX)
-        reach = group.radius + course.size
+        reach = group.radius
 
         if group.radiusAtStart ~= nil then
-            reach = group.radiusAtStart + (group.radius - group.radiusAtStart) * max(0, min(1, along / length)) + course.size
+            reach = group.radiusAtStart + (group.radius - group.radiusAtStart) * max(0, min(1, along / length))
         end
+
+        reach = group.speed ~= nil and GetFlyingReach(reach, course.size, lengthX, lengthY) or reach + course.size
 
         if round < rounds then
             -- What Flies Along The Line Touches Somebody Before It Is At The Same Height
@@ -185,13 +223,13 @@ local function MeetOnLine(group, shape, course)
         end
     end
 
-    local margin = min(reach - aside, along + course.size, length + course.size - along)
+    local chance = GetChance(course, time, noticedTime, startX - lengthX * course.size, startY - lengthY * course.size, reach, lengthX, lengthY, length + 2 * course.size)
 
-    return GetChance(course, margin, time, shape.noticedTime, true), time, margin, along
+    return chance, time, max(0, min(reach - aside, along + course.size, length + course.size - along)), along
 end
 
 -- Returns The Same For A Circle, Or For A Part Of One
-local function MeetInArea(group, shape, course)
+local function MeetInArea(group, shape, course, noticedTime)
     local time = shape.time + group.delay
 
     if group.radius == huge then
@@ -230,16 +268,17 @@ local function MeetInArea(group, shape, course)
         end
     end
 
-    local margin = group.radius + course.size - distance
+    local reach = group.radius + course.size
 
-    return GetChance(course, margin, time, shape.noticedTime), time, margin, distance
+    return GetChance(course, time, noticedTime, x, y, reach), time, max(0, reach - distance), distance
 end
 
--- Returns How Likely A Group Of Effects Meets Somebody Whom Nobody Stands In The Way Of, When, How Far From The Edge, And How Far From The Beginning
-local function Meet(group, shape, person)
-    if not IsFor(group, shape, person) then
-        return 0
-    elseif group.on == 'self' then
+-- Returns How Likely Somebody Is Met At The Place Of A Group Of Effects, When, How Far From The Edge, And How Far From The Beginning
+local function MeetAtPlace(group, shape, person)
+    -- Only Enemies Have A Reason To Turn Away
+    local noticedTime = person.canTurnAway and shape.noticedTime or nil
+
+    if group.on == 'self' then
         return 1, shape.time + group.delay, huge, 0
     elseif group.on == 'target' then
         local course = person.course
@@ -253,86 +292,115 @@ local function Meet(group, shape, person)
 
         return shape.targetChance, time, huge, 0
     elseif group.on == 'line' then
-        return MeetOnLine(group, shape, person.course)
+        return MeetOnLine(group, shape, person.course, noticedTime)
     end
 
-    return MeetInArea(group, shape, person.course)
+    return MeetInArea(group, shape, person.course, noticedTime)
 end
 
--- Lowers The Chances Of Whoever Has Others Before It, If The Effects Only Meet So Many Units
-local function ShareOut(group, shape, meetings)
-    local all, used = {}, 0
-
-    for _, meeting in ipairs(meetings) do
-        table.insert(all, meeting)
+-- Returns How A Group Of Effects Meets Somebody Whom Nobody Stands In The Way Of, Or Nothing If It Does Not
+local function Meet(group, shape, person)
+    if not IsFor(group, shape, person) then
+        return nil
     end
 
-    -- Creeps Take A Shot That Is Not For Heroes Alone
-    for _, other in ipairs(shape.context.others) do
-        local chance, _, _, distance = Meet(group, shape, other)
+    -- Most Abilities Do Several Things At One Place
+    local places = shape.meetings
+    local atPlace = places[group.place]
 
-        if chance > 0 then
-            table.insert(all, { chance = chance, distance = distance })
+    if atPlace == nil then
+        atPlace = {}
+        places[group.place] = atPlace
+    end
+
+    local meeting = atPlace[person]
+
+    if meeting == nil then
+        local chance, time, margin, distance = MeetAtPlace(group, shape, person)
+
+        meeting = chance > leastChance and { chance = chance, time = time, margin = margin, distance = distance } or false
+        atPlace[person] = meeting
+    end
+
+    return meeting or nil
+end
+
+-- Returns How Likely A Shot Is Still There For Each Of Those Whom It Can Meet, Which Others Before Them Can Have Taken
+local function ShareOut(group, shape, people)
+    local shares, all, sum = {}, {}, 0
+
+    for _, list in ipairs({ people, shape.context.others }) do
+        for _, person in ipairs(list) do
+            for _, part in ipairs(group.shot) do
+                local meeting = Meet(part, shape, person)
+
+                if meeting ~= nil then
+                    insert(all, { person = person, chance = meeting.chance, distance = meeting.distance })
+                    sum = sum + meeting.chance
+
+                    break
+                end
+            end
         end
+    end
+
+    if group.on ~= 'line' then
+        -- Nobody Knows Which Of Those Around It Is Chosen
+        for _, one in ipairs(all) do
+            shares[one.person] = min(1, group.targetCount / sum)
+        end
+
+        return shares
     end
 
     table.sort(all, function(first, second) return first.distance < second.distance end)
 
-    if group.on ~= 'line' then
-        for _, meeting in ipairs(all) do
-            used = used + meeting.chance
+    -- How Likely Each Number Of Units Has Been Met So Far
+    local numbers = { [0] = 1 }
+
+    for _, one in ipairs(all) do
+        local share = 0
+
+        for number = group.targetCount - 1, 0, -1 do
+            share = share + (numbers[number] or 0)
+            numbers[number] = (numbers[number] or 0) * (1 - one.chance) + (numbers[number - 1] or 0) * one.chance
         end
+
+        shares[one.person] = share
     end
 
-    for _, meeting in ipairs(all) do
-        local chance = meeting.chance
-
-        if group.on == 'line' then
-            meeting.chance = chance * max(0, 1 - used / group.targetCount)
-            used = used + chance
-        else
-            -- Nobody Knows Which Of Those Around It Is Chosen
-            meeting.chance = chance * min(1, group.targetCount / used)
-        end
-    end
+    return shares
 end
 
 -- Returns Whom A Use Of This Shape Meets, Each With How Likely Anything Does That Is Meant For It, And With The Meetings By The Numbers Of The Groups; What Comes Second Is How Many It Is Expected To Meet, Less The Allies That It Harms
 function shared.FindMet(plan, shape, people)
     local met, byPerson, count = {}, {}, 0
 
+    shape.meetings = {}
+
     for number, group in ipairs(plan.groups) do
-        local meetings = {}
+        local shares = group.shot ~= nil and ShareOut(group, shape, people) or nil
 
         for _, person in ipairs(people) do
-            local chance, time, margin, distance = Meet(group, shape, person)
+            local meeting = Meet(group, shape, person)
+            local chance = meeting ~= nil and meeting.chance * (shares ~= nil and shares[person] or 1) or 0
 
-            if chance > 0 then
-                table.insert(meetings, { person = person, chance = chance, time = time, margin = margin, distance = distance })
-            end
-        end
+            if chance > leastChance then
+                local one = byPerson[person]
 
-        if group.targetCount ~= nil then
-            ShareOut(group, shape, meetings)
-        end
+                if one == nil then
+                    one = { person = person, chance = 0, harm = 0, time = huge, chances = {}, meetings = {} }
+                    byPerson[person] = one
+                    insert(met, one)
+                end
 
-        for _, meeting in ipairs(meetings) do
-            local one = byPerson[meeting.person]
-
-            if one == nil and meeting.chance > 0 then
-                one = { person = meeting.person, chance = 0, harm = 0, time = huge, meetings = {} }
-                byPerson[meeting.person] = one
-                table.insert(met, one)
-            end
-
-            if meeting.chance > 0 then
-                one.meetings[number] = meeting
+                one.chances[number], one.meetings[number] = chance, meeting
                 one.time = min(one.time, meeting.time)
 
-                if one.person.isOwn and (group.on == 'area' or group.on == 'line') then
-                    one.harm = max(one.harm, meeting.chance)
+                if person.isOwn and (group.on == 'area' or group.on == 'line') then
+                    one.harm = max(one.harm, chance)
                 else
-                    one.chance = max(one.chance, meeting.chance)
+                    one.chance = max(one.chance, chance)
                 end
             end
         end
@@ -387,21 +455,22 @@ local function GetStay(person, margin, heldTime)
     return (person.isOwn or stride <= 0) and huge or heldTime + margin / stride * stepLength
 end
 
--- Returns How Often Somebody Gets An Amount That An Area Gives Only As Long As It Is There, Or Which Part Of It
-local function GetStayingFactor(effect, stay)
-    if effect.on == 'target' or effect.on == 'self' then
-        return 1
-    end
-
+-- Returns How Often Somebody Gets An Amount That An Area Gives Only As Long As It Is There, Or Which Part Of It, And Notes If Nobody Knows For How Long
+local function GetStayingFactor(effect, stay, doubts)
+    local isForPlace = effect.on ~= 'target' and effect.on ~= 'self'
     local duration = effect.duration or 0
     local areaDuration = not effect.isOnce and effect.areaDuration or nil
 
     if effect.isPerSecond then
-        local time = min(stay, areaDuration or effect.state == nil and duration > 0 and duration or huge)
+        local time = isForPlace and (areaDuration ~= nil or effect.state == nil) and min(stay, areaDuration or duration > 0 and duration or huge) or huge
 
-        -- Nobody Knows For How Long At All, So Only What Is Certain Counts
-        return (areaDuration ~= nil or effect.state == nil) and time < huge and time / 1000 or 1
-    elseif duration <= 0 then
+        if not isForPlace or areaDuration == nil then
+            doubts[effect.kind .. ',duration,removal'] = true
+        end
+
+        -- Where Nobody Knows For How Long At All, One Second Is All That Can Be Told
+        return time < huge and time / 1000 or 1
+    elseif not isForPlace or duration <= 0 then
         return 1
     elseif effect.state ~= nil then
         -- The State Goes On Without The Area, Which Begins It Anew As Long As Somebody Is There
@@ -434,7 +503,7 @@ function shared.DescribeHits(plan, shape, met, damageError, doubts)
 
     for _, one in ipairs(met) do
         local person, unit = one.person, one.person.unit
-        local hit = { unit = unit, typeName = unit:GetTypeName(), chance = max(one.chance, one.harm), time = one.time, movement = person.course.kind, isGuess = person.isGuess, damage = 0, healing = 0, disables = {}, effects = {}, possible = {} }
+        local hit = { unit = unit, typeName = unit:GetTypeName(), chance = max(one.chance, one.harm), time = one.time, movement = person.course.kind, isGuess = person.isGuess, isHarmed = one.harm > one.chance, damage = 0, healing = 0, disables = {}, effects = {}, possible = {} }
         -- Whoever Is Under A Stun Already Stays Until It Is Over
         local parts, heldTime = {}, max(0, person.course.freeTime - one.time)
         local deltaX, deltaY = person.course.x - shape.x, person.course.y - shape.y
@@ -449,11 +518,11 @@ function shared.DescribeHits(plan, shape, met, damageError, doubts)
 
                 -- What The Same State Has Done Already Does Not Come In Full Again
                 if isOpen or effect.isAgain then
-                    table.insert(hit.possible, effect)
-                    doubts[effect.kind .. ',condition,' .. (effect.condition or 'again'):gsub('%s+', '_')] = true
+                    insert(hit.possible, effect)
+                    NoteCondition(effect, doubts)
                 else
                     -- All Of This Counts For The Case That The Unit Is Met At All
-                    local weight = meeting.chance / hit.chance * (effect.chance or 1)
+                    local weight = one.chances[item.group.index] / hit.chance * (effect.chance or 1)
                     local amount, duration = GetAmount(effect, shape.context.user, unit, doubts), effect.duration or 0
                     local holds = effect.disables ~= nil and (effect.disables.stunned or effect.disables.immobilised)
 
@@ -466,9 +535,9 @@ function shared.DescribeHits(plan, shape, met, damageError, doubts)
                         heldTime = max(heldTime, duration)
                     end
 
-                    local factor = GetStayingFactor(effect, GetStay(person, meeting.margin, heldTime))
+                    local factor = GetStayingFactor(effect, GetStay(person, meeting.margin, heldTime), doubts)
 
-                    table.insert(hit.effects, effect)
+                    insert(hit.effects, effect)
 
                     if effect.kind == 'damage' then
                         hit.damage = hit.damage + weight * amount * GetPassingShare(effect.type, unit) * factor * (1 + damageError)
@@ -478,7 +547,7 @@ function shared.DescribeHits(plan, shape, met, damageError, doubts)
 
                     for disable in pairs(effect.disables or {}) do
                         parts[disable] = parts[disable] or {}
-                        table.insert(parts[disable], { start = meeting.time, finish = meeting.time + duration, weight = weight })
+                        insert(parts[disable], { start = meeting.time, finish = meeting.time + duration, weight = weight })
                     end
                 end
             end
@@ -490,13 +559,15 @@ function shared.DescribeHits(plan, shape, met, damageError, doubts)
 
         -- Nobody Can Be Healed Beyond Its Full Health
         hit.healing = min(hit.healing, unit:GetMaxHealth() - unit:GetHealth())
-        table.insert(hits, hit)
+        insert(hits, hit)
     end
 
     -- Whoever The Use Is For Comes First, And The Hero Itself Last
     table.sort(hits, function(first, second)
         if (first.unit == shape.context.user) ~= (second.unit == shape.context.user) then
             return second.unit == shape.context.user
+        elseif first.isHarmed ~= second.isHarmed then
+            return second.isHarmed
         elseif first.chance ~= second.chance then
             return first.chance > second.chance
         end

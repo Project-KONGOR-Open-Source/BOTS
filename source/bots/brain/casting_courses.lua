@@ -5,15 +5,18 @@ local shared = object.casting.shared
 
 local stepLength = object.attack.stepLength
 
-local abs, asin, exp, huge, max, min, pi, sqrt = math.abs, math.asin, math.exp, math.huge, math.max, math.min, math.pi, math.sqrt
+local abs, acos, asin, exp, huge, max, min, pi, sqrt = math.abs, math.acos, math.asin, math.exp, math.huge, math.max, math.min, math.pi, math.sqrt
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, heroes, alive = 0x01, 0x04, 0x20
 
 local everywhere = Vector3.Create()
 
--- After This Time, In Milliseconds, About A Third Of Those Who Walk Have Not Turned Yet
-local straightTime = 500
+-- After These Times, In Milliseconds, About A Third Of Those Who Walk Have Not Turned Yet, And Of Those Who Stand Have Not Left
+local walkingTime, standingTime = 450, 7500
+
+-- Where Whoever Has Done Something Else Can Be: In A Circle Of This Size Around A Place This Far On Its Way, Both As Parts Of What It Could Have Walked
+local strayingSize, strayingShift = 0.85, 0.3
 
 -- How Long It Takes Somebody To Do Something About What It Sees, In Milliseconds
 local reactionTime = 300
@@ -56,7 +59,7 @@ local function GetRemainingHold(unit)
     return longest
 end
 
--- Returns How A Unit Is Expected To Go On: Where It Is, How Far It Walks In A Step, How Far It Could Walk In One, And From When On, As It Was Seen At "time"; "kind" Says What Tells So
+-- Returns How A Unit Is Expected To Go On: Where It Is, How Far It Walks In A Step, How Far It Could Walk In One, And From When On, As It Was Seen At "time"; "kind" Says What Tells So, And "isCreep" That It Is No Hero
 function shared.GetCourse(unit)
     local courses, time = GetPresent().courses, present.time
     local course = courses[unit]
@@ -67,7 +70,7 @@ function shared.GetCourse(unit)
 
     local position, stride, state = unit:GetPosition(), unit:GetMoveSpeed() * stepLength / 1000, unit:GetActionState()
 
-    course = { x = position.x, y = position.y, stepX = 0, stepY = 0, stride = stride, time = time, freeTime = time, size = unit:GetBoundsRadius(), kind = 'stands' }
+    course = { x = position.x, y = position.y, stepX = 0, stepY = 0, stride = stride, time = time, freeTime = time, size = unit:GetBoundsRadius(), kind = 'stands', isCreep = not unit:IsHero() }
     courses[unit] = course
 
     if unit:IsStunned() or unit:IsImmobilized() then
@@ -103,31 +106,66 @@ function shared.Expect(course, time)
     return course.x + course.stepX * steps, course.y + course.stepY * steps
 end
 
--- Returns How Likely A Unit Is Still No Farther Than "margin" From Where It Is Expected At This Time, Or From A Line Through That Place
--- Somebody Who Walks Turns Now And Then For Reasons Of Its Own, And After That, It Rather Comes Back Than Goes On; How Often It Is Met Then Was Measured On Bots On Their Lanes; Who Stands Hardly Ever Leaves
--- Somebody Who Has Noticed What Comes Can Be Anywhere That It Can Reach Until Then, So The Chance Is The Share Of That Which Is Covered, By A Strip Across It Or By A Circle; Nobody Turns Away From What It Has Not Noticed
-function shared.GetChance(course, margin, time, noticedTime, isStrip)
-    if margin <= 0 then
+-- Returns The Part Of A Circle That Lies In Another One, Whose Middle Is So Far Away; A Circle Without A Size Is A Place, Which Lies In It Or Not
+function shared.GetShareInCircle(size, distance, reach)
+    if distance >= reach + size then
+        return 0
+    elseif distance <= abs(reach - size) then
+        return reach >= size and 1 or reach * reach / (size * size)
+    end
+
+    -- The Line Through Both Places Where The Circles Cross Parts What They Share Into A Piece Of Each
+    local near = (distance * distance + size * size - reach * reach) / (2 * distance)
+    local far, half = distance - near, sqrt(max(0, size * size - near * near))
+
+    return (size * size * acos(max(-1, min(1, near / size))) + reach * reach * acos(max(-1, min(1, far / reach))) - distance * half) / (pi * size * size)
+end
+
+-- Returns The Part Of A Circle That Lies Between Two Edges, Of Which Each Is So Far From Its Middle, Or Below Zero If The Middle Is Beyond It
+function shared.GetShareBetween(size, first, second)
+    if first >= size and second >= size then
+        return 1
+    elseif first <= -size or second <= -size or size <= 0 then
         return 0
     end
 
-    local chance = 1
+    first, second = min(1, first / size), min(1, second / size)
 
-    if course.kind == 'walks' and time > course.time then
-        local straight = exp((course.time - time) / straightTime)
-        local share = min(1, margin / max(1, course.stride * (time - course.time) / stepLength))
+    return (asin(first) + first * sqrt(1 - first * first) + asin(second) + second * sqrt(1 - second * second)) / pi
+end
 
-        chance = straight + (1 - straight) * (isStrip and share or share ^ 3)
+local GetShareInCircle, GetShareBetween = shared.GetShareInCircle, shared.GetShareBetween
+
+-- Returns The Part Of A Circle Around A Place That Is Met, By Another Circle Or, With A Direction, By A Line That Begins There
+local function GetShare(placeX, placeY, size, x, y, reach, directionX, directionY, length)
+    local deltaX, deltaY = placeX - x, placeY - y
+
+    if directionX == nil then
+        return GetShareInCircle(size, sqrt(deltaX * deltaX + deltaY * deltaY), reach)
     end
 
-    if noticedTime ~= nil then
-        local way = course.stride * (time - max(noticedTime + reactionTime, course.freeTime)) / stepLength
+    local along, aside = deltaX * directionX + deltaY * directionY, deltaX * directionY - deltaY * directionX
 
-        if way > margin then
-            local share = margin / way
+    return GetShareBetween(size, reach - aside, reach + aside) * GetShareBetween(size, along, length - along)
+end
 
-            chance = min(chance, isStrip and 2 / pi * (asin(share) + share * sqrt(1 - share * share)) or share * share)
-        end
+-- Returns How Likely A Unit Is Met At A Time By What Reaches So Far From A Place, Or, With A Direction, From A Line That Begins There
+-- Somebody Who Walks Turns Now And Then For Reasons Of Its Own, And After That, It Rather Comes Back Than Goes On; How Often It Is Met Then Was Measured On Bots On Their Lanes; Creeps Go On As They Do
+-- Somebody Who Has Noticed What Comes Can Be Anywhere That It Can Reach Until Then, So The Chance Is The Share Of That Which Is Covered; Nobody Turns Away From What It Has Not Noticed
+function shared.GetChance(course, time, noticedTime, x, y, reach, directionX, directionY, length)
+    local placeX, placeY = shared.Expect(course, time)
+    local chance, since = GetShare(placeX, placeY, 0, x, y, reach, directionX, directionY, length), time - max(course.time, course.freeTime)
+
+    if since > 0 and course.stride > 0 and not course.isCreep then
+        local straight, way = exp(-since / (course.kind == 'walks' and walkingTime or standingTime)), course.stride * since / stepLength
+
+        chance = straight * chance + (1 - straight) * GetShare(course.x + (placeX - course.x) * strayingShift, course.y + (placeY - course.y) * strayingShift, way * strayingSize, x, y, reach, directionX, directionY, length)
+    end
+
+    local timeToLeave = noticedTime ~= nil and time - max(noticedTime + reactionTime, course.freeTime) or 0
+
+    if timeToLeave > 0 then
+        chance = min(chance, GetShare(placeX, placeY, course.stride * timeToLeave / stepLength, x, y, reach, directionX, directionY, length))
     end
 
     return chance
@@ -149,7 +187,7 @@ local function IsNight(user)
     return abs(range - GetSightRange(typeName, true)) < abs(range - GetSightRange(typeName, false))
 end
 
--- Returns Whether The Enemies Whom The Bot Sees Would See The Hero At Its Place, And So What It Does There
+-- Returns Whether The Enemies Whom The Bot Sees Would See The Hero At Its Place, And So What It Does There; The Scene Can Be A Step Old, So Some Of Them Can Have Gone Out Of Sight Since
 function shared.IsWatched(user)
     local current = GetPresent()
 
@@ -166,7 +204,7 @@ function shared.IsWatched(user)
             local range = GetSightRange(actor.typeName, isNight)
             local isNear = (actor.startX - position.x) ^ 2 + (actor.startY - position.y) ^ 2 <= range * range
 
-            if isNear and HoN.WouldSee(actor.unit:GetPosition(), range, { position })[1] then
+            if isNear and HoN.WouldSee(Vector3.Create(actor.startX, actor.startY), range, { position })[1] then
                 current.isWatched = true
 
                 break
@@ -207,15 +245,15 @@ local function IsGuess(unit)
     return memory.guessTime > 0 and HoN.GetGameTime() - memory.guessTime <= longestCopy
 end
 
--- Returns The Heroes In Sight, Each With Its Side, Its Course, What It Is Protected From, And Whether The Team Only Guesses That It Is The Hero, Without Those That Are Known To Be Copies
+-- Returns The Heroes In Sight, Each With Its Side, Its Course, What It Is Protected From, Whether It Would Turn Away, And Whether The Team Only Guesses That It Is The Hero; Those That Are Known To Be Copies Come In A Second List
 function shared.GetHeroes()
     local current = GetPresent()
 
     if current.heroes ~= nil then
-        return current.heroes
+        return current.heroes, current.copies
     end
 
-    current.heroes = {}
+    current.heroes, current.copies = {}, {}
 
     local ownHeroes = HoN.GetHeroes(object:GetTeam())
 
@@ -223,27 +261,29 @@ function shared.GetHeroes()
         local isOwn = unit:GetTeam() == object:GetTeam()
         local isCopy = isOwn and ownHeroes[unit:GetUniqueID()] == nil or shared.IsKnownCopy(unit)
 
-        if not isCopy and unit:GetPosition() ~= nil then
-            table.insert(current.heroes, {
+        if unit:GetPosition() ~= nil then
+            table.insert(isCopy and current.copies or current.heroes, {
                 unit = unit,
                 isOwn = isOwn,
                 course = shared.GetCourse(unit),
+                canTurnAway = not isOwn,
                 isInvulnerable = unit:IsInvulnerable(),
                 isMagicImmune = unit:IsMagicImmune(),
                 isPhysicalImmune = unit:IsPhysicalImmune(),
-                isGuess = not isOwn and IsGuess(unit)
+                isGuess = not isOwn and not isCopy and IsGuess(unit)
             })
         end
     end
 
-    return current.heroes
+    return current.heroes, current.copies
 end
 
--- Returns The Creeps And Other Units In Sight That Are No Heroes, Who Can Stand In The Way Of A Shot
-function shared.GetOthers(position, radius)
-    local others = {}
+-- Returns Who Else In Sight Can Stand In The Way Of A Shot: The Copies Of Heroes, And, Unless It Is For Heroes Alone, Creeps And Other Units
+function shared.GetOthers(position, radius, isForHeroesOnly)
+    local _, copies = shared.GetHeroes()
+    local others = { unpack(copies) }
 
-    for _, unit in pairs(HoN.GetUnitsInRadius(position, radius, units + alive)) do
+    for _, unit in pairs(isForHeroesOnly and {} or HoN.GetUnitsInRadius(position, radius, units + alive)) do
         if not unit:IsHero() and unit:GetPosition() ~= nil then
             table.insert(others, { unit = unit, isOwn = unit:GetTeam() == object:GetTeam(), course = shared.GetCourse(unit) })
         end

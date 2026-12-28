@@ -141,7 +141,14 @@ local function Order(use)
         elseif way == 'unit' then
             GetOrder(context, 'Entity')(object, ability, use.target)
         else
-            object:OrderAbilityEntityVector(ability, use.target, use.direction * max(making.length, shortestDelta) + levels.GetDistanceError(making.act))
+            local directionX, directionY, length = making.Aim(context)
+
+            if directionX == nil then
+                return 'noAim'
+            end
+
+            use.direction = Vector3.Create(directionX, directionY)
+            object:OrderAbilityEntityVector(ability, use.target, use.direction * max(length, shortestDelta) + levels.GetDistanceError(making.act))
         end
     else
         local x, y, directionX, directionY, length = making.Aim(context)

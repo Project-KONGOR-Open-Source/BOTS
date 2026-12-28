@@ -7,6 +7,7 @@
 --     "notByUse"      All That Is Known Of It Comes By Itself, With An Attack, Or With A Hit, And Not From Its Use
 --     "noKnownEffect" Nothing Is Known That Its Use Does To Anybody, And "knowledge.lua" Has What It Could Not Read
 --     "notForHeroes"  It Can Be Used On A Unit, But On No Hero
+--     "onlySight"     It Shows A Place, But Does Nothing To Anybody
 --     "nobodyInReach" It Could Be Used, But Would Meet Nobody Whom It Is For
 --     What Keeps The Hero From It, As "casting_orders.lua" Tells
 --
@@ -18,7 +19,7 @@
 --     direction       Of A Line That Does Not Begin At The Hero, As A Vector Of The Length 1
 --     isOff           TRUE If It Switches Something Off
 --     impactTime      When It Meets The First Of Those In "hits", On The Clock Of "HoN.GetGameTime", Or When It Takes Effect If It Meets Nobody
---     hits            Whom It Meets, The Most Likely First And The Hero Itself Last
+--     hits            Whom It Meets, The Most Likely First, Then Those Whom It Harms By The Way, And The Hero Itself Last
 --     cost            In Mana
 --     goal            Where The Hero Is Afterwards, If The Use Moves It, Or A Building Beside Which It Is Then
 --     summons         TRUE If Somebody Comes To Help, Whose Attacks Nobody Has Counted
@@ -42,6 +43,7 @@
 --     distance        From The Hero
 --     movement        How The Unit Is Expected To Go On, Because It "walks", "stands", "swings", "casts", Or Is "held"
 --     isGuess         TRUE If The Unit Can Be A Copy Of The Hero That The Team Takes It For
+--     isHarmed        TRUE For One Of The Hero's Own Team Whom The Use Does Rather Harm Than Good, Which The Order Of The Uses Counts Against It, And Nothing Else
 --
 -- "Cast" Is Called In Every Frame With The Same Use Until It Is Over, As "casting_orders.lua" Tells
 -- "Describe" Returns A Use As One Line For The Journal
@@ -155,7 +157,8 @@ local function Prepare(ability)
     context.range, context.rangeBuffer, context.minimumRange = ability:GetRange(), ability:GetRangeBuffer(), ability:GetMinRange()
     context.forcedRange = ability:GetForceMaxRange() and context.range or ability:GetForceRange()
     context.isChannelled, context.isDeferred = ability:GetIsChanneling(), ability:GetDeferChannelImpact()
-    context.turns, context.needsSight = not ability:GetNoTurnToTarget(), ability:GetNeedVision()
+    context.countsWay, context.reachesAll, context.reachesAnyPlace = ability:GetUsePathForRange(), ability:GetAllowOutOfRangeCast(), ability:GetAllowOutOfRangeCastOnPosition()
+    context.turns, context.needsSight, context.userSize = not ability:GetNoTurnToTarget(), ability:GetNeedVision(), context.user:GetBoundsRadius()
 
     return context
 end
@@ -165,7 +168,6 @@ local function LookAround(context)
     local plan, user = context.plan, context.user
 
     context.isNoticed = shared.IsWatched(user)
-    context.userSize = user:GetBoundsRadius()
     context.people, context.wanted, context.others = {}, {}, {}
 
     -- What Decides Where To Aim
@@ -178,8 +180,8 @@ local function LookAround(context)
             context.mainGroup = group
         end
 
-        if group.targetCount ~= nil and not context.isForHeroesOnly then
-            context.others = shared.GetOthers(user:GetPosition(), max(context.range, group.length or 0) + (group.radius or 0))
+        if group.targetCount ~= nil then
+            context.others = shared.GetOthers(user:GetPosition(), max(context.range, group.length or 0) + (group.radius or 0), context.isForHeroesOnly)
         end
     end
 
@@ -213,9 +215,17 @@ end
 
 -- Returns Whether A Use Does Anything That Somebody Could Want
 local function IsOfUse(context, use)
-    if use.isOff or use.isWayHome or use.count > 0 then
+    if use.isOff or use.isWayHome then
         return true
-    elseif not shared.MeetsNobodyElse(use) then
+    end
+
+    for _, one in ipairs(use.met) do
+        if not one.person.isUser and one.chance > one.harm then
+            return true
+        end
+    end
+
+    if not shared.MeetsNobodyElse(use) then
         return false
     end
 
@@ -287,16 +297,21 @@ end
 local function Complete(context, use)
     local shape, ability, plan = use.shape, context.ability, context.plan
     local doubts, meant = {}, {}
+
+    for doubt in pairs(plan.doubts) do
+        doubts[doubt] = true
+    end
+
     local firstPerson = use.people ~= nil and use.people[1] or nil
 
     -- The Same Act Is Weighed In Many Frames, And Must Not Get Another Error Each Time
     local act = context.typeName .. ' ' .. (firstPerson ~= nil and firstPerson.unit:GetTypeName() or use.way)
     local hits = shared.DescribeHits(plan, shape, use.met, levels.GetDamageError(act), doubts)
 
-    -- A Use On A Unit Is Meant For That One, The Way Home For Nobody Else, And Any Other For All Whom It Meets Besides The Hero Itself
-    for _, one in ipairs((use.target ~= nil or use.isWayHome) and {} or hits) do
-        if one.unit ~= context.user then
-            insert(meant, one.unit)
+    -- A Use On A Unit Is Meant For That One, The Way Home For Nobody Else, And Any Other For All Whom It Meets, Besides The Hero Itself And Those Whom It Only Harms By The Way
+    for _, one in ipairs((use.target ~= nil or use.isWayHome) and {} or use.met) do
+        if not one.person.isUser and one.chance > one.harm then
+            insert(meant, one.person.unit)
         end
     end
 
@@ -328,7 +343,7 @@ local function Complete(context, use)
         isNoticed = context.isNoticed,
         unread = context.unread,
         doubts = names,
-        making = { context = context, act = act, meant = meant, targetName = use.target ~= nil and use.target:GetTypeName() or nil, length = use.length, Aim = use.Aim }
+        making = { context = context, act = act, meant = meant, targetName = use.target ~= nil and use.target:GetTypeName() or nil, Aim = use.Aim }
     }
 end
 
@@ -345,7 +360,7 @@ function casting.FindUses(ability)
     if context.way == 'unit' and context.isForNoHero then
         return {}, 'notForHeroes'
     elseif #plan.effects == 0 and #plan.later == 0 and not plan.moves and not plan.summons then
-        return {}, plan.hasTriggers and 'notByUse' or 'noKnownEffect'
+        return {}, plan.hasTriggers and 'notByUse' or plan.isForSight and 'onlySight' or 'noKnownEffect'
     end
 
     LookAround(context)
