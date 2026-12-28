@@ -105,10 +105,20 @@ local function IsSwinging(unit)
     return timing ~= nil and timing.impactTime ~= nil
 end
 
--- Lets A Unit Attack Another One, And Waits Until It Swings
+-- Lets A Unit Attack Another One, And Waits Until It Swings; Its Team May Not See The Other One Yet When Both Have Just Been Put There, And Then The Order Comes To Nothing
+local function StartAttackOnceSeen(attacker, attackerID, targetID)
+    WaitFor('the swing', 5, function()
+        if attacker:GetAttackTarget() == nil then
+            Testing.OrderAttack(attackerID, targetID)
+        end
+
+        return IsSwinging(attacker)
+    end)
+end
+
+-- The Same, And The Bot Looks At It At Once
 local function StartAttack(attacker, attackerID, targetID)
-    Testing.OrderAttack(attackerID, targetID)
-    WaitFor('the swing', 5, function() return IsSwinging(attacker) end)
+    StartAttackOnceSeen(attacker, attackerID, targetID)
     object.forecast.Look()
 end
 
@@ -124,17 +134,6 @@ local function WalkToAttack(walker, walkerID, targetID)
         return Vector3.Distance2D(walker:GetPosition(), start) > 50
     end)
     object.forecast.Look()
-end
-
--- Lets A Creep Attack Another One, And Waits Until It Swings; Its Team May Not See The Other One Yet When Both Have Just Been Put There, And Then The Order Comes To Nothing
-local function StartAttackOnceSeen(attacker, attackerID, targetID)
-    WaitFor('the swing', 5, function()
-        if attacker:GetAttackTarget() == nil then
-            Testing.OrderAttack(attackerID, targetID)
-        end
-
-        return IsSwinging(attacker)
-    end)
 end
 
 -- Has A Creep Attack Its Way To A Place, As Those Of A Lane Do, Since Only Then It Chooses Another Target By Itself, And Waits Until It Swings At The First One
