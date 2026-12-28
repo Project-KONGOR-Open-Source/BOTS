@@ -105,7 +105,7 @@ local function FindTower(place)
     return nearest
 end
 
-local function GetNearestTree(position, exceptedTree)
+local function GrowTreesAndFindNearest(position, exceptedTree)
     local nearest, nearestDistance = nil, math.huge
 
     -- An Earlier Check Can Have Used Up The Trees Nearby
@@ -197,7 +197,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Uses_An_Item_At_A_Tree_In_Time()
     local hero, heroID
-    local tree = GetNearestTree(arena)
+    local tree = GrowTreesAndFindNearest(arena)
     local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 400
 
     hero, heroID = PutHero(place, { 'Item_RunesOfTheBlight' })
@@ -253,7 +253,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Does_Not_Use_An_Item_Again_While_It_Works()
     local UseItem = object.health.UseItem
-    local tree = GetNearestTree(arena)
+    local tree = GrowTreesAndFindNearest(arena)
     local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 300
 
     for _, case in ipairs { { itemName = 'Item_RunesOfTheBlight', stateName = 'State_RunesOfTheBlight' }, { itemName = 'Item_HealthPotion', stateName = 'State_HealthPotion' } } do
@@ -294,7 +294,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Leaves_A_Tree_Alone_Where_It_Would_Die()
     local tree, place
-    local usedTree, nearestDistance = GetNearestTree(arena), math.huge
+    local usedTree, nearestDistance = GrowTreesAndFindNearest(arena), math.huge
 
     -- The Nearest Place From Where The Hero Finds One Tree And No Other, Which Is Not The Tree That Another Check Uses Up
     for _, eachTree in pairs(HoN.GetTreesInRadius(arena, 5000)) do
@@ -384,7 +384,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Tree_Can_Disappear_On_The_Way()
     local OrderItemEntity = object.OrderItemEntity
-    local tree = GetNearestTree(arena)
+    local tree = GrowTreesAndFindNearest(arena)
     local isGone = false
 
     -- A Tree That Somebody Fells Has No Position Any More
@@ -413,7 +413,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Choice_Of_An_Item_Can_Come_To_Nothing()
     local OrderItemEntity = object.OrderItemEntity
-    local tree = GetNearestTree(arena)
+    local tree = GrowTreesAndFindNearest(arena)
     local isGone, isChosen, isBusy = false, false, true
     local fellableTree = { GetPosition = function() return not isGone and tree:GetPosition() or nil end, IsValid = function() return true end }
     local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 450
@@ -464,7 +464,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Tree_Out_Of_Reach_Is_Given_Up()
     -- The Bot Never Tries This Tree Again, And Other Checks Need The Nearest One
-    local tree = GetNearestTree(arena, GetNearestTree(arena))
+    local tree = GrowTreesAndFindNearest(arena, GrowTreesAndFindNearest(arena))
     local hero, heroID = PutHero(tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 450, { 'Item_RunesOfTheBlight' })
 
     local function IsUsingItem()
