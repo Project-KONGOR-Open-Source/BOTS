@@ -194,7 +194,7 @@ end
 
 -- Returns Whether The Hero Has Got Another Order Since That For A Use, From Which On Nothing That It Does Has To Be This Use
 local function IsReplaced(use)
-    return orders.count ~= use.making.order
+    return orders.GetCount(use.making.context.user) ~= use.making.order
 end
 
 -- Returns Whether The Hero Channels This Very Use: Every Order That Counts Breaks Off What Was Channelled Before, But The Next Channel Can Follow Without A Step Between
@@ -378,7 +378,7 @@ function casting.Cast(use)
 
     -- Some Are Used A Second Time While Their Cooldown Runs
     making.hadCooldown, making.charges = shared.GetCooldown(use.ability) > 0, use.ability:GetCharges()
-    making.order, making.earliestTime, making.latestTime = orders.count, now, GetLatestTime(use, now)
+    making.order, making.earliestTime, making.latestTime = orders.GetCount(making.context.user), now, GetLatestTime(use, now)
     making.leavesAlone = orders.LeavesAlone(use.ability)
 
     local _, isWindingUp, isTooLate = GetActivity(making.context.user)

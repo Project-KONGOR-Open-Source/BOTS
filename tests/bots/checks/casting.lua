@@ -1514,10 +1514,10 @@ function checks.Only_What_Breaks_Off_A_Channel_Ends_Its_Use()
         local wasOn, count = other:IsAutoCasting()
         local ending, reason = Follow(own, StartUse(own, used), function(step)
             if step == otherStep then
-                count = object.orders.count
+                count = object.orders.GetCount(own.hero)
                 Expect('whether the other can be used in the middle' .. what, other:CanActivate(), true)
                 object.orders.Give(otherName:find('^Item') and 'OrderItem' or 'OrderAbility', other)
-                count = object.orders.count - count
+                count = object.orders.GetCount(own.hero) - count
             end
         end)
 
@@ -1529,6 +1529,29 @@ function checks.Only_What_Breaks_Off_A_Channel_Ends_Its_Use()
             WaitFor(otherName .. ' to be used in the middle' .. what, 1, function() return other:IsAutoCasting() ~= wasOn or not other:CanActivate() end)
         end
     end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.An_Order_To_Another_Unit_Ends_No_Use()
+    local own, enemies = Begin('Hero_Frosty')
+    local creatureID = Testing.SpawnUnit('Creep_LegionMelee', own.bot:GetPlayerID(), object:GetTeam(), arena.x - 200, arena.y)
+
+    Meet(enemies, { At(200, 0) })
+
+    local creature = WaitFor('the creature to be there', 1, function()
+        for _, unit in pairs(HoN.GetUnitsInRadius(At(-200, 0), 100, creeps + alive)) do
+            return unit
+        end
+    end)
+    local ending, reason = Follow(own, StartUse(own, FindAbility(own, 'Ability_Frosty4')), function(step)
+        if step == 20 then
+            object.orders.Give('OrderPosition', creature, 'Move', At(-600, 0))
+        end
+    end)
+
+    Expect('how a use ends when another unit gets an order meanwhile', ending .. ' ' .. tostring(reason), 'done nil')
+    Expect('whether the other unit has carried it out', creature:GetPosition().x < arena.x - 300, true)
+    Testing.Delete(creatureID)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
