@@ -342,11 +342,6 @@ local function Watch(use, now)
     elseif isChannelling or not isTooLate and (isRunning or isWindingUp) or now - making.orderedTime <= stepLength then
         -- The Game Takes A Step To Begin
         return 'casting'
-    elseif activity == nil and not making.isIdle then
-        -- Between Two Orders There Is A Step Without Any
-        making.isIdle = true
-
-        return 'casting'
     end
 
     return Finish(use, 'failed', GetReasonOfEnd(use, activity) or 'ended')
