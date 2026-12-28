@@ -12,7 +12,7 @@ local units, buildings, alive = 0x01, 0x02, 0x20
 local rounding = 0.5
 
 -- How Far The Middle Of A Forecast May Be Off On Average, Three Seconds Ahead, As A Share Of An Average Hit
-local largestError = 0.375
+local largestError = 0.35
 
 -- Even Ground Without Trees, Away From The Lanes And From The Camps Of The Jungle, With Room To The East, Where Nobody Disturbs A Duel
 local arena = Vector3.Create(11700, 6300)
