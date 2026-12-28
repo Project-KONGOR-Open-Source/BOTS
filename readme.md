@@ -77,7 +77,7 @@ The report has four parts:
 - **`Bots.csv`** has a row for each bot in each match, whatever its result. The columns that end in `InFirstTen` cover the first ten minutes, or all of a match that was shorter. The gold is left out when a match has no winner, because the match server writes part of it only at the end.
 - **`Lanes.csv`** has a row for each side on each lane of each match. It says how many creeps of both sides died on the lane, and how many of them the side last hit and denied. The percentage is both of these together. Creeps that belong to no lane are left out.
 
-A denied creep counts as a deny only. The game's own statistics count it as a creep kill too, so add the last hits and the denies before you compare the two.
+A denied creep counts as a deny only. The statistics that a match server stores after a match count it as a creep kill too, so add the last hits and the denies before you compare the two. During a match, `Unit:GetCreepKills()` leaves the denied creeps out.
 
 The `servers` folder beside the report holds everything the match servers wrote, including the logs that explain why one failed. Delete it when you no longer need it, because it is far larger than the report. In 20 minutes of a match, two full teams with the new brain fill about 7 megabytes, so a night with several hundred matches fills a few gigabytes. The report is written again after every match, so you can read it while the run goes on. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
 
