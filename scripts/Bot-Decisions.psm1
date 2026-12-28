@@ -1480,6 +1480,11 @@ function Get-Scene {
     }
 
     foreach ($subject in 'creep', 'place', 'health', 'way') {
+        # As In The Story, What A Hero Decided Long Ago About Its Place Or Its Health Gives No Reason Any More
+        if ($subject -in 'place', 'health' -and $decisions[$subject].Time -lt $picture.Time - $reasonLifetime) {
+            continue
+        }
+
         if ($decisions[$subject] -and ($subject -ne 'creep' -or $isPlanTold) -and ($subject -ne 'way' -or $decisions.health.Choice -in 'home', 'flee')) {
             $sentence = Get-DecisionSentence -Match $Match -Player $Player -Decision $decisions[$subject]
             $isSwaying = $subject -ne 'creep' -and (Test-Swaying -Match $Match -Player $Player -Subject $subject -Time $picture.Time)
