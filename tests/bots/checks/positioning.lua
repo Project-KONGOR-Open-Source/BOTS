@@ -117,7 +117,12 @@ end
 
 -- Puts The Hero Where A Creep Of The Jungle That Stands At A Place Just Notices It, And Waits Until The Bot Knows That The Creep Comes
 local function LureCreep(hero, creep, post)
-    Testing.SetPosition(GetHeroID(object), post.x - GetNoticingReach(creep, hero) + 20, post.y)
+    local reach, lookCount = GetNoticingReach(creep, hero), object.positioning.GetLookCount()
+
+    -- The Bot Has To See The Creep Before It Can Tell That The Creep Walks, Which Would Take Too Long Once The Creep Is On Its Way
+    Testing.SetPosition(GetHeroID(object), post.x - reach - 100, post.y)
+    WaitFor('the bot to see the creep in its camp', 5, function() return creep:GetHealth() ~= nil and object.positioning.GetLookCount() > lookCount + 1 end)
+    Testing.SetPosition(GetHeroID(object), post.x - reach + 20, post.y)
     WaitFor('the creep to notice the hero', 2, function() return creep:GetHealth() ~= nil and Vector3.Distance2D(creep:GetPosition(), post) > 10 end)
     WaitFor('the hero to notice the creep', 0.5, function() return object.positioning.IsChased() end)
 end
