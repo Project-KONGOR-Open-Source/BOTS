@@ -81,7 +81,24 @@ A denied creep counts as a deny only. The game's own statistics count it as a cr
 
 The `servers` folder beside the report holds everything the match servers wrote, including the logs that explain why one failed. Delete it when you no longer need it, because it is far larger than the report. In 20 minutes of a match, two full teams with the new brain fill about 7 megabytes, so a night with several hundred matches fills a few gigabytes. The report is written again after every match, so you can read it while the run goes on. A file that another program keeps locked is written after a later match instead, so close it before the run ends.
 
-Stop a run with Ctrl+C, which ends its match servers too, and keeps the report of the matches that were over. If you close the window instead, the match servers go on unseen. Each ends by itself once it has run for some minutes longer than `-MinuteLimit` says, by the clock of the computer. To be rid of them sooner, end the processes named `hon`, except those of a game or a match server of your own.
+Stop a run with Ctrl+C, which ends its match servers too, and keeps the report of the matches that were over. If you close the window instead, the match servers go on unseen. Each ends by itself once it has run for some minutes longer than `-MinuteLimit` says, by the clock of the computer. To be rid of them sooner, end the processes named `hon` that have `bot_matches.cfg` in their command line. All others belong to a game or to a match server of your own.
+
+### The Gold Standard
+
+Bots with the new brain have to take nearly every creep of a lane at the highest level. `tests/bots/gold_standard.psd1` holds how many, and which bots play against each other to show it. This tool plays these matches and counts the creeps:
+
+```powershell
+# In The Context Of The Repository Root
+pwsh ./scripts/Play-Gold-Standard.ps1 -MatchServerPath <folder> -Matches 20
+```
+
+It ends with `Passed` or `Failed`, and exits with 0 only when the bots have passed. Before that, it says which share of the creeps the bots took and how large the standard error of this share is, and how many creeps a bot last hit and denied in a match. When it adds that the share is close to the mark, chance can have decided the outcome, and only more matches tell more. The smallest number, which is also the default, shows soon whether a change has broken something. To prove that the mark is reached, play ten times as many.
+
+- **`-Matches`** has to be a multiple of the smallest number, so that all pairs of bots play equally often, and on both sides.
+- **`-Parallel`** and **`-ReportPath`** work as in the tool above, but each match has a folder with a report of its own. **`-StartPort`** does too, but every match has two ports of its own, whether or not it runs at the same time as another.
+- **`-CountPath`** plays nothing, and counts the matches again whose reports are in a folder. To count several runs together, move their folders into one.
+
+It copies the scripts and the bots in `tests/bots/definitions/` to the match server, and takes the copy away again, as the tool in the next section does.
 
 ## Checking The New Brain
 
@@ -241,7 +258,7 @@ Pull requests to this repository are welcome. [`agents.md`](agents.md) holds the
 ```
 scripts/    The tools for trying the bots on a match server, for measuring how well they play, for checking the new brain, and for finding out why a bot did something
 source/     What ships with the game, laid out as in the game's resources: the bots, and their string tables
-tests/      The checks of the new brain and the bots they play with, laid out like "source"
+tests/      The checks of the new brain, the bots they play with, and the gold standard, laid out like "source"
 ```
 
 `.pull-requests-backup/` keeps pull requests of the original repository, as saved web pages.

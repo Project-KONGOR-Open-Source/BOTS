@@ -1,0 +1,168 @@
+# Plays The Matches Of The Gold Standard, Which "tests/bots/gold_standard.psd1" Describes, And Tells Whether The Bots Take As Many Creeps As It Asks For
+
+#Requires -Version 7.0
+
+[CmdletBinding(DefaultParameterSetName = 'Play')]
+param(
+    [Parameter(Mandatory, ParameterSetName = 'Play')] [string] $MatchServerPath,
+    # A Few Matches Show Whether A Change Has Broken Something, But Only Many Of Them Prove That The Mark Is Reached
+    # PowerShell Keeps A Variable Named "Matches" For Itself
+    [Parameter(ParameterSetName = 'Play')] [Alias('Matches')] [ValidateRange('Positive')] [int] $MatchCount = 20,
+    # A Match Server Keeps One Processor Core Busy, So By Default Half Of Them Stay Free
+    [Parameter(ParameterSetName = 'Play')] [ValidateRange('Positive')] [int] $Parallel = [Math]::Max(1, [Environment]::ProcessorCount -shr 1),
+    # Every Match Takes Two Ports Of Its Own From Here On, One For The Game And One For Voice, So Two Runs At The Same Time Need Different Ones
+    [Parameter(ParameterSetName = 'Play')] [ValidateRange(1024, 65534)] [int] $StartPort = 24000,
+    [Parameter(ParameterSetName = 'Play')] [string] $ReportPath = (Join-Path ([System.IO.Path]::GetTempPath()) "gold-standard-$(Get-Date -Format 'yyyyMMdd-HHmmss')"),
+    # Counts The Matches Of An Earlier Run Again Instead, Or Of Several Runs Whose Reports Are In One Folder
+    [Parameter(Mandatory, ParameterSetName = 'Count')] [string] $CountPath
+)
+
+$ErrorActionPreference = 'Stop'
+
+$standard = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot '..' 'tests' 'bots' 'gold_standard.psd1')
+$countedMinutes = 10
+$expectedCount = $CountPath ? 0 : $MatchCount
+
+# Returns Each Match In The Reports Of A Folder, With What Its Bots Took On The Lane Of The Gold Standard
+function Read-Match {
+    param([string] $Path)
+
+    foreach ($file in Get-ChildItem -LiteralPath $Path -File -Recurse -Filter 'Matches.csv' | Sort-Object FullName) {
+        $bots = @(Import-Csv -LiteralPath (Join-Path $file.DirectoryName 'Bots.csv'))
+        $lanes = @(Import-Csv -LiteralPath (Join-Path $file.DirectoryName 'Lanes.csv') | Where-Object Lane -eq $standard.Lane)
+
+        foreach ($match in Import-Csv -LiteralPath $file.FullName) {
+            $matchBots = @($bots | Where-Object Match -eq $match.Match)
+            # Both Sides Have A Row For The Lane, With The Same Creeps
+            $sides = @($lanes | Where-Object Match -eq $match.Match)
+
+            [pscustomobject] @{
+                IsPlayed     = $match.Result -notin 'Crashed', 'Hung'
+                Pair         = ($matchBots.Bot | Sort-Object) -join ' '
+                Legion       = @($matchBots | Where-Object Team -eq 'Legion').Bot -join ' '
+                Creeps       = $sides ? [int] $sides[0].LaneCreepsInFirstTen : 0
+                LastHits     = [int] ($sides | Measure-Object LastHitsInFirstTen -Sum).Sum
+                Denies       = [int] ($sides | Measure-Object DeniesInFirstTen -Sum).Sum
+                Deaths       = [int] ($matchBots | Measure-Object Deaths -Sum).Sum
+                ScriptErrors = [int] $match.ScriptErrors
+            }
+        }
+    }
+}
+
+# Returns The Standard Error Of The Share Of Creeps That Was Taken, Or Nothing When There Are Too Few Matches To Tell It
+# Two Matches Of The Same Bots With The Sides Swapped Count As One Outcome, Since What One Side Has Ahead Of The Other Is Not Chance
+function Get-ShareError {
+    param([object[]] $PlayedMatches, [double] $Share)
+
+    $differences = @(foreach ($pair in $PlayedMatches | Group-Object Pair) {
+        $sides = @($pair.Group | Group-Object Legion)
+
+        for ($index = 0; $index -lt ($sides | Measure-Object Count -Maximum).Maximum; $index++) {
+            $outcome = @($sides | ForEach-Object { $_.Group | Select-Object -Skip $index -First 1 })
+            ($outcome | Measure-Object { $_.LastHits + $_.Denies - $Share * $_.Creeps } -Sum).Sum
+        }
+    })
+
+    if ($differences.Count -gt 1) {
+        $squares = ($differences | Measure-Object { $_ * $_ } -Sum).Sum
+
+        return [Math]::Sqrt($squares * $differences.Count / ($differences.Count - 1)) / ($PlayedMatches | Measure-Object Creeps -Sum).Sum
+    }
+}
+
+# Returns A Number As Every Computer Writes It, Whatever Its Region
+function Format-Number {
+    param([double] $Number, [int] $Decimals)
+
+    return $Number.ToString("F$Decimals", [cultureinfo]::InvariantCulture)
+}
+
+if (-not $CountPath) {
+    # Otherwise Some Pairs Would Count For More Than Others, Or One Side For More Than The Other
+    if ($MatchCount % (2 * $standard.Pairs.Count) -ne 0) {
+        throw "The Number Of Matches Has To Be A Multiple Of $(2 * $standard.Pairs.Count), So That All Pairs Of Bots Play Equally Often, And On Both Sides"
+    }
+
+    $copyScript = Join-Path $PSScriptRoot 'Copy-Bots-To-Match-Server.ps1'
+
+    # A Folder That Exists Already Is Refused Here, So That No Old Report Is Counted As Well
+    $CountPath = (New-Item -ItemType Directory -Path $ReportPath).FullName
+    Write-Output "The Reports And The Servers' Files Go To ""$CountPath"""
+
+    # A Folder That Somebody Else Put There Ends The Run Here, Before Anything Has To Be Taken Away Again
+    & $copyScript -MatchServerPath $MatchServerPath -Remove | Out-Null
+
+    try {
+        & $copyScript -MatchServerPath $MatchServerPath -IncludeTests | Out-Null
+
+        # How Much The Bots Take Is Told Only At The End, Since A Run That Is Stopped When It Looks Good Would Prove Nothing
+        1..$MatchCount | ForEach-Object -ThrottleLimit $Parallel -Parallel {
+            $ErrorActionPreference = 'Stop'
+            $pairs = $using:standard.Pairs
+            $bots = $pairs[(($_ - 1) -shr 1) % $pairs.Count]
+            $legion, $hellbourne = $_ % 2 -eq 1 ? $bots : $bots[1, 0]
+            $title = "Match $_ Of ${using:MatchCount}, With ""$legion"" As Legion And ""$hellbourne"" As Hellbourne"
+
+            try {
+                & (Join-Path $using:PSScriptRoot 'Play-Bot-Matches.ps1') -MatchServerPath $using:MatchServerPath -Legion $legion -Hellbourne $hellbourne -Map $using:standard.Map -MinuteLimit $using:countedMinutes -Parallel 1 -StartPort ($using:StartPort + 2 * ($_ - 1)) -ReportPath (Join-Path $using:CountPath "match-$($_.ToString('0000'))") | Out-Null
+                "$title, Is Over"
+            }
+
+            catch {
+                "$title, Failed: $($_.Exception.Message)"
+            }
+        }
+    }
+
+    finally {
+        & $copyScript -MatchServerPath $MatchServerPath -Remove | Out-Null
+    }
+}
+
+$allMatches = @(Read-Match -Path $CountPath)
+$playedMatches = @($allMatches | Where-Object IsPlayed)
+$lostCount = [Math]::Max($allMatches.Count, $expectedCount) - $playedMatches.Count
+$creepCount, $lastHitCount, $denyCount, $deathCount, $errorCount = 'Creeps', 'LastHits', 'Denies', 'Deaths', 'ScriptErrors' | ForEach-Object { ($playedMatches | Measure-Object $_ -Sum).Sum }
+
+if (-not $creepCount) {
+    throw "No Match With Creeps On ""$($standard.Lane)"" Was Found In ""$CountPath"""
+}
+
+$knownPairs = $standard.Pairs | ForEach-Object { ($_ | Sort-Object) -join ' ' }
+$strangers = @($playedMatches.Pair | Where-Object { $_ -notin $knownPairs } | Select-Object -Unique)
+
+if ($strangers) {
+    throw "The Gold Standard Says Nothing About Matches Between These Bots: $($strangers -join ', ')"
+}
+
+$share = ($lastHitCount + $denyCount) / $creepCount
+$shareError = Get-ShareError -PlayedMatches $playedMatches -Share $share
+$errorText = $null -ne $shareError ? ", With A Standard Error Of $(Format-Number (100 * $shareError) 2)" : ''
+$botCount = 2 * $playedMatches.Count
+$isReached = 100 * $share -ge $standard.Mark
+
+Write-Output @(
+    ''
+    "$creepCount Creeps Died On ""$($standard.Lane)"" In The First $countedMinutes Minutes Of $($playedMatches.Count) Matches"
+    "    The Bots Took $($lastHitCount + $denyCount) Of Them, Which Is $(Format-Number (100 * $share) 2)%$errorText"
+    "    They Last Hit $(Format-Number (100 * $lastHitCount / $creepCount) 2)%, And Denied $(Format-Number (100 * $denyCount / $creepCount) 2)%"
+    "    Each Bot, In Each Match: $(Format-Number ($lastHitCount / $botCount) 1) Last Hits, $(Format-Number ($denyCount / $botCount) 1) Denies, And $(Format-Number ($deathCount / $botCount) 2) Deaths"
+    "    Script Errors: $($errorCount -gt 0 ? "$errorCount, In $(@($playedMatches | Where-Object ScriptErrors -gt 0).Count) Matches" : 'None')"
+    ''
+)
+
+if ($lostCount -gt 0) {
+    Write-Output "Not Decided, Since $lostCount Of The Matches Crashed, Hung, Or Never Began"
+    exit 1
+}
+
+Write-Output "$($isReached ? 'Passed' : 'Failed'): The Mark Is $($standard.Mark)%"
+
+if ($null -eq $shareError -or [Math]::Abs(100 * $share - $standard.Mark) -lt 200 * $shareError) {
+    Write-Output 'The Share Is So Close To The Mark That This Can Be Chance, Which Only More Matches Make Less Likely'
+}
+
+if (-not $isReached) {
+    exit 1
+}
