@@ -1,4 +1,4 @@
--- Carries Out Uses: Gives The Order Once, Watches What Becomes Of It, And Has The Hero Stop As Soon As Nobody Is Left For Whom It Was Meant
+-- Carries Out Uses: Gives The Order Once, Watches What Becomes Of It, And Has The Hero Stop As Soon As Nobody Is Left For Whom It Was Meant, Or Nothing Comes Of It
 
 -- "Cast" Is Called In Every Frame With The Same Use, Until It Says That It Is Over:
 --     "waiting"       The Bot Needs A Moment Longer, As Its Level Demands
@@ -7,28 +7,29 @@
 --     "failed"        Nothing Comes Of It, Or Not All, And The Hero Is Free; The Second Value Says Why
 --
 -- Why A Use Fails Is One Of These:
---     "dead", "stunned", "silenced", "perplexed", "noMana", "notReady"
---                     What Keeps The Hero From It
+--     "dead", "forced", "stunned", "silenced", "perplexed", "noMana", "notReady"
+--                     What Keeps The Hero From It; "forced" Means That It Has To Attack Or Walk And Takes No Orders, As Under A Taunt
 --     "targetDead", "targetUnseen", "targetIsCopy", "targetImmune", "outOfRange"
---                     What Has Become Of The Target, Or Of The Last One Of Those Whom A Use At A Place Was Meant For
+--                     What Has Become Of The Target, Or Of The Last One Of Those Whom A Use At A Place Was Meant For, Or That The Place Is Too Far Away Now
 --     "noAim"         There Is No Place Any More At Which The Order Could Be Given
---     "otherOrder"    The Hero Was Told To Do Something Else In Between
+--     "otherOrder"    The Hero Was Told To Do Something Else In Between, Which Goes On
+--     "neverBegun"    The Hero Has Not Begun With It In All The Time That It Can Have Needed To Turn
 --     "channelEnded"  It Has Taken Effect, But The Hero Has Stopped Channelling Before The End
 --     "ended"         The Game Has Ended It, And Nothing That The Bot Sees Tells Why
 --
 -- The Use Keeps Both Answers In "state" And "reason", So That "Describe" Can Tell Them Later
--- Whoever Gives Up A Use Before Its End Has To Order Something Else, And Only The Order "Stop" Before It Ends A Wind-Up At Once
+-- Whoever Gives Up A Use Before Its End Has To Order Something Else Through "orders.lua", And Only The Order "Stop" Before It Ends A Wind-Up At Once
 -- The Bot Goes On With What It Channels When Those Whom It Was Meant For Are Gone, Because Stopping Would Be A Decision Of Its Own
 
 local object = getfenv(0).object
 local casting = object.casting
 local shared = casting.shared
-local levels = object.levels
+local attack, levels, orders = object.attack, object.levels, object.orders
 
-local stepLength, cornerDistance = object.attack.stepLength, object.attack.cornerDistance
+local stepLength = attack.stepLength
 
 local concat, insert = table.concat, table.insert
-local floor, max, sqrt = math.floor, math.max, math.sqrt
+local floor, max = math.floor, math.max
 
 -- What A Hero Does By Itself Once It Has No Order
 local idleTypes = { Aggro = true, Guard = true }
@@ -36,8 +37,8 @@ local idleTypes = { Aggro = true, Guard = true }
 -- How Far From The Hero The Direction Of A Push Is Given, In Game Units
 local shortestDelta = 100
 
--- The Use That Was Ordered Last
-local lastUse
+-- How Much Longer Than It Needs To Turn And To Wind Up The Hero Has For A Use, In Milliseconds
+local patience = 1000
 
 -----------------------------------------------------------------------------
 -- What Can Go Wrong
@@ -49,15 +50,22 @@ function shared.FindObstacle(context)
 
     if not user:IsAlive() then
         return 'dead'
-    elseif user:IsStunned() then
+    end
+
+    local behaviour = user:GetBehavior()
+
+    if behaviour ~= nil and behaviour:IsValid() and behaviour:IsForced() then
+        return 'forced'
+    elseif user:IsStunned() and not ability:GetNoStun() then
         return 'stunned'
     elseif not context.isItem and user:IsSilenced() then
         return 'silenced'
     elseif context.isItem and user:IsPerplexed() then
         return 'perplexed'
-    elseif user:GetMana() < ability:GetManaCost() then
-        return 'noMana'
-    elseif not ability:CanActivate() or ability:GetChargeCost() > ability:GetCharges() then
+    elseif not ability:CanActivate() then
+        -- The Game Knows What It Costs Now, Which Can Be Less Than Its Definition Says
+        return shared.GetCooldown(ability) <= 0 and user:GetMana() < ability:GetManaCost() and 'noMana' or 'notReady'
+    elseif ability:GetChargeCost() > ability:GetCharges() then
         return 'notReady'
     end
 end
@@ -94,15 +102,18 @@ local function FindLoss(use)
     return loss
 end
 
--- Returns Whether The Target Of A Use Is Farther Away Than The Hero Can Reach
-local function IsOutOfRange(use, buffer)
+-- Returns Whether The Target Of A Use, Or Its Place, Is Farther Away Than The Hero Can Reach, So That It Would Walk There
+local function IsOutOfRange(use, isWindingUp)
     local target, context = use.target, use.making.context
 
-    if target == nil or target == context.user then
+    if target == context.user or context.reachesAll then
         return false
+    elseif target ~= nil then
+        return shared.GetWayOutOfRange(context, target:GetPosition(), target:GetBoundsRadius()) > (isWindingUp and context.rangeBuffer or 0)
     end
 
-    return Vector3.Distance2D(target:GetPosition(), context.user:GetPosition()) > context.range + buffer + (context.user:GetBoundsRadius() + target:GetBoundsRadius()) * cornerDistance
+    -- Once It Winds Up, What Is Used At A Place Gets There From Anywhere
+    return use.position ~= nil and not isWindingUp and not context.reachesAnyPlace and shared.GetWayOutOfRange(context, use.position) > 0
 end
 
 -----------------------------------------------------------------------------
@@ -112,34 +123,37 @@ end
 -- Returns The Place Beside The One That The Bot Aims At, At Which It Points Instead Because Of The Error Of Its Level
 local function Blur(context, act, x, y)
     local distanceError = levels.GetDistanceError(act)
-    local blurredX, blurredY = shared.PullIntoRange(context, x + distanceError.x, y + distanceError.y)
 
-    -- The Match Server Would Refuse Such An Order
-    if shared.CanAimAt(context, blurredX, blurredY) then
-        return blurredX, blurredY
+    -- Where The Match Server Would Refuse The Order, Half Of The Error Has To Do
+    for _, part in ipairs({ 1, 0.5 }) do
+        local blurredX, blurredY = shared.PullIntoRange(context, x + distanceError.x * part, y + distanceError.y * part)
+
+        if shared.CanAimAt(context, blurredX, blurredY) then
+            return blurredX, blurredY
+        end
     end
 
     return x, y
 end
 
-local function GetOrder(context, name)
-    return object[(context.isItem and 'OrderItem' or 'OrderAbility') .. name]
+local function Give(context, name, ...)
+    orders.Give((context.isItem and 'OrderItem' or 'OrderAbility') .. name, context.ability, ...)
 end
 
 -- Aims Anew, Since Everybody Has Moved Since The Use Was Found, And Gives The Order; Returns Why It Cannot, If That Is So
 local function Order(use)
     local making = use.making
-    local context, ability, way = making.context, use.ability, use.way
+    local context, way = making.context, use.way
 
     shared.Refresh(context)
 
     if way == 'self' or way == 'toggle' then
-        GetOrder(context, '')(object, ability)
+        Give(context, '')
     elseif way == 'unit' or way == 'unitAndLine' then
-        if IsOutOfRange(use, 0) then
+        if IsOutOfRange(use, false) then
             return 'outOfRange'
         elseif way == 'unit' then
-            GetOrder(context, 'Entity')(object, ability, use.target)
+            Give(context, 'Entity', use.target)
         else
             local directionX, directionY, length = making.Aim(context)
 
@@ -148,7 +162,7 @@ local function Order(use)
             end
 
             use.direction = Vector3.Create(directionX, directionY)
-            object:OrderAbilityEntityVector(ability, use.target, use.direction * max(length, shortestDelta) + levels.GetDistanceError(making.act))
+            Give(context, 'EntityVector', use.target, use.direction * max(length, shortestDelta) + levels.GetDistanceError(making.act))
         end
     else
         local x, y, directionX, directionY, length = making.Aim(context)
@@ -161,10 +175,10 @@ local function Order(use)
         use.position = Vector3.Create(x, y)
 
         if way == 'position' then
-            GetOrder(context, 'Position')(object, ability, use.position)
+            Give(context, 'Position', use.position)
         else
             use.direction = Vector3.Create(directionX, directionY)
-            GetOrder(context, 'Vector')(object, ability, use.position, use.position + use.direction * length)
+            Give(context, 'Vector', use.position, use.position + use.direction * length)
         end
     end
 end
@@ -178,6 +192,28 @@ local function Finish(use, state, reason)
     use.state, use.reason = state, reason
 
     return state, reason
+end
+
+-- Returns Whether The Hero Has Got Another Order Since That For A Use, From Which On Nothing That It Does Has To Be This Use
+local function IsReplaced(use)
+    return orders.count ~= use.making.order
+end
+
+-- Returns Whether The Hero Channels This Very Use, Which An Ability Can Tell, And An Item Cannot
+local function IsChannelling(use)
+    local making, ability = use.making, use.ability
+    local isChannelling = making.context.user:IsAlive() and making.context.user:IsChanneling()
+
+    -- What The Hero Channelled When It Got The Order Goes On While It Turns
+    making.wasChannelling = making.wasChannelling and isChannelling
+
+    if not isChannelling or not making.context.isChannelled then
+        return false
+    elseif ability:IsValid() and ability.GetActiveChannelTime ~= nil and ability:GetChannelTime() > 0 then
+        return ability:GetActiveChannelTime() > 0
+    end
+
+    return not making.wasChannelling and not IsReplaced(use)
 end
 
 -- Returns Whether A Use That Was Ordered Has Taken Effect, Which The Game Tells With An Event; If Something Blocks It, Only What It Has Cost Shows That It Is Over, And So It Does If The Effect Waits For The End Of The Channelling
@@ -215,8 +251,8 @@ local function GetActivity(user)
 end
 
 -- Returns Why The Hero Does Not Go On With A Use, If Another Order Is The Reason
-local function GetReasonOfEnd(activity)
-    return activity ~= nil and activity ~= 'Ability' and not idleTypes[activity] and 'otherOrder' or nil
+local function GetReasonOfEnd(use, activity)
+    return (IsReplaced(use) or activity ~= nil and activity ~= 'Ability' and not idleTypes[activity]) and 'otherOrder' or nil
 end
 
 -- Returns Whether Channelling That Is Over Has Come To Its End; Some Items Do Not Say How Long That Takes, And Those That Move The Hero Show It By Where It Is
@@ -234,13 +270,13 @@ local function IsChannelComplete(use, now)
 end
 
 -- Follows A Use That Has Taken Effect To The End Of Its Channelling
-local function WatchChannel(use, now)
+local function WatchChannel(use, isChannelling, now)
     local making = use.making
     local context, user = making.context, making.context.user
 
     if not context.isChannelled or context.isDeferred then
         return Finish(use, 'done')
-    elseif user:IsAlive() and (user:IsChanneling() or now - making.effectTime <= stepLength) then
+    elseif isChannelling or user:IsAlive() and not IsReplaced(use) and now - making.effectTime <= stepLength then
         return 'casting'
     elseif IsChannelComplete(use, now) then
         return Finish(use, 'done')
@@ -248,44 +284,64 @@ local function WatchChannel(use, now)
 
     local reason = not user:IsAlive() and 'dead' or user:IsStunned() and 'stunned' or user:IsSilenced() and 'silenced' or nil
 
-    return Finish(use, 'failed', reason or GetReasonOfEnd(GetActivity(user)) or 'channelEnded')
+    return Finish(use, 'failed', reason or GetReasonOfEnd(use, GetActivity(user)) or 'channelEnded')
 end
 
 -- Follows A Use That Was Ordered Until It Is Over
 local function Watch(use, now)
     local making = use.making
     local context = making.context
-    local isAlive = context.user:IsAlive()
-    local isChannelling = isAlive and context.user:IsChanneling()
+    local user, isChannelling = context.user, IsChannelling(use)
 
     if making.effectTime == nil and HasTakenEffect(use, isChannelling) then
         making.effectTime = now
     end
 
     if making.effectTime ~= nil then
-        return WatchChannel(use, now)
-    elseif lastUse ~= use then
-        return Finish(use, 'failed', 'otherOrder')
+        return WatchChannel(use, isChannelling, now)
     end
 
+    local obstacle = shared.FindObstacle(context)
     local activity, isWindingUp, isTooLate = nil, false, false
 
-    if isAlive then
-        activity, isWindingUp, isTooLate = GetActivity(context.user)
+    if user:IsAlive() then
+        activity, isWindingUp, isTooLate = GetActivity(user)
+    end
+
+    if IsReplaced(use) or obstacle == 'forced' then
+        -- A Wind-Up Can Go On After Another Order, And Then Still Takes Effect
+        if isWindingUp and making.windUpTime ~= nil and now <= making.windUpTime + context.castSteps * stepLength then
+            return 'casting'
+        end
+
+        return Finish(use, 'failed', obstacle == 'forced' and obstacle or not user:IsAlive() and 'dead' or 'otherOrder')
     end
 
     local isRunning = activity == 'Ability'
-    local reason = shared.FindObstacle(context) or FindLoss(use) or not isChannelling and IsOutOfRange(use, isWindingUp and context.rangeBuffer or 0) and 'outOfRange' or nil
+
+    if isWindingUp or isChannelling then
+        making.windUpTime = making.windUpTime or now
+    end
+
+    if isChannelling then
+        making.latestTime = now + patience
+    end
+
+    local reason = obstacle or FindLoss(use) or not isChannelling and IsOutOfRange(use, isWindingUp) and 'outOfRange' or nil
+
+    if reason == nil and now > making.latestTime then
+        reason = making.windUpTime ~= nil and 'ended' or 'neverBegun'
+    end
 
     if reason ~= nil then
         -- The Hero Would Try Again After A Stun, Run After Its Target, Or Go On Until The Moment Of The Effect
         if isRunning or isWindingUp then
-            object:Order(context.user, 'Stop')
+            orders.Give('Order', user, 'Stop')
         end
 
         return Finish(use, 'failed', reason)
     elseif isChannelling or not isTooLate and (isRunning or isWindingUp) or now - making.orderedTime <= stepLength then
-        -- A Wind-Up Still Takes Effect After Another Order, And The Game Takes A Step To Begin
+        -- The Game Takes A Step To Begin
         return 'casting'
     elseif activity == nil and not making.isIdle then
         -- Between Two Orders There Is A Step Without Any
@@ -294,7 +350,15 @@ local function Watch(use, now)
         return 'casting'
     end
 
-    return Finish(use, 'failed', GetReasonOfEnd(activity) or 'ended')
+    return Finish(use, 'failed', GetReasonOfEnd(use, activity) or 'ended')
+end
+
+-- Returns The Latest Time At Which A Use That Is Ordered Now Can Take Effect Or Begin To Be Channelled, After Which Nothing Comes Of It Any More
+local function GetLatestTime(use, now)
+    local context, place = use.making.context, use.target ~= nil and use.target:GetPosition() or use.position
+    local turningSteps = context.turns and place ~= nil and attack.CountStepsUntilFacing(context.user, place) or 0
+
+    return now + (turningSteps + context.castSteps) * stepLength + patience
 end
 
 -- Goes On With A Use, And Returns How Far It Is, With Why It Has Failed As A Second Value
@@ -324,7 +388,8 @@ function casting.Cast(use)
 
     -- Some Are Used A Second Time While Their Cooldown Runs
     making.hadCooldown, making.charges = shared.GetCooldown(use.ability) > 0, use.ability:GetCharges()
-    making.orderedTime, lastUse = now, use
+    making.wasChannelling, making.order = making.context.user:IsChanneling(), orders.count
+    making.orderedTime, making.latestTime = now, GetLatestTime(use, now)
     use.state = 'casting'
 
     return 'casting'
@@ -370,6 +435,10 @@ local function DescribeHit(hit)
 
     if hit.isGuess then
         insert(parts, 'guess')
+    end
+
+    if hit.isHarmed then
+        insert(parts, 'harmed')
     end
 
     return concat(parts, ',')
