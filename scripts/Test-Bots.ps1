@@ -120,7 +120,7 @@ function Get-OrderProblem {
         foreach ($line in Get-Content -LiteralPath $file.FullName) {
             $lineNumber++
 
-            if ($line -cmatch ':Order\w*\(') {
+            if ($line -cmatch '[:.]Order|\bobject\s*\[') {
                 "$($file.Name):${lineNumber}: only ""orders.lua"" may give the hero an order"
             }
         }
