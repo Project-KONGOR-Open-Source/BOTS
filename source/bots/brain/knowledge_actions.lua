@@ -6,7 +6,7 @@ local actions = shared.actions
 
 local Calculate, Copy, IsBelowZero, IsZero, MakeList, MakeUnknown, MakeValue = shared.Calculate, shared.Copy, shared.IsBelowZero, shared.IsZero, shared.MakeList, shared.MakeUnknown, shared.MakeValue
 local ReadNumbers, ReadTexts = shared.ReadNumbers, shared.ReadTexts
-local AddAmount, AddEffect, AddUnread, GetRelation, MakeArea, Put, user = shared.AddAmount, shared.AddEffect, shared.AddUnread, shared.GetRelation, shared.MakeArea, shared.Put, shared.user
+local AddAmount, AddEffect, AddUnread, GetRelation, GetScheme, MakeArea, Put, user = shared.AddAmount, shared.AddEffect, shared.AddUnread, shared.GetRelation, shared.GetScheme, shared.MakeArea, shared.Put, shared.user
 local AddCondition, Appear, Change, Delay, ForEach, GetPlace, GetTarget = shared.AddCondition, shared.Appear, shared.Change, shared.Delay, shared.ForEach, shared.GetPlace, shared.GetTarget
 local GetViewer, ReadLevels, ReadResult, ReadValue, Resolve, ResolveObject, RunEvent = shared.GetViewer, shared.ReadLevels, shared.ReadResult, shared.ReadValue, shared.Resolve, shared.ResolveObject, shared.RunEvent
 local ApplyState = shared.ApplyState
@@ -247,10 +247,19 @@ function actions.teleport(node, environment)
     end
 end
 
+-- Returns Whose Copy Somebody Gets From This Unit, Or Nothing If Nobody Knows
+local function GetCopied(unit)
+    if unit ~= nil and unit.role == 'unit' then
+        return not unit.isUnknown and 'unit' or nil
+    end
+
+    return unit ~= nil and unit.side or nil
+end
+
 local function SummonCopies(node, environment)
     local place = GetTarget(node, environment)
     local canAct = node.name:lower() == 'spawnmimic' or node.attributes.inheritactions == 'true'
-    local effect = { isIllusion = true, canAct = canAct or nil }
+    local effect = { isIllusion = true, canAct = canAct or nil, copyOf = GetCopied(Resolve(node.attributes.source or 'source_entity', environment)) }
 
     Put(effect, 'count', ReadValue(node.attributes.count, node, environment) or MakeValue(1))
     Put(effect, 'duration', ReadLifetime(node, environment, ReadValue(node.attributes.lifetime, node, environment)) or { known = MakeList(0), unknown = { removal = false } })
@@ -313,7 +322,7 @@ function actions.areaofeffect(node, environment)
     -- Creeps, Trees, And Helpers Are Met As Well; What Is Done To Them Is Left Out, And What They Do To A Hero Needs Them To Be There
     if met == nil then
         environment.context = AddCondition(formerContext, attributes.targetscheme)
-        met = { role = 'unit', side = 'enemy', around = centre.around, reach = radius, way = centre.way }
+        met = { role = 'unit', side = 'enemy', isUnknown = not GetScheme((attributes.targetscheme or ''):lower()).isKnown or nil, around = centre.around, reach = radius, way = centre.way }
     end
 
     RunLoop(node, environment, met)

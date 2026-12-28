@@ -11,7 +11,7 @@
 --     isDead          Whether It Is Dead, Which The Scoreboard Shows As Well
 --     unit            The Unit That The Team Takes For The Hero, Or Nothing While None Is In Sight
 --     guessTime       When The Team Last Had To Guess Which Of Several Units Is The Hero
---     isKnown         Whether "unit" Has Given Itself Away As The Hero, By Something That No Copy Can Do, And The Team Has Not Lost Sight Of It Since
+--     isKnown         Whether "unit" Has Given Itself Away As The Hero, By Something That No Copy Can Do, And The Team Has Not Lost Sight Of It Since; Can Stay FALSE For A Whole Fight
 --     GetReach(time)  How Far From "position" It Can Be At That Time, In Game Units, With "placeOfDeath" Within It; "math.huge" On A Map Without Wells, Where Nobody Knows Where A Hero Begins Or Comes Back, Until It Is Seen
 --     IsReady(typeName)
 --                     Whether It Can Use This Ability Or This Item, As "memory_uses.lua" Tells
@@ -20,11 +20,12 @@
 -- "Update" Looks At Everything Again, And The Team's Brain Calls It In Every Frame
 --
 -- All Of This Is What The Team Sees, Or What The Scoreboard Shows To Everybody; Nobody May Learn Here What No Player Of The Team Could Know
--- From "knowledge.lua", This File Takes Whom An Ability Or An Item Can Bring Back To Life, How Soon, From Which Level On, And Whether It Makes Copies That Can Act; It Takes Nothing From "memory_uses.lua", Which Is Built On It
+-- From "knowledge.lua", This File Takes Whom An Ability Or An Item Can Bring Back To Life, How Soon, From Which Level On, And Whose Copies That Can Act It Makes; It Takes Nothing From "memory_uses.lua", Which Is Built On It
 --
 -- The Reach Counts The Highest Speed That The Hero Had Shortly Before It Went Out Of Sight, And Neither A Blink, Nor A Sprint That It Begins Later, Nor The Way Home With An Item
 -- Nobody Can Tell A Hero From Its Copies By Looking, So The Team Takes Any Of Them For The Hero, And Follows It Until Another One Appears Close To It Or Does What No Copy Can
--- A Hero That Can Make Copies Of Itself Which Can Act Never Gives Itself Away
+-- A Hero Never Gives Itself Away If Something That Its Team Has Makes Copies That Look And Act Like It, Whether Of The Hero Itself, Of An Ally, Or Of A Hero Of Our Own Team With The Same Name
+-- What Has No Cast Time Gives Nobody Away Either, Because No Frame Shows The Hero In The Act, So "isKnown" Stays FALSE For A Whole Fight If A Hero Uses Nothing Else
 -- A Hero That Plays Twice On The Same Team Is Remembered Like One
 -- An Item That Nobody Saw Can Bring A Hero Back Where It Died, And Then It Is Told To Be At Its Well Until It Is Seen
 
@@ -72,7 +73,7 @@ local function AddEnemy(typeName, time)
     local usualSpeed = tonumber(attributes.movespeed) or 0
 
     -- Where A Hero Went Before Anybody Looked Is Unknown, But When The Clock Began It Was At Its Well
-    local enemy = { position = well or everywhere, isAnywhere = well == nil, time = HoN.GetMatchTime() > 0 and 0 or time, items = {}, isDead = false }
+    local enemy = { typeName = typeName, position = well or everywhere, isAnywhere = well == nil, time = HoN.GetMatchTime() > 0 and 0 or time, items = {}, isDead = false }
 
     -- The Highest Speeds Of The Present And Of The Former Span Of Time
     enemy.speed, enemy.formerSpeed, enemy.nextSpeedTime = usualSpeed, usualSpeed, 0
@@ -138,19 +139,44 @@ local function CanReturnOnTheSpot(enemy)
     return canReturn
 end
 
--- Returns Whether A Copy Of A Hero Can Act Like The Hero, As Far As The Team Knows, Which Is Possible As Long As Something Was Not Read
+-- Returns Whether Our Own Team Has A Hero With This Name, Whose Copies An Enemy Can Make
+local function IsOnOwnTeam(typeName)
+    for _, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
+        if hero:GetTypeName() == typeName then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Returns Whether An Effect Of Something That The Owner Has Makes A Copy That Looks And Acts Like Another Hero Of Its Team, Or Like The Owner Itself
+local function CanPassFor(effect, owner, enemy)
+    if not effect.canAct or effect.copyOf == 'unit' or effect.copyOf == 'self' and owner ~= enemy then
+        return false
+    elseif effect.copyOf == 'enemy' then
+        return IsOnOwnTeam(enemy.typeName)
+    end
+
+    -- Whoever Looks Like A Dead Hero Is Known To Be A Copy
+    return effect.copyOf ~= 'ally' or effect.trigger ~= 'death'
+end
+
+-- Returns Whether A Copy That Looks Like A Hero Can Act Like It, As Far As The Team Knows, Which Is Possible As Long As Something Was Not Read
 local function CanCopyAct(enemy)
-    for _, names in ipairs({ enemy.abilities, enemy.items }) do
-        for _, name in ipairs(names) do
-            if not knowledge.IsRead(name) then
-                return true
-            end
-
-            local reading = knowledge.Read(name)
-
-            for _, effect in ipairs(reading and reading.effects or {}) do
-                if effect.canAct then
+    for _, owner in pairs(enemies) do
+        for _, names in ipairs({ owner.abilities, owner.items }) do
+            for _, name in ipairs(names) do
+                if not knowledge.IsRead(name) then
                     return true
+                end
+
+                local reading = knowledge.Read(name)
+
+                for _, effect in ipairs(reading and reading.effects or {}) do
+                    if CanPassFor(effect, owner, enemy) then
+                        return true
+                    end
                 end
             end
         end
@@ -223,7 +249,7 @@ local function ChooseUnit(enemy, units, time)
     enemy.isKnown = enemy.isKnown and chosen ~= nil
 
     for _, unit in ipairs(units) do
-        if (unit:GetActionState() == 'Casting' or unit:IsChanneling()) and not CanCopyAct(enemy) then
+        if (unit:GetActionState() == 'Casting' or unit:IsChanneling()) and not (enemy.isKnown and unit == chosen) and not CanCopyAct(enemy) then
             chosen, enemy.isKnown = unit, true
         end
     end

@@ -7,6 +7,7 @@ local Calculate, Copy, IsBelowZero, IsSame, IsZero, MakeList, MakeSet = shared.C
 local MakeUnknown, MakeValue, ReadNumbers = shared.MakeUnknown, shared.MakeValue, shared.ReadNumbers
 
 -- Everybody Who Can Be Met Has A "role", Which Is What "on" Says Of An Effect, And A "side": "self", "ally", "enemy", Or "any"; A Place Has The Role "place"
+-- Whatever Is No Hero Has The Role "unit", And "isUnknown" If It Could Be One After All, Because Nobody Knows The Name Of The Target Scheme
 
 local user = { role = 'self', side = 'self', around = 'self' }
 
@@ -25,7 +26,7 @@ local function GetScheme(name)
         end
 
         local meansOthers = words.targets and not words.willing and not words.teleport
-        local meansHeroes = (meansOthers or words.units or words.heroes or words.objects or words.mainheroes or words.things or name == 'all')
+        local meansHeroes = (meansOthers or words.units or words.heroes or words.objects or words.mainheroes or words.onlymainheroes or words.things or name == 'all')
             and not (words.nonhero or words.npc or words.summoned or words.neutral or words.nonvisible)
 
         scheme = { isKnown = meansHeroes or words.creeps or words.nonhero or words.npc or words.summoned or words.neutral or words.buildings or words.towers

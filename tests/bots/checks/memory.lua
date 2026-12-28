@@ -1283,11 +1283,77 @@ function checks.Copy_That_Can_Act_Does_Not_Pass_For_The_Hero()
     end
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainPredatorBot@5
+function checks.Copy_Of_An_Own_Hero_Does_Not_Pass_For_The_Same_Hero_Of_The_Enemy()
+    local own, enemy = BeginDuel(6)
+
+    ReplaceHero(GetBots(enemy.team)[2], 'Hero_Circe')
+
+    local ally = TakeOver(enemy.team, 2)
+
+    RaiseTo(ally, 6)
+    ally.Run(function() ally.hero:GetAbility(3):LevelUp() end)
+    WaitFor('"Ability_Circe4" to be read', 60, function() return HoN.GetTeamBotBrain().knowledge.IsRead('Ability_Circe4') end)
+
+    for round = 1, 3 do
+        Put(enemy, FindWell(enemy.team))
+        LeaveAlone(own, enemy)
+        Testing.Refresh(own.entityID)
+        Testing.Refresh(ally.entityID)
+
+        local isFormer = {}
+
+        for _, entityID in ipairs(FindCopies(enemy)) do
+            isFormer[entityID] = true
+        end
+
+        -- The Ally Turns Into The Own Hero, And The Enemy's Hero Of The Same Name Is Nowhere In Sight
+        Put(ally, beside)
+        Put(own, arena)
+        Use(ally, 3, 'Ability_Circe4', own)
+
+        local copyID = WaitFor('the copy', 5, function()
+            for _, entityID in ipairs(FindCopies(enemy)) do
+                if not isFormer[entityID] then
+                    return entityID
+                end
+            end
+        end)
+        local copy = WaitFor('the team to follow the copy', 5, function() return Remember(enemy).unit end)
+        local place = FindTruth(own)
+
+        Testing.ClearStates(own.entityID)
+        Testing.OrderTool(copyID, 0, own.entityID, place.x, place.y)
+        WaitFor('the copy to act', 5, function() return copy:GetActionState() == 'Casting' end)
+        coroutine.yield()
+        Expect('whether the copy passes for the hero in round ' .. round, Remember(enemy).isKnown, false)
+
+        PutCopies(enemy, {}, beside, 1)
+        Put(enemy, Vector3.Create(arena.x - 700, arena.y))
+        PutCopies(enemy, {}, beside, 2)
+        Testing.Delete(copyID)
+        coroutine.yield()
+        coroutine.yield()
+        Expect('whether the hero is in sight in round ' .. round, IsInSight(enemy), true)
+        Expect('whether the team follows the hero once the copy is gone in round ' .. round, Remember(enemy).unit == enemy.hero, true)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Hero_That_Copies_Only_Others_Gives_Itself_Away()
+    local own, enemy = BeginDuelWith('Hero_Deadlift', 6)
+
+    Use(enemy, 0, enemy.abilities[0], own)
+    coroutine.yield()
+    Expect('whether the hero gives itself away', Remember(enemy).isKnown, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainPredatorBot@5
 function checks.Hero_Gives_Itself_Away_Only_If_No_Copy_Can_Act()
     local own, enemy = BeginDuel(6)
     local knowledge = HoN.GetTeamBotBrain().knowledge
     local IsRead, Read = knowledge.IsRead, knowledge.Read
+    local allyAbility = HoN.GetTeamBotBrain().memory.GetEnemy('Hero_Predator').abilities[1]
 
     Give(enemy, 'Item_ManaBurn2')
 
@@ -1310,16 +1376,33 @@ function checks.Hero_Gives_Itself_Away_Only_If_No_Copy_Can_Act()
     coroutine.yield()
     Expect('whether it is known when it is dead', Remember(enemy).isKnown, false)
 
-    Replace(knowledge, 'IsRead', function(typeName, keys)
-        return typeName ~= enemy.abilities[0] and IsRead(typeName, keys)
-    end)
-    Expect('whether it gives itself away as long as something was not read', IsKnownAfterUse(), false)
+    for _, name in ipairs({ enemy.abilities[0], allyAbility }) do
+        Replace(knowledge, 'IsRead', function(typeName, keys)
+            return typeName ~= name and IsRead(typeName, keys)
+        end)
+        Expect('whether it gives itself away as long as ' .. name .. ' was not read', IsKnownAfterUse(), false)
+    end
 
     Replace(knowledge, 'IsRead', IsRead)
-    Replace(knowledge, 'Read', function(typeName, keys)
-        return typeName == 'Item_ManaBurn2' and { effects = { { isIllusion = true, canAct = true } }, shortens = {}, modifiers = {}, projectiles = {}, areas = {}, unread = {}, levels = 1 } or Read(typeName, keys)
-    end)
-    Expect('whether it gives itself away with an item whose copies can act', IsKnownAfterUse(), false)
+
+    for _, case in ipairs({
+        { name = 'Item_ManaBurn2', copyOf = 'self', isKnown = false },
+        { name = 'Item_ManaBurn2', copyOf = nil, isKnown = false },
+        { name = 'Item_ManaBurn2', copyOf = 'any', isKnown = false },
+        { name = 'Item_ManaBurn2', copyOf = 'unit', isKnown = true },
+        -- The Own Team Has No Such Hero
+        { name = 'Item_ManaBurn2', copyOf = 'enemy', isKnown = true },
+        { name = allyAbility, copyOf = 'enemy', isKnown = true },
+        { name = allyAbility, copyOf = 'self', isKnown = true },
+        { name = allyAbility, copyOf = 'ally', isKnown = false },
+        -- Whoever Looks Like A Dead Hero Is Known To Be A Copy
+        { name = allyAbility, copyOf = 'ally', trigger = 'death', isKnown = true }
+    }) do
+        Replace(knowledge, 'Read', function(typeName, keys)
+            return typeName == case.name and { effects = { { isIllusion = true, canAct = true, copyOf = case.copyOf, trigger = case.trigger } }, shortens = {}, modifiers = {}, projectiles = {}, areas = {}, unread = {}, levels = 1 } or Read(typeName, keys)
+        end)
+        Expect('whether it gives itself away if ' .. case.name .. ' makes copies of "' .. tostring(case.copyOf) .. '" that can act' .. (case.trigger and ' at a death' or ''), IsKnownAfterUse(), case.isKnown)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
