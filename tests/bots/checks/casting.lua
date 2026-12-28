@@ -246,9 +246,9 @@ local function StartUse(own, ability)
     end)
 end
 
--- Has The Hero Look To The East, As It Does Not After Its Last Use
-local function LookEast(own)
-    Testing.OrderMove(own.entityID, arena.x + 5, arena.y)
+-- Has The Hero Look To The East, As It Does Not After Its Last Use, Or To The West
+local function LookEast(own, isWest)
+    Testing.OrderMove(own.entityID, arena.x + (isWest and -5 or 5), arena.y)
     WaitSteps(20)
     Testing.SetPosition(own.entityID, arena.x, arena.y)
     Testing.OrderHold(own.entityID)
@@ -984,11 +984,11 @@ function checks.Nobody_Turns_Away_From_What_It_Does_Not_See()
     local seen = Ask(own, ability)[1]
 
     -- A Turn Tells Nobody What Comes After It
-    Meet(enemies, { At(-distance, 0) })
+    LookEast(own, true)
 
     local behind = Ask(own, ability)[1]
 
-    Meet(enemies, { At(distance, 0) })
+    LookEast(own)
     Testing.ApplyState(own.entityID, 'State_Pet_Stealth', 5000)
     WaitSteps(3)
 
@@ -1203,16 +1203,19 @@ function checks.Nobody_Walks_Back_To_A_Place_Out_Of_Reach()
     local own, enemies = Begin('Hero_Frosty')
     local ability = FindAbility(own, 'Ability_Frosty1')
 
-    LookEast(own)
-    Meet(enemies, { At(-400, 0) })
+    Meet(enemies, { At(400, 0) })
     Testing.Refresh(own.entityID)
 
-    -- While The Hero Still Turns
-    local ending, reason = Play(own, StartUse(own, ability), function(step)
-        if step == 1 then
-            Testing.SetPosition(own.entityID, arena.x + 900, arena.y)
-        end
+    -- From The First Step Of The Wind-Up On, The Game Takes The Use From Anywhere, So This Has To Come In The Moment Of The Order
+    local use = own.Run(function()
+        local one = object.casting.FindUses(ability)[1]
+
+        object.casting.Cast(one)
+        Testing.SetPosition(own.entityID, arena.x + 1700, arena.y)
+
+        return one
     end)
+    local ending, reason = Play(own, use)
 
     Expect('how a use at a place ends from which the hero was pushed away', ending .. ' ' .. tostring(reason), 'failed outOfRange')
 
@@ -1254,35 +1257,36 @@ function checks.What_Another_Part_Of_The_Brain_Orders_Goes_On()
     local own, enemies = Begin('Hero_Frosty')
     local ability = FindAbility(own, 'Ability_Frosty2')
 
-    -- Also If The Use Would Have Come To Its End In The Meantime
-    for _, isGone in ipairs({ false, true }) do
-        local what = isGone and ' after the enemy has vanished' or ''
+    -- A Wind-Up Goes On After Another Order, Unless Something Ends It, And What Was Ordered Comes After It
+    for _, case in ipairs({
+        { ' in the middle of the use', 'done nil', function() end },
+        { ' when the enemy vanishes', 'failed otherOrder', function() Testing.ApplyState(enemies[1].entityID, 'State_Pet_Stealth', 5000) end },
+        { ' after a stop', 'failed otherOrder', function() object.orders.Give('Order', own.hero, 'Stop') end }
+    }) do
+        local what, wantedEnding, Happen = unpack(case)
 
         Put(own, arena)
-        LookEast(own)
         Testing.ClearStates(enemies[1].entityID)
 
         local item = FindGivenItem(own, 'Item_HomecomingStone')
 
         Meet(enemies, { At(-400, 0) })
+        LookEast(own)
 
         -- While The Hero Still Turns
         local ending, reason = Follow(own, StartUse(own, ability), function(step)
             if step == 1 then
+                Happen()
                 object.orders.Give('OrderItemPosition', item, FindWell(object:GetTeam()))
-
-                if isGone then
-                    Testing.ApplyState(enemies[1].entityID, 'State_Pet_Stealth', 5000)
-                end
             end
         end)
 
-        Expect('how a use ends when the hero is told to channel an item' .. what, ending .. ' ' .. tostring(reason), 'failed otherOrder')
+        Expect('how a use ends when the hero is told to channel an item' .. what, ending .. ' ' .. tostring(reason), wantedEnding)
         WaitSteps(20)
-        Expect('whether the hero still channels the item' .. what, own.hero:IsChanneling(), true)
-        Expect('whether the ability is still ready' .. what, ability:CanActivate(), true)
+        Expect('whether the hero channels the item' .. what, own.hero:IsChanneling(), true)
         object:Order(own.hero, 'Stop')
-        WaitSteps(2)
+        WaitSteps(3)
+        Expect('whether the ability is still ready' .. what, ability:CanActivate(), wantedEnding ~= 'done nil')
     end
 end
 
@@ -1653,11 +1657,13 @@ function checks.A_Taunt_Is_Told_As_Such()
 
     local ending, reason = Play(own, StartUse(own, ability))
 
-    Expect('how a use ends under a taunt', ending .. ' ' .. tostring(reason), 'failed forced')
+    -- The Taunt Silences As Well, A Step Before It Forces The Hero
+    Expect('whether a use ends under a taunt because of it, and not because it ' .. ending .. ' ' .. tostring(reason), ending == 'failed' and (reason == 'forced' or reason == 'silenced'), true)
 
     -- One That Breaks The Taunt Can Be Used
-    own = Begin('Hero_Berzerker')
-    Meet({ enemy }, { At(-150, 0) })
+    own, enemies = Begin('Hero_Berzerker')
+    enemy = enemies[1]
+    Meet(enemies, { At(-150, 0) })
     StartTaunt()
     WaitFor('the next taunt', 5, IsTaunted)
 
@@ -1805,7 +1811,7 @@ function checks.The_Chance_Is_The_Share_Of_Where_Somebody_Can_Be()
     WaitSteps(5)
 
     for _, unit in pairs(HoN.GetUnitsInRadius(At(600, 0), 100, creeps + alive)) do
-        ExpectWithin('how likely a creep is still where it stands', shared.GetChance(shared.GetCourse(unit), HoN.GetGameTime() + 70000, HoN.GetGameTime(), unit:GetPosition().x, unit:GetPosition().y, 20), 1, 1)
+        ExpectWithin('how likely a creep is still where it stands', shared.GetChance(shared.GetCourse(unit), HoN.GetGameTime() + 70000, nil, unit:GetPosition().x, unit:GetPosition().y, 20), 1, 1)
     end
 
     Testing.Delete(creepID)
