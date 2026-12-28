@@ -176,12 +176,30 @@ function cooldowns.ApplyGifts(user)
     end
 end
 
+-- Returns Whether One Of The Items Of A Hero, Or A State On It, Gives It A Modifier
+local function HasByItself(hero, key)
+    for _, item in pairs(hero:GetInventory()) do
+        if GetGift(item:GetTypeName()).keys[key] ~= nil then
+            return true
+        end
+    end
+
+    for _, state in ipairs(hero:GetStates()) do
+        if GetGift(state.name or state.typeName).keys[key] ~= nil then
+            return true
+        end
+    end
+
+    return false
+end
+
 -- Returns Whether The Match Gives A Modifier To Everybody, Which The Team Can Tell From Its Own Heroes
+-- What They Have From Their Items And States Proves Nothing, And The Team Sees On The Enemy Itself Whether It Has The Same
 local function IsForEverybody(key)
     for _, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
         local ability = hero:GetAbility(0)
 
-        if ability == nil or not ability:HasModifierKey(key) then
+        if ability == nil or not ability:HasModifierKey(key) or HasByItself(hero, key) then
             return false
         end
     end

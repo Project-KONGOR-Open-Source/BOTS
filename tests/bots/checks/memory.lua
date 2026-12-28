@@ -1620,6 +1620,45 @@ function checks.Item_That_Somebody_Out_Of_Sight_Can_Have_Is_Charged_To_Nobody()
     ExpectCharge('out of sight', place, itemName, own)
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5|BrainPredatorBot@5
+function checks.State_On_All_Own_Heroes_Is_Not_Taken_For_A_Rule_Of_The_Match()
+    local own, enemy = BeginDuel(7)
+    local other = JoinDuel(enemy)
+    local itemName, state = 'Item_UltorsHeavyPlate', 'State_UltorsHeavyPlate'
+
+    Give(enemy, itemName)
+
+    -- For A While, This Item Does Nothing For A Hero That It Has Helped Before
+    Use(own, Give(own, itemName), itemName)
+    WaitUntil(HoN.GetGameTime() + 2 * stepLength)
+    Expect('whether the only own hero has the modifier', own.hero:GetAbility(0):HasModifierKey('item_ultors_Cooldown'), true)
+
+    local place = PutIntoBackpack(other, itemName)
+    local truth = FindTruth(other)
+
+    WaitUntil(HoN.GetGameTime() + 2000)
+    Testing.OrderTool(other.entityID, place, other.entityID, truth.x, truth.y)
+    ExpectNoCharge('by the other one', enemy, itemName, other, state)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.Item_Of_All_Own_Heroes_Is_Not_Taken_For_A_Rule_Of_The_Match()
+    local own, enemy = BeginDuelWith('Hero_Tundra', 1)
+    local name = enemy.abilities[0]
+
+    -- With This Item, The Cooldown Of The Enemy Would Be Much Shorter, And The Team Works That Out Again At Another Level
+    PutIntoBackpack(own, 'Item_Intelligence7')
+    Expect('whether the only own hero has the modifier', own.hero:GetAbility(0):HasModifierKey('ult_boost'), true)
+    RaiseTo(enemy, 2)
+    WaitUntil(HoN.GetGameTime() + 3000)
+
+    local start = Use(enemy, 0, name, own)
+    local cooldown = enemy.GetRemaining(name)
+
+    WaitFor(name .. ' to be used up', 5, function() return not Remember(enemy).IsReady(name) end)
+    ExpectWithin('how long it was used up', WaitUntilReady(enemy, name, 60) - start, cooldown - longestDoubt, cooldown + 2 * stepLength)
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
 function checks.Hero_That_Copies_Only_Others_Gives_Itself_Away()
     local own, enemy = BeginDuelWith('Hero_Deadlift', 6)
