@@ -11,6 +11,9 @@ local units, buildings, alive = 0x01, 0x02, 0x20
 -- Even Ground Away From The Lanes, Where Nobody Disturbs A Hero
 local arena = Vector3.Create(11700, 6300)
 
+-- Open Ground With Room On Both Sides Of The Way Home
+local clearing = Vector3.Create(7600, 4500)
+
 local function GetEnemyTeam()
     return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
 end
@@ -88,6 +91,51 @@ local function GetWell()
             return building
         end
     end
+end
+
+-- Has The Hero Go Home With Little Health, And Fails If Anybody Hits It On Its Way
+local function WalkHome(hero, heroID)
+    local well = GetWell():GetPosition()
+
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
+
+    local health = hero:GetHealth()
+
+    WaitFor('the hero to come home', 60, function()
+        if hero:GetHealth() < health - 1 then
+            error('the hero is hit on its way home')
+        end
+
+        health = hero:GetHealth()
+
+        return Vector3.Distance2D(hero:GetPosition(), well) < 600
+    end)
+end
+
+-- Puts Creeps Of The Enemy Right Across The Way From The Clearing To The Own Home, Which Cannot Walk, But Strike The Hero As Soon As It Is Near Enough; Returns The Numbers By Which "Testing" Knows Them
+local function BarTheWay(heroID)
+    local barrier = Vector3.Create(6750, 4300)
+    local typeName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee'
+    local creepIDs = {}
+
+    for index = 1, 5 do
+        creepIDs[index] = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), barrier.x, barrier.y + index * 130 - 390)
+        Testing.ApplyState(creepIDs[index], 'State_SkeletonBoss_Ability1', 60000)
+        Testing.OrderAttack(creepIDs[index], heroID)
+    end
+
+    -- Trees Can Hide Some Of Them
+    WaitFor('the creeps to come into sight', 5, function()
+        local count = 0
+
+        for _ in pairs(HoN.GetUnitsInRadius(barrier, 500, units + alive)) do
+            count = count + 1
+        end
+
+        return count > #creepIDs / 2
+    end)
+
+    return creepIDs
 end
 
 -- Returns Where The Tower Of The Enemy On The Middle Lane Stands That Is The Nearest To A Place
@@ -1171,53 +1219,18 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Goes_Home_Around_The_Creeps_Of_The_Enemy()
-    local well = GetWell():GetPosition()
-
-    -- Open Ground With Room On Both Sides Of The Way Home
-    local place = Vector3.Create(7600, 4500)
-    local barrier = Vector3.Create(6750, 4300)
-    local hero, heroID = PutHero(place, {})
-    local typeName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee'
-    local creepIDs = {}
+    local hero, heroID = PutHero(clearing, {})
     local Act = object.brain.Act
 
     -- The Hero Stays Where It Is Until Everybody Is In Place
     Replace(object.brain, 'Act', function() end)
     object:Order(hero, 'Hold')
-    Testing.SetPosition(heroID, place.x, place.y)
+    Testing.SetPosition(heroID, clearing.x, clearing.y)
 
-    -- They Stand Right Across The Way And Cannot Walk, But Strike The Hero As Soon As It Is Near Enough
-    for index = 1, 5 do
-        creepIDs[index] = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), barrier.x, barrier.y + index * 130 - 390)
-        Testing.ApplyState(creepIDs[index], 'State_SkeletonBoss_Ability1', 60000)
-        Testing.OrderAttack(creepIDs[index], heroID)
-    end
-
-    -- Trees Can Hide Some Of Them
-    WaitFor('the creeps to come into sight', 5, function()
-        local count = 0
-
-        for _ in pairs(HoN.GetUnitsInRadius(barrier, 500, units + alive)) do
-            count = count + 1
-        end
-
-        return count > #creepIDs / 2
-    end)
+    local creepIDs = BarTheWay(heroID)
 
     object.brain.Act = Act
-    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
-
-    local health = hero:GetHealth()
-
-    WaitFor('the hero to come home', 60, function()
-        if hero:GetHealth() < health - 1 then
-            error('the hero is hit on its way home')
-        end
-
-        health = hero:GetHealth()
-
-        return Vector3.Distance2D(hero:GetPosition(), well) < 600
-    end)
+    WalkHome(hero, heroID)
 
     for _, creepID in ipairs(creepIDs) do
         Testing.Delete(creepID)
@@ -1226,11 +1239,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_Of_The_Jungle_Is_A_Danger_To_Who_Comes_Near()
-    local well = GetWell():GetPosition()
-
-    -- Open Ground With Room On Both Sides Of The Way Home
-    local place = Vector3.Create(7600, 4500)
-    local hero, heroID = PutHero(place, {})
+    local hero, heroID = PutHero(clearing, {})
 
     -- So Near To The Shortest Way That The Creeps Notice Whoever Takes It
     local camp = Vector3.Create(6750, 4350)
@@ -1256,19 +1265,7 @@ function checks.Creep_Of_The_Jungle_Is_A_Danger_To_Who_Comes_Near()
     end)
 
     object.brain.Act = Act
-    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
-
-    local health = hero:GetHealth()
-
-    WaitFor('the hero to come home', 60, function()
-        if hero:GetHealth() < health - 1 then
-            error('the hero is hit on its way home')
-        end
-
-        health = hero:GetHealth()
-
-        return Vector3.Distance2D(hero:GetPosition(), well) < 600
-    end)
+    WalkHome(hero, heroID)
 
     for _, creepID in ipairs(creepIDs) do
         Testing.Delete(creepID)
@@ -1277,20 +1274,19 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Creep_Of_The_Jungle_That_Follows_The_Hero_Brings_No_Detour()
-    local place = Vector3.Create(7600, 4500)
     local detours, onlookers = {}, {}
 
     -- One That Shoots At The Hero, And One That Runs After It, From All Sides
     for _, typeName in ipairs { 'Neutral_Dragon', 'Neutral_Catman' } do
         for angle = 0, 315, 45 do
-            local hero, heroID = PutHero(place, {})
+            local hero, heroID = PutHero(clearing, {})
             local Act = object.brain.Act
 
             Replace(object.brain, 'Act', function() end)
             object:Order(hero, 'Hold')
             LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
 
-            local creepID = Testing.SpawnUnit(typeName, -1, HoN.GetNeutralTeam(), place.x + math.cos(math.rad(angle)) * 250, place.y + math.sin(math.rad(angle)) * 250)
+            local creepID = Testing.SpawnUnit(typeName, -1, HoN.GetNeutralTeam(), clearing.x + math.cos(math.rad(angle)) * 250, clearing.y + math.sin(math.rad(angle)) * 250)
 
             object.brain.Act = Act
             WaitFor('the hero to go home', 3, function() return object.health.IsGoingHome() end)
