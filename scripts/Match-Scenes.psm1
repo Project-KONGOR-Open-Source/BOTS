@@ -81,8 +81,8 @@ function Get-Scene {
     $hero = $picture.Hero
     $decisions = @{}
 
-    foreach ($subject in 'creep', 'place', 'health', 'way', 'level', 'lane', 'items') {
-        $decisions[$subject] = Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $subject -Time $picture.Time
+    foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Scene }) {
+        $decisions[$name] = Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $name -Time $picture.Time
     }
 
     $plan, $target = ($picture.Plan.Choice ?? 'none'), $picture.Plan.Unit
@@ -113,17 +113,15 @@ function Get-Scene {
         "--     At $(ConvertTo-MatchClock $picture.Time): It was set on $(Get-SceneCreepPhrase -Match $Match -Choice $plan -Type "$targetName" -Number $target). The log does not say why, because it wanted this only for a moment, or was changing its mind."
     }
 
-    foreach ($subject in 'creep', 'place', 'health', 'way') {
+    foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Scene -in 'Told', 'Compared' }) {
+        $decision, $isCompared = $decisions[$name], ($subjects[$name].Scene -eq 'Compared')
+
         # As In The Story, What A Hero Decided Long Ago About Its Place Or Its Health Gives No Reason Any More
-        if ($subject -in 'place', 'health' -and $decisions[$subject].Time -lt $picture.Time - $reasonLifetime) {
-            continue
-        }
+        if ($decision -and ($isPlanTold -or -not $isCompared) -and (& $subjects[$name].Holds -Decision $decision -Time $picture.Time -Latest $decisions)) {
+            $sentence = Get-DecisionSentence -Match $Match -Player $Player -Decision $decision
+            $isSwaying = -not $isCompared -and (Test-Swaying -Match $Match -Player $Player -Subject $name -Time $picture.Time)
 
-        if ($decisions[$subject] -and ($subject -ne 'creep' -or $isPlanTold) -and ($subject -ne 'way' -or $decisions.health.Choice -in 'home', 'flee')) {
-            $sentence = Get-DecisionSentence -Match $Match -Player $Player -Decision $decisions[$subject]
-            $isSwaying = $subject -ne 'creep' -and (Test-Swaying -Match $Match -Player $Player -Subject $subject -Time $picture.Time)
-
-            "--     At $(ConvertTo-MatchClock $decisions[$subject].Time): It $sentence$($isSwaying ? ' It was changing its mind about this in the second of the scene, so it can have decided otherwise by then.' : '')"
+            "--     At $(ConvertTo-MatchClock $decision.Time): It $sentence$($isSwaying ? ' It was changing its mind about this in the second of the scene, so it can have decided otherwise by then.' : '')"
         }
     }
 
@@ -214,10 +212,10 @@ function Get-SceneOutcome {
         Get-SceneCreepPhrase -Match $Match -Choice $_.Choice -Type ($_.Unit ? $names[[int] $_.Unit - 1] : '') -Number $_.Unit
     }
 
-    $formerHealth, $health = (Get-Field -Text $end.Text -Name 'health') -split ';' | ForEach-Object { Get-ChoicePhrase -Subject 'health' -Choice $_ }
+    $formerHealth, $health = (Get-Field -Text $end.Text -Name 'health') -split ';' | ForEach-Object { Get-HealthPhrase $_ }
 
     $sentences = foreach ($decision in $Match.Decisions.GetRange($Match.Decisions.IndexOf($begin), $Match.Decisions.IndexOf($end) - $Match.Decisions.IndexOf($begin))) {
-        if ($decision.Player -eq $player.Number -and $decision.Subject -in 'creep', 'place', 'health', 'way') {
+        if ($decision.Player -eq $player.Number -and $subjects[$decision.Subject].Scene -in 'Told', 'Compared') {
             "It $(Get-DecisionSentence -Match $Match -Player $player -Decision $decision)"
         }
     }
@@ -261,4 +259,4 @@ function Get-SceneComparison {
 }
 
 # Whoever Loads This Module Also Gets What It Loads Itself
-Export-ModuleMember -Function *
+Export-ModuleMember -Function * -Variable subjects

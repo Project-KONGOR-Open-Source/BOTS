@@ -286,6 +286,12 @@ function Get-LogProblem {
         }
     }
 
+    foreach ($subject in $logDescription.Keys -cmatch '^[a-z]' -replace ' .*' | Select-Object -Unique) {
+        if (-not $subjects.Contains($subject)) {
+            "Match-Story.psm1: the table of the subjects lacks ""$subject"", which the readme describes"
+        }
+    }
+
     # The Match Server Writes Some Lines Itself
     foreach ($name in $logDescription.Keys -cnotlike 'DECISION*' | ForEach-Object { $logDescription[$_].Name } | Where-Object { $_ -ne '<type>' } | Select-Object -Unique) {
         # Some Names Are Put Together From Two Parts
