@@ -8,7 +8,7 @@ param(
     [Parameter(Mandatory)] [string] $LogPath,
     # As Players Know The Hero, With Or Without Its Team, Such As "Glacius (Legion)"; Without A Name, All Bots Are Explained
     [string] $Hero,
-    # Times Are Written As On The Clock Of The Match, Which Its Replay Shows As Well, Such As "12:05"
+    # Times Are Written As On The Clock Of The Match, Which Its Replay Shows As Well, Such As "12:05"; What Began Before "From" And Still Lasts Then Is Told Too
     [Parameter(ParameterSetName = 'Story')] [Parameter(ParameterSetName = 'Summary')] [string] $From,
     [Parameter(ParameterSetName = 'Story')] [Parameter(ParameterSetName = 'Summary')] [string] $To,
     # Counts What Went Wrong Instead, The Commonest First
@@ -25,6 +25,17 @@ Import-Module (Join-Path $PSScriptRoot 'Bot-Decisions.psm1') -Scope Local -Force
 $firstTime = $From ? (ConvertFrom-MatchClock $From) : 0
 # The Clock Shows A Second Until The Next One Begins
 $lastTime = $To ? (ConvertFrom-MatchClock $To) + 999 : [long]::MaxValue
+
+if ($firstTime -gt $lastTime) {
+    throw """-From $From"" Is Later Than ""-To $To"""
+}
+
+$folder = (Resolve-Path -LiteralPath $LogPath).ProviderPath
+$isFolder = Test-Path -LiteralPath $folder -PathType Container
+
+if ($isFolder -and -not $Summary) {
+    throw """$LogPath"" Is A Folder, And Only A Summary Can Tell Of All The Logs In It: Add ""-Summary"", Or Name The Log Of One Match"
+}
 
 if ($Scene) {
     $match = Read-BotMatch -LogPath $LogPath
@@ -49,19 +60,15 @@ if ($Scene) {
 
 if (-not $Summary) {
     $match = Read-BotMatch -LogPath $LogPath
-    Get-MatchStory -Match $match -Players (Find-Player -Match $match -Name $Hero) -From $firstTime -To $lastTime
-
-    if ($match.LeftOutCount -gt 0) {
-        Write-Warning "The Bots Wrote $($match.LeftOutCount) More Lines Than Fit Into The Log, Which Are Missing Here"
-    }
+    Get-MatchStory -Match $match -Players @(Find-Player -Match $match -Name $Hero) -From $firstTime -To $lastTime -WithTeams:(-not $Hero)
+    Get-LogGap -Match $match | Write-Warning
 
     return
 }
 
-$folder = (Resolve-Path -LiteralPath $LogPath).ProviderPath
 $logPaths = @($folder)
 
-if (Test-Path -LiteralPath $folder -PathType Container) {
+if ($isFolder) {
     $logPaths = @(Get-ChildItem -LiteralPath $folder -File -Recurse -Filter '*.bots.log' | Sort-Object FullName | ForEach-Object FullName)
 }
 
@@ -69,12 +76,33 @@ if ($logPaths.Count -eq 0) {
     throw "There Is No Log Of Bots In ""$LogPath"""
 }
 
+$heroCount = 0
+$logEnds = [System.Collections.Generic.List[string]]::new()
+
 $mistakes = foreach ($path in $logPaths) {
     # Every Match Server Writes Into Folders With The Same Names, Which Tell No Match From Another
-    $match = Read-BotMatch -LogPath $path -Name ([System.IO.Path]::GetRelativePath($folder, $path) -replace '([\\/]server[\\/]logs[\\/]game_\d+)?\.bots\.log$', '')
+    $match = Read-BotMatch -LogPath $path -Name ($path -eq $folder ? '' : [System.IO.Path]::GetRelativePath($folder, $path) -replace '([\\/]server[\\/]logs[\\/]game_\d+)?\.bots\.log$', '')
     $writers = @(Find-Player -Match $match -Name $Hero -Optional:($logPaths.Count -gt 1))
+    $heroCount += $writers.Count
+    $logEnd = Get-LogEnd -Match $match -Time $firstTime
 
+    if ($logEnd) {
+        $logEnds.Add($logEnd)
+        continue
+    }
+
+    Get-LogGap -Match $match | Write-Warning
     Get-Mistakes -Match $match -Players $writers -From $firstTime -To $lastTime
 }
 
-Get-MistakeSummary -Mistakes $mistakes
+if ($heroCount -eq 0) {
+    $name = $Hero ? " Named ""$Hero""" : ''
+    throw "No Bot$name Wrote Decisions In Any Of The $($logPaths.Count) Matches In ""$LogPath"""
+}
+
+$logEnds
+
+# Where No Log Goes On Until Then, Nobody Knows Whether Anything Went Wrong
+if ($logEnds.Count -lt $logPaths.Count) {
+    Get-MistakeSummary -Mistakes $mistakes
+}

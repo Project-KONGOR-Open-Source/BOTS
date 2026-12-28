@@ -3,79 +3,18 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.ResetHeroes
+local WaitForLook, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.WaitForLook, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, alive = 0x01, 0x02, 0x20
 
--- Even Ground Away From The Lanes, Where Nobody Disturbs A Hero
-local arena = Vector3.Create(11700, 6300)
-
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
-
 -- Clears The Map For This Bot, Whose Hero Begins Somewhere With These Items And No Others, And Has All Other Heroes Stay In Their Bases; Returns The Hero And The Number By Which "Testing" Knows It
 local function PutHero(position, itemNames)
-    local heroID
-
     ClearMap()
-
-    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            local id = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
-
-            if bot == object then
-                heroID = id
-            else
-                Replace(bot.brain, 'Act', function() end)
-            end
-
-            Testing.Kill(id)
-            coroutine.yield()
-            Testing.RespawnHero(id)
-        end
-    end
-
-    local hero = object:GetHeroUnit()
-
-    WaitFor('the shop', 10, function() return hero:GetStashAccess() end)
-
-    Replace(object.brain, 'startingItems', {})
-
-    for slot in pairs(hero:GetInventory()) do
-        hero:SellBySlot(slot)
-    end
-
-    WaitFor('the sale', 5, function() return next(hero:GetInventory()) == nil end)
-
-    -- A Hero Loses Gold Whenever It Dies
-    Testing.GiveGold(object:GetPlayerID(), 1000)
-    object.brain.startingItems = itemNames
-
-    for _, itemName in ipairs(itemNames) do
-        WaitFor(itemName, 5, function() return hero:FindItemInInventory(itemName)[1] ~= nil end)
-    end
-
-    -- An Earlier Check Can Have Used An Item Of This Kind
-    Testing.Refresh(heroID)
-    Testing.SetPosition(heroID, position.x, position.y)
     Replace(object.map, 'GetCreepMeeting', function() return Vector3.Create(position.x, position.y) end)
-    coroutine.yield()
 
-    -- The Well Would Still Heal The Hero For A While
-    Testing.ClearStates(heroID)
-    coroutine.yield()
-
-    return hero, heroID
-end
-
--- Takes Health From A Hero Until It Has Hardly More Than This; Damage Counts Only At The End Of A Frame
-local function LowerHealth(hero, heroID, health)
-    while hero:GetHealth() > health + 1 do
-        Testing.DamageEntity(heroID, hero:GetHealth() - health)
-        coroutine.yield()
-    end
+    return ResetHeroes { player = object, position = position, items = itemNames }
 end
 
 local function GetWell()
@@ -101,13 +40,16 @@ local function FindTower(place)
     return nearest
 end
 
-local function GetNearestTree(position)
+local function GrowTreesAndFindNearest(position, exceptedTree)
     local nearest, nearestDistance = nil, math.huge
+
+    -- An Earlier Check Can Have Used Up The Trees Nearby
+    Testing.SpawnTrees()
 
     for _, tree in pairs(HoN.GetTreesInRadius(position, 3000)) do
         local distance = Vector3.Distance2D(tree:GetPosition(), position)
 
-        if distance < nearestDistance then
+        if distance < nearestDistance and tree ~= exceptedTree then
             nearest, nearestDistance = tree, distance
         end
     end
@@ -190,7 +132,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Uses_An_Item_At_A_Tree_In_Time()
     local hero, heroID
-    local tree = GetNearestTree(arena)
+    local tree = GrowTreesAndFindNearest(arena)
     local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 400
 
     hero, heroID = PutHero(place, { 'Item_RunesOfTheBlight' })
@@ -246,7 +188,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Does_Not_Use_An_Item_Again_While_It_Works()
     local UseItem = object.health.UseItem
-    local tree = GetNearestTree(arena)
+    local tree = GrowTreesAndFindNearest(arena)
     local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 300
 
     for _, case in ipairs { { itemName = 'Item_RunesOfTheBlight', stateName = 'State_RunesOfTheBlight' }, { itemName = 'Item_HealthPotion', stateName = 'State_HealthPotion' } } do
@@ -287,7 +229,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Leaves_A_Tree_Alone_Where_It_Would_Die()
     local tree, place
-    local usedTree, nearestDistance = GetNearestTree(arena), math.huge
+    local usedTree, nearestDistance = GrowTreesAndFindNearest(arena), math.huge
 
     -- The Nearest Place From Where The Hero Finds One Tree And No Other, Which Is Not The Tree That Another Check Uses Up
     for _, eachTree in pairs(HoN.GetTreesInRadius(arena, 5000)) do
@@ -377,7 +319,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Tree_Can_Disappear_On_The_Way()
     local OrderItemEntity = object.OrderItemEntity
-    local tree = GetNearestTree(arena)
+    local tree = GrowTreesAndFindNearest(arena)
     local isGone = false
 
     -- A Tree That Somebody Fells Has No Position Any More
@@ -406,7 +348,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Choice_Of_An_Item_Can_Come_To_Nothing()
     local OrderItemEntity = object.OrderItemEntity
-    local tree = GetNearestTree(arena)
+    local tree = GrowTreesAndFindNearest(arena)
     local isGone, isChosen, isBusy = false, false, true
     local fellableTree = { GetPosition = function() return not isGone and tree:GetPosition() or nil end, IsValid = function() return true end }
     local place = tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 450
@@ -456,7 +398,8 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Tree_Out_Of_Reach_Is_Given_Up()
-    local tree = GetNearestTree(arena)
+    -- The Bot Never Tries This Tree Again, And Other Checks Need The Nearest One
+    local tree = GrowTreesAndFindNearest(arena, GrowTreesAndFindNearest(arena))
     local hero, heroID = PutHero(tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 450, { 'Item_RunesOfTheBlight' })
 
     local function IsUsingItem()
@@ -733,12 +676,14 @@ local function ChaseHero(place, tower, health)
 
     local creepID = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), place.x + away.x * 150, place.y + away.y * 150)
 
-    WaitFor('the creep to chase the hero', 8, function()
+    -- Trees Can Hide The Creep Until It Strikes, And While The Bot Has Not Seen How Hard A Creep Strikes, It Expects The Worst On Every Way Alike
+    WaitFor('the creep to strike the hero', 8, function()
         Testing.OrderAttack(creepID, heroID)
 
-        return object.positioning.IsChased()
+        return object.positioning.IsChased() and hero:GetHealth() < hero:GetMaxHealth()
     end)
 
+    WaitForLook(object)
     LowerHealth(hero, heroID, health)
     object.brain.Act = Act
     WaitFor('the hero to go home', 2, function() return object.health.IsGoingHome() end)
@@ -842,7 +787,7 @@ function checks.Chased_Hero_Goes_Straight_Home_Where_The_Walk_Bends()
     local well = GetWell():GetPosition()
     local place = Vector3.Create(12000, 8000)
     local hero, heroID = PutHero(place, {})
-    local chaserID = Testing.GetPlayerHeroIndex(GetBots(GetEnemyTeam())[1]:GetPlayerID())
+    local chaserID = GetHeroID(GetBots(GetEnemyTeam())[1])
     local Act, frameCount = object.brain.Act, 0
 
     -- Puts The Enemy Hero Behind The Hero Again, So That It Keeps Up With It, While Neither Of Them Dies

@@ -5,7 +5,7 @@ local playerID = object:GetPlayerID()
 
 -- What The Bots Of A Match Share With Its Checks, And What Outlasts A Script That Is Read Again; "globals" Has The Names Of All Globals From Before The First Brain
 if BrainCheck == nil then
-    BrainCheck = { playerID = playerID, bots = {}, replaced = {}, globals = {} }
+    BrainCheck = { playerID = playerID, thinkerID = playerID, bots = {}, acts = {}, replaced = {}, globals = {} }
 
     for name in pairs(_G) do
         BrainCheck.globals[name] = true
@@ -25,13 +25,39 @@ runfile '/bots/brain/brain.lua'
 local checkScript = Cvar.GetCvar('bot_checkScript')
 
 -- A Brain That Did Not Load Has Its Mistake In The Log, And Leaves Nothing To Check
-if checkScript == nil or playerID ~= BrainCheck.playerID or object.onthink == nil then
+if checkScript == nil or object.onthink == nil then
+    return
+end
+
+-- What The Bot Does While No Check Holds It Back
+BrainCheck.acts[playerID] = object.brain.Act
+
+local think = object.onthink
+
+function object:onthink(variables)
+    think(self, variables)
+
+    if playerID == BrainCheck.thinkerID and BrainCheck.RunChecks ~= nil then
+        BrainCheck.RunChecks()
+    end
+end
+
+if playerID ~= BrainCheck.playerID then
     return
 end
 
 -----------------------------------------------------------------------------
 -- What The Checks Are Written With
 -----------------------------------------------------------------------------
+
+-- What "HoN.GetUnitsInRadius" Is Asked For
+local units, alive = 0x01, 0x20
+
+-- Longer Than Any Hero Needs From One Swing To The Next, In Milliseconds
+local longestSwingInterval = 2000
+
+-- Even Ground Without Trees, Away From The Lanes And From The Camps Of The Jungle, With Room To The East, Where Nobody Disturbs A Check
+local arena = Vector3.Create(11700, 6300)
 
 local function Expect(what, actual, expected)
     if actual ~= expected then
@@ -118,6 +144,7 @@ local function ClearMap()
     -- In A Match That Begins While No Waves Come, None Ever Comes, Not Even For The Checks After This One
     WaitFor('the match to begin', 180, function() return HoN.GetMatchTime() > 0 end)
     ReplaceSetting('sv_spawnCreeps', 'false')
+    ReplaceSetting('g_spawnNeutrals', 'false')
     Testing.KillCreeps()
     Testing.KillNeutrals()
 
@@ -141,6 +168,176 @@ local function GetBots(team)
     return bots
 end
 
+local function GetEnemyTeam()
+    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
+end
+
+-- Waits Until A Bot Has Weighed Anew Where Its Hero Is, And Who Could Attack It There
+local function WaitForLook(bot)
+    local lookCount = bot.positioning.GetLookCount()
+
+    WaitFor(bot:GetName() .. ' to look around', 5, function() return bot.positioning.GetLookCount() > lookCount end)
+end
+
+-- Returns The Number By Which "Testing" Knows The Hero Of A Bot
+local function GetHeroID(bot)
+    return Testing.GetPlayerHeroIndex(bot:GetPlayerID())
+end
+
+-- Has Every Hero Begin Anew In Its Base, At The First Level, Unhurt, And Ready, So That Nothing Is Left Of What Earlier Checks Did To It Or Had It Do; Until The Check Is Over, No Bot Gives Its Hero An Order Any More
+-- What "options" Can Have: "player" Is A Bot That Goes On Playing, "position" Is Where Its Hero Stands Then, And "items" Are The Names Of All That The Hero Carries, Which Otherwise Is What A Hero Buys At The Beginning Of A Match
+-- Returns The Hero Of The Player, Or The One Of This Bot If Nobody Goes On Playing, And The Number By Which "Testing" Knows It
+local function ResetHeroes(options)
+    options = options or {}
+
+    -- After "ReloadScripts", This Bot Is Another One
+    local player = options.player or BrainCheck.bots[BrainCheck.playerID]
+    local bots, heroIDs, sellerCount = {}, {}, 0
+
+    for _, bot in pairs(BrainCheck.bots) do
+        table.insert(bots, bot)
+        WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end)
+        heroIDs[GetHeroID(bot)] = true
+    end
+
+    -- A Copy Of A Hero Goes On Fighting When The Hero Has Died
+    for _, entity in pairs(Testing.GetWorldEntityList()) do
+        if not heroIDs[entity.entityID] and Testing.GetEntityInfo(entity.entityID).typeName:find('^Hero_') then
+            Testing.Delete(entity.entityID)
+        end
+    end
+
+    if options.items ~= nil then
+        Replace(player.brain, 'startingItems', options.items)
+    end
+
+    for _, bot in ipairs(bots) do
+        local hasSold = false
+
+        -- Only The Bot Itself Knows What Its Hero Carries, Which It Can Sell Only At Its Base
+        Replace(bot.brain, 'Act', function()
+            local hero = bot:GetHeroUnit()
+
+            if hasSold or not hero:IsAlive() or not hero:GetStashAccess() then
+                return
+            end
+
+            hasSold = next(hero:GetInventory()) == nil
+            sellerCount = sellerCount + (hasSold and 1 or 0)
+
+            for slot in pairs(hero:GetInventory()) do
+                hero:SellBySlot(slot)
+            end
+        end)
+
+        Testing.Kill(GetHeroID(bot))
+    end
+
+    local deathTime = HoN.GetGameTime()
+
+    -- A Hero That Has Struck Has To Wait For Its Next Swing, And For As Long, A Bot That Does Not See It Expects That Swing, And Keeps Away
+    WaitFor('the strikes of earlier checks to be forgotten', 5, function() return HoN.GetGameTime() >= deathTime + longestSwingInterval end)
+
+    -- Where The Hero Wants To Stand While It Is Still At Its Base Would Draw It There Later
+    local Plan = player.brain.Plan
+
+    Replace(player.brain, 'Plan', function() end)
+
+    for _, bot in ipairs(bots) do
+        Testing.RespawnHero(GetHeroID(bot))
+
+        -- A Hero That Forgets What It Has Learned While It Is Dead Comes Back Hurt
+        Testing.ResetExperience(GetHeroID(bot))
+    end
+
+    WaitFor('the heroes to sell what they carry', 10, function() return sellerCount == #bots end)
+
+    for _, bot in ipairs(bots) do
+        for _, itemName in ipairs(bot.brain.startingItems) do
+            Testing.GiveItem(GetHeroID(bot), itemName)
+        end
+
+        Testing.Refresh(GetHeroID(bot))
+        Replace(bot.brain, 'Act', function() end)
+    end
+
+    if options.position ~= nil then
+        Testing.SetPosition(GetHeroID(player), options.position.x, options.position.y)
+        coroutine.yield()
+    end
+
+    -- The Well Would Still Heal The Hero For A While
+    Testing.ClearStates(GetHeroID(player))
+    coroutine.yield()
+
+    WaitForLook(player)
+    Replace(player.brain, 'Plan', Plan)
+
+    if options.player ~= nil then
+        Replace(player.brain, 'Act', BrainCheck.acts[player:GetPlayerID()])
+    end
+
+    return player:GetHeroUnit(), GetHeroID(player)
+end
+
+-- Puts Creeps Where They Stay, Each Given As "team", "kind", And "position", And Returns Them Once The Bot Sees Them, With The Numbers By Which "Testing" Knows Them
+local function SpawnCreeps(descriptions)
+    local creeps, creepIDs, typeNames = {}, {}, {}
+
+    -- A Creep That The Check Has Just Deleted Is Still There Until The Next Frame
+    coroutine.yield()
+
+    for index, description in ipairs(descriptions) do
+        typeNames[index] = (description.team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. description.kind
+        creepIDs[index] = Testing.SpawnUnit(typeNames[index], -1, description.team, description.position.x, description.position.y)
+        Testing.OrderHold(creepIDs[index])
+    end
+
+    WaitFor('the creeps to come into sight', 5, function()
+        for index, description in ipairs(descriptions) do
+            creeps[index] = nil
+
+            for _, unit in pairs(HoN.GetUnitsInRadius(description.position, 10, units + alive)) do
+                if unit:GetTypeName() == typeNames[index] then
+                    creeps[index] = unit
+                end
+            end
+
+            if creeps[index] == nil then
+                return false
+            end
+        end
+
+        return true
+    end)
+
+    -- In The Frame In Which A Creep Is Put Somewhere, The Bots Have Thought Already, Without It
+    coroutine.yield()
+
+    return creeps, creepIDs
+end
+
+-- Does The Same With A Single Creep
+local function SpawnCreep(team, kind, position)
+    local creeps, creepIDs = SpawnCreeps { { team = team, kind = kind, position = position } }
+
+    return creeps[1], creepIDs[1]
+end
+
+-- Takes Health From A Unit Until It Has Hardly More Than This; Damage Counts Only At The End Of A Frame
+local function LowerHealth(unit, entityID, health)
+    while unit:GetHealth() > health + 1 do
+        Testing.DamageEntity(entityID, unit:GetHealth() - health)
+        coroutine.yield()
+    end
+end
+
+-- Lets The Check Go On In The Frames Of Another Bot Until It Is Over, Since The Game Tells A Bot Only What Its Own Team Can See
+local function ThinkAs(bot)
+    BrainCheck.thinkerID = bot:GetPlayerID()
+    coroutine.yield()
+end
+
 -- Has The Match Server Read All Scripts Again; The Check Goes On, But "object" And Whatever Else It Has Got From A Bot Before Are Then Those Of The Old Scripts
 local function ReloadScripts()
     local reloaded = BrainCheck.bots[BrainCheck.playerID]
@@ -155,7 +352,25 @@ local function ReloadScripts()
     WaitFor('the scripts to be read again', 30, function() return BrainCheck.bots[BrainCheck.playerID] ~= reloaded end)
 end
 
-object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, ReplaceSetting = ReplaceSetting, ReplaceHealth = ReplaceHealth, ClearMap = ClearMap, GetBots = GetBots, ReloadScripts = ReloadScripts }
+object.checking = {
+    Expect = Expect,
+    WaitFor = WaitFor,
+    WaitForLook = WaitForLook,
+    Replace = Replace,
+    ReplaceSetting = ReplaceSetting,
+    ReplaceHealth = ReplaceHealth,
+    ClearMap = ClearMap,
+    ResetHeroes = ResetHeroes,
+    SpawnCreeps = SpawnCreeps,
+    SpawnCreep = SpawnCreep,
+    LowerHealth = LowerHealth,
+    GetBots = GetBots,
+    GetEnemyTeam = GetEnemyTeam,
+    GetHeroID = GetHeroID,
+    ThinkAs = ThinkAs,
+    ReloadScripts = ReloadScripts,
+    arena = arena
+}
 
 runfile '/bots/scene.lua'
 
@@ -190,18 +405,20 @@ local function EndCheck(result)
     end
 
     BrainCheck.replaced = {}
-    BrainCheck.running = nil
-    Echo('BOT CHECK ' .. result)
+    BrainCheck.running, BrainCheck.thinkerID = nil, BrainCheck.playerID
+    Echo('BOT CHECK ' .. BrainCheck.frameCount * object.attack.stepLength .. ' ' .. result)
 end
 
 -- Runs The Present Check Up To Where It Waits For The Next Frame
-local function RunChecks()
+function BrainCheck.RunChecks()
     if BrainCheck.running == nil then
         BrainCheck.name = table.remove(BrainCheck.names, 1)
 
         if BrainCheck.name == nil then
             return
         end
+
+        BrainCheck.frameCount = 0
 
         if checks[BrainCheck.name] == nil then
             EndCheck('FAIL ' .. BrainCheck.name .. ': its file does not put it into "object.checks"')
@@ -212,6 +429,11 @@ local function RunChecks()
         BrainCheck.running = coroutine.create(checks[BrainCheck.name])
     end
 
+    -- The Wait For The Match To Begin Is Not The Doing Of The First Check, And A Scene Turns The Clock Of The Match Forward
+    if HoN.GetMatchTime() > 0 then
+        BrainCheck.frameCount = BrainCheck.frameCount + 1
+    end
+
     local succeeded, reason = coroutine.resume(BrainCheck.running)
 
     if not succeeded then
@@ -219,11 +441,4 @@ local function RunChecks()
     elseif coroutine.status(BrainCheck.running) == 'dead' then
         EndCheck('PASS ' .. BrainCheck.name)
     end
-end
-
-local think = object.onthink
-
-function object:onthink(variables)
-    think(self, variables)
-    RunChecks()
 end

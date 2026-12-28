@@ -1,0 +1,6 @@
+-- Glacius (Legion) At 1:00
+-- What Happened Then:
+--     Nothing went wrong for it in the next 10 seconds.
+-- What It Had Decided:
+--     At 0:57: It takes no creep, because it sees none that gets weak enough soon. [It has 600 of 600 health]
+--     At 0:58: It has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]

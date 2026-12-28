@@ -87,6 +87,30 @@ function checks.Same_Act_Keeps_Its_Error()
     end
 end
 
+-- The Journal Asks For All Errors At Once, And Has To Tell What The Bot Really Does
+function checks.Errors_Are_Told_As_The_Bot_Commits_Them()
+    local levels = object.levels
+
+    for level = lowestLevel, highestLevel do
+        levels.Set(level)
+
+        local actCount = levels.GetActCount()
+
+        Expect('what is told about an act that the bot has not asked about', levels.GetErrors(MakeAct()), nil)
+        Expect('how many acts are kept after that', levels.GetActCount(), actCount)
+
+        for _ = 1, 100 do
+            local act = MakeAct()
+            local delay = levels.GetDelay(act)
+            local toldDelay, damageError, judgementError = levels.GetErrors(act)
+
+            Expect('the delay that is told at level ' .. level, toldDelay, delay)
+            Expect('the error of the damage that is told at level ' .. level, damageError, levels.GetDamageError(act))
+            Expect('the error of the judgement that is told at level ' .. level, 1 + judgementError, levels.GetJudgement(act))
+        end
+    end
+end
+
 function checks.Errors_Fill_Their_Spread()
     local levels = object.levels
 

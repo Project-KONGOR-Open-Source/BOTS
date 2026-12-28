@@ -345,8 +345,8 @@ end
 -- In Which Order The Hero Takes The Most
 -----------------------------------------------------------------------------
 
--- The Creeps That The Hero Could Take, From The One That Others Kill First To The One That They Kill Last, And The One That Is Planned For Alone, If Any
-local creeps, onlyCreep = {}, nil
+-- The Creeps That The Hero Could Take, From The One That Others Kill First To The One That They Kill Last, Those That Are Not Worth What They Cost, And The One That Is Planned For Alone, If Any
+local creeps, refused, onlyCreep = {}, {}, nil
 
 -- The Swings That Are Being Tried, And The Best Ones So Far
 local triedCreeps, triedSteps, triedTakes = {}, {}, {}
@@ -442,6 +442,18 @@ function Search(depth, x, y, walkingStep, swingStep, worth, worthLeft)
     end
 end
 
+-- Tries Every Order Of Swings At One Creep Alone, And Returns What The Creep Can Count For At Most
+local function SearchAlone(creep)
+    -- With The Margin For A Swing That Has Begun, A Creep Can Count For More Than Its Worth
+    local highestWorth = (creep.unit == swungAtUnit and 1 + stayingShare or 1) * creep.judgedWorth
+
+    onlyCreep = creep
+    Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, highestWorth)
+    onlyCreep = nil
+
+    return highestWorth
+end
+
 -- Returns In Which Step A Hit That Does This Much Damage Can Take A Creep First, If None Can Land Before The Given Step, Or "math.huge" If The Creep Is Dead By Then
 local function FindFirstStep(creep, landingStep, damage)
     local step = max(landingStep, FindFall(creep, true, damage))
@@ -516,7 +528,7 @@ local function FindCreeps()
     local seenUnits = HoN.GetUnitsInRadius(hero:GetPosition(), fighter.stride * stepCount + hero:GetAttackRange(), units + heroes + alive)
 
     LookAtRivals(seenUnits)
-    creeps, quietFuture = {}, forecast.LeaveOutPlayers()
+    creeps, refused, quietFuture = {}, {}, forecast.LeaveOutPlayers()
 
     for _, unit in pairs(seenUnits) do
         local team = unit:GetTeam()
@@ -525,8 +537,9 @@ local function FindCreeps()
             local creep = known[unit] or { unit = unit }
 
             seen[unit] = creep
+            creep.isForeseen = LookAtDamage(creep, team == ownTeam)
 
-            if LookAtDamage(creep, team == ownTeam) then
+            if creep.isForeseen then
                 table.insert(all, creep)
 
                 if IsWeak(creep) and LookAtCreep(creep) then
@@ -545,8 +558,9 @@ local function FindCreeps()
             SetFuture(creep, nextFuture)
         end
 
-        if IsWeak(creep) and (wasWeak and creep.landingStep ~= nil or not wasWeak and LookAtCreep(creep)) and JudgeCreep(creep) then
-            table.insert(creeps, creep)
+        if IsWeak(creep) and (wasWeak and creep.landingStep ~= nil or not wasWeak and LookAtCreep(creep)) then
+            creep.isWorthwhile = JudgeCreep(creep)
+            table.insert(creep.isWorthwhile and creeps or refused, creep)
         end
     end
 
@@ -650,15 +664,10 @@ function farming.Plan()
 
     -- Plans For Each Creep Alone Before It Plans For All Of Them, With The Hits In Advance That The Creep Needs, So That The Best One Is Not Left Out If The Search Has To Stop Early
     for _, creep in ipairs(creeps) do
-        -- With The Margin For A Swing That Has Begun, A Creep Can Count For More Than Its Worth
-        local highestWorth = (creep.unit == swungAtUnit and 1 + stayingShare or 1) * creep.judgedWorth
-
-        onlyCreep = creep
-        worthLeft = worthLeft + highestWorth
-        Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, highestWorth)
+        worthLeft = worthLeft + SearchAlone(creep)
     end
 
-    onlyCreep, searchCount = nil, 0
+    searchCount = 0
     Search(1, fighter.x, fighter.y, 0, fighter.readyStep, 0, worthLeft)
 
     for index = 1, bestCount do
@@ -675,9 +684,95 @@ function farming.Plan()
         }
     end
 
-    object.journal.NotePlan(plan, creeps)
+    object.journal.NotePlan(plan, creeps, refused)
 
     return plan
+end
+
+-- Returns In How Many Milliseconds After The Last Plan A Hit Of An Enemy Hero Could Take A Creep At The Earliest, If One Could Within The Forecast, For The Journal
+function farming.GetRivalTime(creep)
+    local first = stepCount
+
+    for _, threat in ipairs(creep.threats) do
+        local step = max(threat.step, FindFall(creep, false, threat.damage))
+
+        -- Nobody Takes A Creep That Is Dead In Any Case By Then
+        if step < first and select(2, GetHealth(creep, step)) > 0 then
+            first = step
+        end
+    end
+
+    return first < stepCount and first * stepLength or nil
+end
+
+-- Returns What Keeps The Hero From Any Hit Now, For The Journal, If Anything Does: It Is Stunned ("stunned"), Or It Is Disarmed ("disarmed")
+local function GetHeroHindrance()
+    return hero:IsStunned() and 'stunned' or hero:IsDisarmed() and 'disarmed' or nil
+end
+
+-- Returns What Keeps The Hero From A Hit At A Weak Creep Without A "landingStep", For The Journal, If The Hero Could Hit Others: It Cannot Walk Up To The Creep ("immobilised"), Or Something Else Does ("unable")
+local function GetWalkingHindrance()
+    return hero:IsImmobilized() and 'immobilised' or 'unable'
+end
+
+-- Returns What Keeps The Hero From A Hit At Every Creep That Gets Weak Enough, For The Journal, Or Nothing If The Last Plan Has Weighed One, Or If There Is None
+function farming.GetHindrance()
+    local hindrance = GetHeroHindrance()
+
+    if hindrance ~= nil or creeps[1] ~= nil or refused[1] ~= nil then
+        return hindrance
+    end
+
+    for _, creep in pairs(known) do
+        if creep.isForeseen and IsWeak(creep) then
+            return GetWalkingHindrance()
+        end
+    end
+end
+
+-- Returns What Speaks Against A Hit At A Creep, As Of The Last Plan, For The Journal, Or Nothing If The Hero Would Take It If There Were No Other
+-- Either Something Keeps The Hero From It, As Above, Or The Creep Is Too Far Away Or Out Of Sight ("away"), Nobody Can Tell How Its Health Goes On ("unknown"), It Does Not Get Weak Enough ("strong"), It Costs More Than It Brings ("danger"), It Is Dead Before The Hit Lands ("late"), Or The Hit Is Not Likely Enough To Take It ("unsure")
+function farming.GetObstacle(unit)
+    local creep, hindrance = known[unit], GetHeroHindrance()
+
+    if hindrance ~= nil then
+        return hindrance
+    elseif creep == nil then
+        return 'away'
+    elseif not creep.isForeseen then
+        return 'unknown'
+    elseif not IsWeak(creep) then
+        return 'strong'
+    elseif creep.landingStep == nil then
+        return GetWalkingHindrance()
+    elseif not creep.isWorthwhile then
+        return 'danger'
+    end
+
+    -- The Plan Is Made By Now, So Its Search Can Begin Anew
+    bestWorth, bestCount, searchCount = 0, 0, 0
+    SearchAlone(creep)
+
+    if bestCount > 0 then
+        return nil
+    end
+
+    local isSwungAt, landingStep, swingSteps = creep.unit == swungAtUnit, creep.landingStep, fighter.actionSteps + creep.flightSteps
+
+    if creep.deniableHealth ~= nil and not isSwungAt then
+        landingStep = max(landingStep, creep.deniableStep + swingSteps)
+    end
+
+    -- A Swing That Comes Too Early Has To Be Broken Off, And To Begin Again
+    if isSwungAt and FindTakingStep(creep, 0, landingStep) ~= landingStep then
+        landingStep = max(landingStep, swingSteps)
+    end
+
+    if FindTakingStep(creep, 0, landingStep) ~= nil then
+        return 'unsure'
+    end
+
+    return creep.deathStep < math.huge and creep.deathStep <= landingStep and 'late' or 'strong'
 end
 
 -----------------------------------------------------------------------------

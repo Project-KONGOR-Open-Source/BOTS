@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ClearMap, GetBots, GetHeroID = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots, checking.GetHeroID
 
 -- What The Abilities Of The Checks' Five Heroes Do, And Some Abilities And Items Of Other Kinds, Read From Their Definitions By Hand; A Number Alone Holds For Every Level, And The Order Of The Effects Means Nothing; "with" Is A Modifier With Which The Ability Is Read
 local knownAbilities = {
@@ -1820,7 +1820,7 @@ function checks.Effects_Are_What_Happens()
         local hero = WaitFor('the hero', 30, function() return bot:GetHeroUnit() end)
 
         watched[who] = { unit = hero, events = {} }
-        watched[who .. 'ID'] = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
+        watched[who .. 'ID'] = GetHeroID(bot)
         Replace(bot.brain, 'Act', function() end)
         Replace(bot, 'oncombatevent', function(_, event)
             event.physicalResistance, event.magicResistance = watched[who].physicalResistance or 0, watched[who].magicResistance or 0
@@ -2025,6 +2025,50 @@ function checks.Reading_Tells_Which_Copies_Can_Act()
     Expect('whether a copy of "Item_ManaBurn2" can act', CanAct('Item_ManaBurn2'), false)
 end
 
+-- With Two Made Up Abilities As Well, Since Every Target Scheme With Copies That The Game Has Is Known
+function checks.Reading_Tells_Whose_Copies_Come()
+    local GetDefinition = HoN.GetDefinition
+    local mimic = Make('spawnmimic', { source = 'target_entity' })
+
+    local definitions = {
+        Ability_Made_Up_1 = Make('ability', { actiontype = 'target_entity', targetscheme = 'strangers' }, { Make('onimpact', {}, { mimic }) }),
+        Ability_Made_Up_2 = Make('ability', { actiontype = 'no_target' }, { Make('onimpact', {}, { Make('areaofeffect', { radius = '100', targetscheme = 'strangers' }, { mimic }) }) })
+    }
+
+    Replace(HoN.GetTeamBotBrain(), 'readings', {})
+    Replace(object.knowledge, 'Update', function() end)
+    Replace(HoN, 'GetDefinition', function(typeName) return definitions[typeName] or GetDefinition(typeName) end)
+
+    local function FindCopied(typeName)
+        local copied = {}
+
+        for _, effect in ipairs(object.knowledge.Read(typeName).effects) do
+            if effect.isIllusion then
+                copied[effect.copyOf or 'unknown'] = true
+            end
+        end
+
+        return Describe(copied)
+    end
+
+    for name, expected in pairs({
+        -- Some Do Not Say It, And Then Mean The Hero Itself
+        Item_ManaBurn2 = '{self=true}',
+        Ability_Moira3 = '{self=true}',
+        Ability_Circe3 = '{self=true}',
+        Ability_Nomad2b = '{self=true}',
+        Ability_Circe4 = '{enemy=true}',
+        -- It Can Be Used On Friends And On The Ground As Well, Where It Copies The Hero Itself
+        Ability_Circe2 = '{ally=true enemy=true self=true}',
+        -- Fallen Allies And Fallen Creeps
+        Ability_Deadlift4 = '{ally=true unit=true}',
+        Ability_Made_Up_1 = '{unknown=true}',
+        Ability_Made_Up_2 = '{unknown=true}'
+    }) do
+        Expect('whose copies ' .. name .. ' brings', FindCopied(name), expected)
+    end
+end
+
 function checks.Nobody_Has_To_Ask_For_What_Was_Not_Read_Yet()
     Replace(HoN.GetTeamBotBrain(), 'readings', {})
 
@@ -2077,7 +2121,7 @@ function checks.Ability_Is_Read_As_It_Is_Now()
 
     local enemyBot = GetBots(object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam())[1]
     local victim = WaitFor('the hero', 30, function() return enemyBot:GetHeroUnit() end)
-    local victimID = Testing.GetPlayerHeroIndex(enemyBot:GetPlayerID())
+    local victimID = GetHeroID(enemyBot)
 
     Replace(object.brain, 'Act', function() end)
     Replace(enemyBot.brain, 'Act', function() end)

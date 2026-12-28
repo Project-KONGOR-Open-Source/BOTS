@@ -3,13 +3,12 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, ResetHeroes, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.ResetHeroes, checking.ReloadScripts
+local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, alive = 0x01, 0x20
 
--- Even Ground Away From The Lanes, With Room To The East, Where Nobody Disturbs A Fight
-local arena = Vector3.Create(11700, 6300)
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
 
 -- A Bed Of The River, And The Top Of The Hill Beside It
@@ -27,10 +26,6 @@ local attackerGroups = {
     { 'Melee', 'Melee', 'Melee', 'Ranged' }
 }
 
-local function GetEnemyTeam()
-    return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
-end
-
 -- Has This Bot Stand In The Arena And Take The Creeps That The Check Puts There, While All Other Heroes Stay In Their Bases, And Returns Its Hero
 local function SendToArena(player)
     ClearMap()
@@ -38,75 +33,19 @@ local function SendToArena(player)
     -- The Hero Stands Where The Lane Tells It To
     Replace(player.map, 'GetCreepMeeting', function() return Vector3.Create(arena.x, arena.y) end)
 
-    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
-        for _, bot in ipairs(GetBots(team)) do
-            local heroID = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
-
-            Testing.Kill(heroID)
-            coroutine.yield()
-            Testing.RespawnHero(heroID)
-
-            if bot == player then
-                Testing.SetPosition(heroID, arena.x, arena.y)
-            else
-                Replace(bot.brain, 'Act', function() end)
-            end
-        end
-    end
-
-    coroutine.yield()
-
-    return player:GetHeroUnit()
+    return (ResetHeroes { player = player, position = arena })
 end
 
 -- Has A Hero Of The Enemy, Which Is The First One If No "index" Is Given, Stand Somewhere In The Arena Without Doing Anything, And Returns Its Bot And The Number By Which "Testing" Knows It
 local function BringEnemy(position, index)
     local enemy = GetBots(GetEnemyTeam())[index or 1]
-    local enemyID = Testing.GetPlayerHeroIndex(enemy:GetPlayerID())
+    local enemyID = GetHeroID(enemy)
 
     Testing.SetPosition(enemyID, position.x, position.y)
     Testing.OrderHold(enemyID)
     WaitFor('the enemy hero to come into sight', 5, function() return enemy:GetHeroUnit():GetAttackTiming() ~= nil end)
 
     return enemy, enemyID
-end
-
--- Puts Creeps Where They Stay, Each Given As "team", "kind", And "position", And Returns Them Once The Bot Sees Them, With The Numbers By Which "Testing" Knows Them
-local function SpawnCreeps(descriptions)
-    local creeps, entityIDs = {}, {}
-
-    for index, description in ipairs(descriptions) do
-        local typeName = (description.team == HoN.GetLegionTeam() and 'Creep_Legion' or 'Creep_Hellbourne') .. description.kind
-
-        entityIDs[index] = Testing.SpawnUnit(typeName, -1, description.team, description.position.x, description.position.y)
-        Testing.OrderHold(entityIDs[index])
-    end
-
-    WaitFor('the creeps to come into sight', 5, function()
-        for index, description in ipairs(descriptions) do
-            creeps[index] = nil
-
-            for _, unit in pairs(HoN.GetUnitsInRadius(description.position, 10, units + alive)) do
-                creeps[index] = unit
-            end
-
-            if creeps[index] == nil then
-                return false
-            end
-        end
-
-        return true
-    end)
-
-    return creeps, entityIDs
-end
-
--- Takes Health From A Creep Until It Has Hardly More Than This; Damage Counts Only At The End Of A Frame
-local function LowerHealth(creep, entityID, health)
-    while creep:GetHealth() > health + 1 do
-        Testing.DamageEntity(entityID, creep:GetHealth() - health)
-        coroutine.yield()
-    end
 end
 
 -- Lets Creeps Attack A Creep Of This Team At A Place, Either All At Once Or One After Another, And Returns The Creep And A Function That Takes All Of Them Away
@@ -202,6 +141,15 @@ local function WeakenEnemies(hero, creep)
     return damage
 end
 
+-- Has This Bot Plan Nothing Until The Function Is Called That This One Returns, Since It Can See A Creep Before The Check Does, And Asks Only Once What The Creep Is Worth
+local function HoldPlan()
+    local Plan = object.farming.Plan
+
+    Replace(object.farming, 'Plan', function() return {} end)
+
+    return function() Replace(object.farming, 'Plan', Plan) end
+end
+
 -- Has The Hero Of This Bot Begin A Swing At The First Of Several Ranged Creeps That Are Worth This Much, And Returns Them, With The Numbers By Which "Testing" Knows Them, The Healths That The Check Chooses, And A Health That One Hit Takes
 local function BeginSwing(worths)
     local hero = SendToArena(object)
@@ -215,12 +163,14 @@ local function BeginSwing(worths)
         table.insert(descriptions, { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * (200 + index % 5 * 80) + north * (math.floor(index / 5) * 80 - 160) })
     end
 
+    local LetPlan = HoldPlan()
     local creeps, entityIDs = SpawnCreeps(descriptions)
 
     for index, creep in ipairs(creeps) do
         worthsByCreep[creep] = worths[index]
     end
 
+    LetPlan()
     object:OrderEntity(hero, 'Attack', creeps[1])
     WaitFor('the swing', 5, function() return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creeps[1] end)
 
@@ -612,13 +562,15 @@ function checks.Shot_That_Can_Miss_Is_Worth_Less()
     ControlHealth(healths)
     Replace(object.brain, 'Act', function() end)
     Replace(object.attack, 'GetBounty', function(creep) return 0, worths[creep] end)
-    Testing.SetPosition(Testing.GetPlayerHeroIndex(object:GetPlayerID()), riverbed.x, riverbed.y)
+    Testing.SetPosition(GetHeroID(object), riverbed.x, riverbed.y)
 
     -- From Below, The Bot Sees The Hill Only Through A Courier In The Air
     local courierID = Testing.SpawnUnit('Pet_FlyngCourier', -1, object:GetTeam(), hilltop.x, hilltop.y)
 
     -- The Hero Can Take Only One Of Two Creeps, And The One Above Needs One Hit In The First Case, And Two In The Second One, Either Of Which Can Miss
     for _, hitCount in ipairs { 1, 2 } do
+        local LetPlan = HoldPlan()
+
         local creeps, entityIDs = SpawnCreeps {
             { team = GetEnemyTeam(), kind = 'Ranged', position = hilltop },
             { team = GetEnemyTeam(), kind = 'Ranged', position = riverbed + east * 350 }
@@ -634,6 +586,7 @@ function checks.Shot_That_Can_Miss_Is_Worth_Less()
         worths[creepAbove], worths[creepBeside] = 100, hitCount == 1 and 100 * hitShare + 5 or 50 * (hitShare + hitShare ^ 2) - 10
         healths[creepAbove] = DieIn(hitCount == 1 and 1300 or 3200, damage * (hitCount - 0.2))
         healths[creepBeside] = DieIn(1300, damage * 0.8)
+        LetPlan()
         coroutine.yield()
         Expect('whether a swing is planned', #object.brain.plan > 0, true)
         Expect('whether it is at the creep beside the hero, when the one above needs ' .. hitCount .. ' hits', object.brain.plan[1].target == creepBeside, true)
@@ -1289,7 +1242,7 @@ function checks.Hero_Plans_Anew_Once_An_Enemy_Hero_Has_Struck()
     Expect('how often the hero plans while the enemy hero stands ready', CountPlans(20), 0)
 
     -- Hits On Its Own Hero Are In No Forecast Of The Bot
-    Testing.OrderAttack(enemyID, Testing.GetPlayerHeroIndex(object:GetPlayerID()))
+    Testing.OrderAttack(enemyID, GetHeroID(object))
     WaitFor('the swing of the enemy hero', 5, function() return enemyHero:GetAttackTiming().impactTime ~= nil end)
     CountPlans(1)
     WaitFor('the strike of the enemy hero', 5, function() return enemyHero:GetAttackTiming().impactTime == nil end)
@@ -1468,7 +1421,7 @@ function checks.Swing_Is_Thought_Over_Once_An_Enemy_Hero_Has_Struck()
     LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.8)
 
     -- Hits On Its Own Hero Are In No Forecast Of The Bot
-    Testing.OrderAttack(enemyID, Testing.GetPlayerHeroIndex(object:GetPlayerID()))
+    Testing.OrderAttack(enemyID, GetHeroID(object))
 
     -- The Hero Has To Be In Its Swing When The Enemy Hero Strikes
     WaitFor('the swing of the enemy hero', 5, function()
@@ -1506,7 +1459,7 @@ function checks.Creep_Of_The_Jungle_That_Attacks_The_Hero_Brings_No_Mistake()
     local future = forecast.LeaveOutPlayers()
 
     Replace(_G, 'Echo', function(text) table.insert(mistakes, text) end)
-    Testing.OrderAttack(neutralID, Testing.GetPlayerHeroIndex(object:GetPlayerID()))
+    Testing.OrderAttack(neutralID, GetHeroID(object))
     WaitFor('the creep of the jungle to attack the hero', 5, function() return neutral:GetAttackTarget() == hero end)
     coroutine.yield()
     forecast.Look()
@@ -1776,20 +1729,72 @@ end
 function checks.Easy_Takes_Fewer_Than_Master_And_Not_None()
     local bots = GetBots(object:GetTeam())
     local count = 24
-    local acts, taken = {}, {}
+    local taken = {}
 
     for index, bot in ipairs(bots) do
-        acts[index] = bot.brain.Act
-    end
-
-    for index, bot in ipairs(bots) do
-        local hero = SendToArena(bot)
-
-        Replace(bot.brain, 'Act', acts[index])
-        taken[index] = count - #MissCreeps(hero, count)
+        taken[index] = count - #MissCreeps(SendToArena(bot), count)
     end
 
     if taken[2] == 0 or taken[2] >= taken[1] then
         error('of ' .. count .. ' creeps, Master took ' .. taken[1] .. ', and Easy ' .. taken[2])
+    end
+end
+
+-- A Bot Can Take The Place Of A Player In The Middle Of A Match, And Reading The Scripts Again Leaves It With As Little To Go By
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Bot_That_Takes_Over_In_A_Fight_Plans_At_Once_And_Takes_The_Creep()
+    local hero = SendToArena(object)
+    local kills = hero:GetCreepKills()
+
+    -- The Creep Is For The Bot That Takes Over
+    Replace(object.brain, 'Act', function() end)
+
+    local creep, _, End = StartFight(arena + east * 350, GetEnemyTeam(), 'Melee', 200, { 'Melee', 'Melee' }, false)
+
+    ReloadScripts()
+
+    local brain = GetBots(object:GetTeam())[1].brain
+
+    WaitFor('a plan for the creep', 1, function()
+        local swing = brain.plan[1]
+
+        return swing ~= nil and swing.takes and swing.target == creep
+    end)
+
+    WaitFor('the death of the creep', 30, function() return IsDead(creep) end)
+    coroutine.yield()
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+    End()
+end
+
+-- Everywhere Else, A Hero Meets Creeps That The Check Has Put There, But This Is A Lane As It Is
+-- Match From Its Beginning: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
+function checks.Two_Masters_Take_Creeps_On_A_Real_Lane()
+    -- The Gold Standard Asks For Far More, But Chance Decides A Lot In So Short A Time, And This Shows Only Whether The Bots Play At All As They Should
+    local lowestCount = 7
+    local bots = { object, GetBots(GetEnemyTeam())[1] }
+
+    WaitFor('the first minutes of the match', 300, function()
+        for _, bot in ipairs(bots) do
+            local hero = bot:GetHeroUnit()
+
+            if hero ~= nil and hero:IsAlive() == false then
+                error('the hero of ' .. bot:GetName() .. ' has died after ' .. HoN.GetMatchTime() / 1000 .. ' seconds')
+            end
+        end
+
+        return HoN.GetMatchTime() >= 180000
+    end)
+
+    for _, bot in ipairs(bots) do
+        -- Only Its Own Team Is Told How Many Creeps A Hero Has Taken
+        checking.ThinkAs(bot)
+
+        local hero = bot:GetHeroUnit()
+        local count = hero:GetCreepKills() + hero:GetCreepDenies()
+
+        if count < lowestCount then
+            error('the hero of ' .. bot:GetName() .. ' has taken only ' .. count .. ' creeps')
+        end
     end
 end

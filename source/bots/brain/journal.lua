@@ -29,9 +29,6 @@ local wantedTime, flyingTime = 1000, 1500
 -- How Soon After A Hit Of The Hero A Creep Has To Be Dead, And Counted For The Hero, To Have Died Of That Hit, In Milliseconds
 local resultTime = 250
 
--- How Much More A Way Home Has To Cost Than The Hero Expected Until The Journal Tells So, In The Worth Of Creeps
-local noticeableCost = 20
-
 -- How Much More Another Place Has To Bring Until Danger Is What Keeps The Hero Away From It, In The Worth Of Creeps
 local temptingWorth = 10
 
@@ -49,8 +46,8 @@ local wounds = {}
 local wanted = {}
 local formerKills, takenTime
 
--- What The Hero Expected Of Its Way Home When It Set Out, And How Much Health It Had Then
-local journey
+-- What Keeps The Hero From Acting Now, If Anything Does, And Since When
+local hindrances, hinderedTime
 
 local wasAlive, hasNamedHeroes = false, false
 
@@ -107,28 +104,13 @@ end
 -- Decisions
 -----------------------------------------------------------------------------
 
--- Writes What Was Decided, With How Often That Has Changed Since The Last Line, If Not All Of It Was Told, And Between Which Two Choices
-local function Write(subject, decision, now, GetReasons, ...)
-    local counted = ''
-
-    if decision.changeCount > 0 then
-        counted = ' changes:' .. decision.changeCount .. ' within:' .. now - decision.countingStart .. ' between:' .. tostring(decision.choice) .. ',' .. tostring(decision.formerChoice)
-        decision.changeCount, decision.allowance, decision.allowanceTime = 0, 0, now
-    end
-
-    local reasons = GetReasons ~= nil and GetReasons(...) or ''
-
-    -- What The Bot Knows Belongs To Its Reasons, And A Choice Without Any Says Everything By Itself
-    object:LogDecision(subject .. ' ' .. tostring(decision.choice) .. counted .. (reasons ~= '' and ' ' .. reasons .. GetKnowledge() or ''))
-end
-
 -- Tells What The Bot Has Decided About A Subject, Once For Each Time That The Choice Changes; "GetReasons" Gets The Arguments Behind It, And Is Asked Only Then
 -- A Choice That Goes To And Fro All The Time Is Counted Instead Of Told, Since The Reader Needs To Know That It Does, And Not Each Time Anew Why
 function journal.Note(subject, choice, GetReasons, ...)
     local decision = decisions[subject]
 
     -- Most Calls End Here, So This Comes Before The Match Server Is Asked For Anything
-    if choice == nil or decision ~= nil and decision.choice == choice and decision.changeCount == 0 or not object:IsDecisionLogOpen() then
+    if choice == nil or decision ~= nil and decision.choice == choice or not object:IsDecisionLogOpen() then
         return
     end
 
@@ -139,31 +121,63 @@ function journal.Note(subject, choice, GetReasons, ...)
         decisions[subject] = decision
     end
 
-    if choice ~= decision.choice then
-        decision.choice, decision.formerChoice, decision.changedTime = choice, decision.choice, now
+    local reasons = GetReasons ~= nil and GetReasons(...) or ''
 
-        if decision.changeCount == 0 then
-            decision.allowance = min(changeLimit, decision.allowance + (now - decision.allowanceTime) / changeInterval)
-            decision.allowanceTime = now
+    -- What The Bot Knows Belongs To Its Reasons, And A Choice Without Any Says Everything By Itself
+    decision.choice, decision.reasons = choice, reasons ~= '' and ' ' .. reasons .. GetKnowledge() or ''
 
-            if decision.allowance >= 1 then
-                decision.allowance = decision.allowance - 1
-                Write(subject, decision, now, GetReasons, ...)
+    if decision.changeCount == 0 then
+        decision.allowance = min(changeLimit, decision.allowance + (now - decision.allowanceTime) / changeInterval)
+        decision.allowanceTime = now
 
-                return
-            end
+        if decision.allowance >= 1 then
+            decision.allowance = decision.allowance - 1
+            object:LogDecision(subject .. ' ' .. tostring(choice) .. decision.reasons)
+
+            return
         end
 
-        decision.countingStart = decision.changeCount == 0 and now or decision.countingStart
-        decision.changeCount = decision.changeCount + 1
+        decision.countingStart = now
     end
 
-    if decision.changeCount > 0 and (now - decision.changedTime >= settlingTime or now - decision.countingStart >= countingTime) then
-        Write(subject, decision, now, GetReasons, ...)
+    decision.changeCount, decision.changedTime = decision.changeCount + 1, now
+end
+
+-- Tells The Last Of The Changes That Were Only Counted, With How Long It Has Held By Now, And How Many Came Before It Within Which Time; Its Reasons Are Those Of The Moment When It Was Made
+local function TellCounted(subject, decision, now)
+    local held = now - decision.changedTime
+
+    object:LogDecision(subject .. ' ' .. tostring(decision.choice)
+        .. (held > 0 and ' held:' .. held or '')
+        .. (decision.changeCount > 1 and ' changes:' .. decision.changeCount - 1 .. ' within:' .. decision.changedTime - decision.countingStart or '')
+        .. decision.reasons)
+
+    decision.changeCount, decision.allowance, decision.allowanceTime = 0, 0, now
+end
+
+-- Tells The Decisions Whose Changes Were Only Counted, Once They Have Settled, Or All Of Them At The End
+local function TellSettled(now, isEnd)
+    for subject, decision in pairs(decisions) do
+        if decision.changeCount > 0 and (isEnd or now - decision.changedTime >= settlingTime or now - decision.countingStart >= countingTime) then
+            TellCounted(subject, decision, now)
+        end
     end
 end
 
--- Returns Which Errors The Level Of The Bot Makes It Commit At A Creep, If Any: How Many Milliseconds Late Its Swing Begins, And How Far Off It Takes Its Damage And The Worth Of The Creep To Be, In Percent
+-- Ends What Was Decided About A Subject, After Which The Same Choice Is Told Again
+local function EndDecision(subject)
+    local decision = decisions[subject]
+
+    if decision ~= nil and decision.choice ~= nil then
+        if decision.changeCount > 0 then
+            TellCounted(subject, decision, HoN.GetGameTime())
+        end
+
+        decision.choice = nil
+    end
+end
+
+-- Returns Which Errors The Level Of The Bot Makes It Commit At A Creep, If Any: How Many Milliseconds Late Its Swing Begins, By How Many Percent Its Damage Is Higher Than It Takes It To Be, And By How Many Percent It Takes The Worth Of The Creep For Too High
 local function DescribeErrors(unit)
     local delay, damageError, judgementError = object.levels.GetErrors(unit)
 
@@ -174,53 +188,151 @@ local function DescribeErrors(unit)
     return ' errors:' .. Round(delay) .. ',' .. Round(damageError * 100) .. ',' .. Round(judgementError * 100)
 end
 
--- Returns The Creeps That The Hero Thinks Of, From The Ones That It Has Planned For In Their Order To The Most Valuable Others: The Type, The Health, What Each Is Worth, What The Hero Loses For It, And In How Many Milliseconds The Planned Hit Lands
+-- Returns A Creep As A Decision Names It: The Type, The Health, What It Is Worth, And What The Hero Loses For It At Most
+local function DescribeCreep(creep)
+    local unit = creep.unit
+
+    return unit:GetTypeName() .. ',' .. Round(unit:GetHealth()) .. ',' .. Round(unit:GetMaxHealth()) .. ',' .. Round(creep.judgedWorth) .. ',' .. Round(creep.loss)
+end
+
+-- Returns Whether A Shot Of The Hero That Is To Take A Creep Is On Its Way; Once It Is, The Bot Plans For The Next Creep
+local function HasShotAt(unit, now)
+    local want, timing = wanted[unit], object:GetHeroUnit():GetAttackTiming()
+
+    return want ~= nil and (want.launchedTime ~= nil and now - want.launchedTime <= flyingTime or want.isSwungAt == true and timing.impactTime == nil and timing.readyTime ~= nil)
+end
+
+local function IsBetterCreep(first, second)
+    return first.judgedWorth - first.loss > second.judgedWorth - second.loss
+end
+
+-- Returns The Creeps That The Hero Thinks Of: Those Of Its Plan In Their Order, Each With In How Many Milliseconds The First Hit Lands, Or The One That Takes It If It Comes Later, And Then The Most Valuable Ones That The Plan Leaves Out, With "flying" Behind Those That A Shot Is On Its Way To, And When An Enemy Hero Could Take The First Of Them
 local function DescribeCreeps(plan, creeps)
-    local parts, others, isPlanned, byUnit, first = {}, {}, {}, {}, nil
-
-    local function Add(creep, landingTime)
-        if #parts < creepLimit then
-            local unit = creep.unit
-
-            insert(parts, unit:GetTypeName() .. ',' .. Round(unit:GetHealth()) .. ',' .. Round(unit:GetMaxHealth()) .. ',' .. Round(creep.judgedWorth) .. ',' .. Round(creep.loss) .. (landingTime ~= nil and ',' .. landingTime - HoN.GetGameTime() or ''))
-        end
-    end
+    local now = HoN.GetGameTime()
+    local planned, others, landingTimes, byUnit, parts = {}, {}, {}, {}, {}
 
     for _, creep in ipairs(creeps) do
         byUnit[creep.unit] = creep
     end
 
     for _, swing in ipairs(plan) do
-        if not isPlanned[swing.target] then
-            isPlanned[swing.target] = true
-            Add(byUnit[swing.target], swing.landingTime)
+        if landingTimes[swing.target] == nil then
+            insert(planned, byUnit[swing.target])
+            landingTimes[swing.target] = swing.landingTime
+        elseif swing.takes and swing.target ~= plan[1].target then
+            landingTimes[swing.target] = swing.landingTime
         end
     end
 
     for _, creep in ipairs(creeps) do
-        if not isPlanned[creep.unit] then
+        if landingTimes[creep.unit] == nil then
             insert(others, creep)
         end
     end
 
-    table.sort(others, function(first, second) return first.judgedWorth - first.loss > second.judgedWorth - second.loss end)
+    table.sort(others, IsBetterCreep)
 
-    for _, creep in ipairs(others) do
-        Add(creep)
+    for index = 1, min(creepLimit, #creeps) do
+        local creep = planned[index] or others[index - #planned]
+        local landingTime = landingTimes[creep.unit]
+
+        insert(parts, DescribeCreep(creep) .. (landingTime ~= nil and ',' .. landingTime - now or HasShotAt(creep.unit, now) and ',flying' or ''))
     end
 
-    first = byUnit[plan[1].target]
+    local rivalTime = object.farming.GetRivalTime(planned[1])
 
-    return 'creeps:' .. concat(parts, ';') .. (first ~= nil and #first.threats > 0 and ' rivals:' .. #first.threats or '') .. (first ~= nil and DescribeErrors(first.unit) or '')
+    return 'creeps:' .. concat(parts, ';') .. (rivalTime ~= nil and ' rival:' .. rivalTime or '') .. DescribeErrors(planned[1].unit)
 end
 
--- Takes In What The Hero Means To Do With The Creeps, Of Which "creeps" Has All That Are Worth A Thought, And Remembers Which Of Them It Means To Take
-function journal.NotePlan(plan, creeps)
+-- Returns The Best Creep That Costs More Than It Brings, One That A Shot Of The Hero Is On Its Way To, And The Best One That No Hit Of The Hero Takes, Each With What Speaks Against Another Hit, Or "none" If No Creep Gets Weak Enough
+local function DescribeRefused(creeps, refused)
+    local now, dangerous, others, parts = HoN.GetGameTime(), {}, {}, {}
+
+    for _, creep in ipairs(refused) do
+        if creep.judgedWorth > 0 then
+            insert(dangerous, creep)
+        end
+    end
+
+    for _, creep in ipairs(creeps) do
+        if HasShotAt(creep.unit, now) then
+            insert(parts, DescribeCreep(creep) .. ',flying')
+        else
+            insert(others, creep)
+        end
+    end
+
+    table.sort(dangerous, IsBetterCreep)
+    table.sort(others, IsBetterCreep)
+
+    if dangerous[1] ~= nil then
+        insert(parts, DescribeCreep(dangerous[1]) .. ',danger')
+    end
+
+    if others[1] ~= nil then
+        -- The Hero Would Have Taken A Creep That Nothing Speaks Against
+        insert(parts, DescribeCreep(others[1]) .. ',' .. (object.farming.GetObstacle(others[1].unit) or 'unsure'))
+    end
+
+    return parts[1] ~= nil and 'refused:' .. concat(parts, ';') or refused[1] == nil and 'refused:none' or ''
+end
+
+local function DescribeHindrance(hindrance)
+    return 'by:' .. hindrance
+end
+
+-- Returns What The Hero Means To Do With A Creep Now: To Go Home Instead ("home"), To Take It Or To Prepare It With Its Next Swing ("take" Or "prepare"), To Do So After Other Creeps ("later"), To Hit Only Others ("other"), Or To Hit None ("none")
+local function GetIntention(unit)
+    local plan = object.brain.plan or {}
+
+    if object.health.IsGoingHome() then
+        return 'home'
+    end
+
+    for index, swing in ipairs(plan) do
+        if swing.target == unit then
+            return index > 1 and 'later' or swing.takes and 'take' or 'prepare'
+        end
+    end
+
+    return plan[1] ~= nil and 'other' or 'none'
+end
+
+-- Remembers Of Each Creep That The Hero Meant To Take What Has Become Of That: What It Meant To Do When The Creep Died, Or Why It Has Given The Creep Up, As Long As It Does Not Want It Again
+local function FollowPlan(plan)
+    if next(wanted) == nil then
+        return
+    end
+
+    local isPlanned = {}
+
+    for _, swing in ipairs(plan) do
+        isPlanned[swing.target] = true
+    end
+
+    for unit, want in pairs(wanted) do
+        if want.intention == nil then
+            if unit:IsValid() and unit:IsAlive() == false then
+                -- The Bot Can Make A New Plan Before It Looks At Who Has Died, And Then The Old One Is Lost
+                want.intention = GetIntention(unit)
+            elseif isPlanned[unit] then
+                want.obstacle = nil
+            elseif want.obstacle == nil then
+                want.obstacle = object.health.IsGoingHome() and 'home' or object.farming.GetObstacle(unit) or 'other'
+            end
+        end
+    end
+end
+
+-- Takes In What The Hero Means To Do With The Creeps, Of Which "creeps" Has All That Are Worth What They Cost, And "refused" The Others, And Remembers Which Of Them It Means To Take
+function journal.NotePlan(plan, creeps, refused)
     if not isOpen then
         return
     end
 
     local now, first = HoN.GetGameTime(), plan[1]
+
+    FollowPlan(plan)
 
     for _, swing in ipairs(plan) do
         if swing.takes then
@@ -238,28 +350,45 @@ function journal.NotePlan(plan, creeps)
         end
     end
 
-    if first == nil then
-        journal.Note('creep', 'none')
+    if object.health.IsGoingHome() then
+        -- The Hero Goes On Planning, But Does Not Go By It
+        journal.Note('creep', 'home')
+    elseif first == nil then
+        local hindrance = object.farming.GetHindrance()
+
+        if hindrance ~= nil then
+            journal.Note('creep', 'unable', DescribeHindrance, hindrance)
+        else
+            journal.Note('creep', 'none', DescribeRefused, creeps, refused)
+        end
     else
         journal.Note('creep', (first.takes and 'take#' or 'prepare#') .. first.target:GetUniqueID(), DescribeCreeps, plan, creeps)
     end
 end
 
--- Returns What The Hero Gets And What It Loses At A Place, In The Worth Of Creeps, And Who Would Hurt It There How Much
+-- Returns What The Hero Gets At A Place And What It Can Lose There, In The Worth Of Creeps, Whether It Is There Already Or On Its Way There, What It Costs To Stand In The Way Of The Own Creeps, And Who Would Hurt It There How Much
+-- The Bot Counts The Place That The Hero Has Already A Little Higher Than Others, Which Is Left Out Here, Since It Brings Nothing
 local function DescribePlace(name, place, dangers, GetDamageOf, tolerance)
-    local damages = {}
+    local gain = place.gain - (place.isKept and object.positioning.movingWorth or 0) + place.blockingCost
+    local damages, sum = {}, 0
 
     for _, danger in ipairs(dangers) do
         local damage = GetDamageOf(danger, place.x, place.y, place.arrivalTime, place.leavingTime, tolerance)
 
         if damage > 0 then
             damages[danger.actor.typeName] = (damages[danger.actor.typeName] or 0) + damage
+            sum = sum + damage
         end
     end
 
-    local damage = ListDamage(damages)
+    -- The Bot Stops Counting Once A Place Is Worse Than Another One, So Its Own Figure Can Be Too Small
+    -- Nobody Knows What A Tower Does That The Team Does Not See, So The Bot Takes It For Deadly
+    local loss, damage = sum > 0 and object.health.GetCost(sum) or 0, ListDamage(damages)
+    local isAtUnseenTower = loss < huge and place.worth == -huge
 
-    return name .. ':' .. Round(place.gain) .. ',' .. Round(place.gain - place.worth) .. (damage ~= nil and ' ' .. name .. '-damage:' .. damage or '')
+    return name .. ':' .. Round(gain) .. ',' .. (isAtUnseenTower and 'tower' or Round(loss))
+        .. ((place.isKept or place.blockingCost > 0) and ',' .. (place.isKept and 'kept' or '') .. (place.blockingCost > 0 and ',' .. Round(place.blockingCost) or '') or '')
+        .. (damage ~= nil and ' ' .. name .. '-damage:' .. damage or '')
 end
 
 -- Returns Why The Hero Stands Where It Does: What The Place Brings And Costs, And The Same For The One From Which Danger Keeps The Hero Away
@@ -277,7 +406,12 @@ local function DescribePlaces(best, tempting, ...)
     return concat(parts, ' ')
 end
 
--- Takes In Which Of The Places The Hero Has Chosen, If Any Is Good Enough, And Finds Out Whether It Would Stand Somewhere Else If Nobody Could Hurt It There
+-- Returns Whether Nobody Can Walk To A Place, Which The Bot Asks Itself Only For One That Is Better Than Those Before It
+local function IsBlocked(place)
+    return place.isBlocked or place.isBlocked == nil and not HoN.IsWalkable(Vector3.Create(place.x, place.y))
+end
+
+-- Takes In Which Of The Places The Hero Has Chosen, If It Survives At Any, And Finds Out Whether It Would Stand Somewhere Else If Nobody Could Hurt It There
 function journal.NotePlace(best, places, ...)
     if not isOpen then
         return
@@ -286,7 +420,7 @@ function journal.NotePlace(best, places, ...)
     local tempting
 
     for _, place in ipairs(places) do
-        if place.worth < place.gain and (best == nil or place.gain >= best.gain + temptingWorth) and (tempting == nil or place.gain > tempting.gain) then
+        if place.worth < place.gain and (best == nil or place.gain >= best.gain + temptingWorth) and (tempting == nil or place.gain > tempting.gain) and not IsBlocked(place) then
             tempting = place
         end
     end
@@ -294,38 +428,49 @@ function journal.NotePlace(best, places, ...)
     journal.Note('place', best == nil and 'nowhere' or tempting ~= nil and 'back' or 'best', DescribePlaces, best, tempting, ...)
 end
 
--- Returns What It Is Worth To Go Home, And What It Is Worth To Use The Item, With How Much Health It Gives Back
-local function DescribeHealth(item, expected, GetWorthOfGoingHome)
-    -- Some Maps Have No Well To Go Home To
-    if not object.health.GetWell() then
-        return 'expected:' .. Round(expected)
-    end
-
-    return 'worth:' .. Round(GetWorthOfGoingHome(expected)) .. ' expected:' .. Round(expected) .. (item ~= nil and ' item:' .. Round(item.worth) .. ',' .. Round(item.healed) or '')
+-- Returns What It Is Worth To Go Home With The Health That The Hero Expects To Have, How Much Of That Its Items Still Give It, And What It Is Worth To Use Another One, With How Much Health That Gives Back
+local function DescribeHealth(item, expected, pending, GetWorthOfGoingHome)
+    return 'expected:' .. Round(expected)
+        .. (pending > 0 and ' pending:' .. Round(pending) or '')
+        -- Some Maps Have No Well To Go Home To
+        .. (object.health.GetWell() and ' worth:' .. Round(GetWorthOfGoingHome(expected)) or '')
+        .. (item ~= nil and ' item:' .. Round(item.worth) .. ',' .. Round(item.healed) or '')
 end
 
--- Takes In What The Hero Does For Its Health, Where "expected" Is How Much Of It Is Left Once Everything Has Landed That Is In The Air, And Once Its Items Have Worked
-function journal.NoteHealth(isGoingHome, isFleeing, item, expected, GetWorthOfGoingHome)
+local function DescribeUnweighed()
+    return 'weighed:no'
+end
+
+-- Takes In What The Hero Has Decided About Its Health, Where "expected" Is How Much Of It Is Left Once Everything Has Landed That Is In The Air, And Once Its Items Have Worked, Of Which "pending" Is What They Still Give
+-- A Hero That Is Healthy Enough, Or That Dies Wherever It Stands, Has Not Weighed Anything, So It Has Neither Of Them
+function journal.NoteHealth(isGoingHome, isFleeing, item, expected, pending, GetWorthOfGoingHome)
     if not isOpen then
         return
     end
 
-    -- An Item Is Gone With Its Last Charge, Which The Hero Can Have Used Since It Has Chosen The Item
-    if item ~= nil and not item.item:IsValid() then
-        item = nil
+    if not isGoingHome then
+        EndDecision('way')
     end
 
-    journal.Note('health', isFleeing and 'flee' or isGoingHome and 'home' or item ~= nil and 'use#' .. item.item:GetTypeName() or 'stay', DescribeHealth, item, expected, GetWorthOfGoingHome)
+    local choice = isFleeing and 'flee' or isGoingHome and 'home' or item ~= nil and 'use#' .. item.item:GetTypeName() or expected == nil and 'healthy' or 'stay'
+
+    if expected == nil then
+        journal.Note('health', choice, DescribeUnweighed)
+    else
+        journal.Note('health', choice, DescribeHealth, item, expected, pending, GetWorthOfGoingHome)
+    end
 end
 
--- Takes In Which Way Home The Hero Has Chosen, And What It Expects That To Cost
-function journal.NoteWay(isStraight, cost)
-    if not isOpen then
-        return
-    end
+local function DescribeWay(cost, damage)
+    -- A Hero That Is Chased Does Not Weigh The Ways That Lead Back, And Goes Straight Home If All Of Them Do
+    return 'cost:' .. (damage == huge and 'unknown' or Round(cost))
+end
 
-    journey = journey or { cost = cost, health = object:GetHeroUnit():GetHealth() }
-    journal.Note('way', isStraight and 'straight' or 'around', function() return 'cost:' .. Round(cost) end)
+-- Takes In Which Way Home The Hero Has Chosen, And What It Can Cost Until The Hero Is Some Way Nearer To Its Home, With How Much Damage It Takes On Average Until Then, Which Is Endless If Nobody Has Weighed That
+function journal.NoteWay(isStraight, cost, damage)
+    if isOpen then
+        journal.Note('way', isStraight and 'straight' or 'around', DescribeWay, cost, damage)
+    end
 end
 
 -----------------------------------------------------------------------------
@@ -524,14 +669,16 @@ end
 -- What Went Otherwise Than Planned
 -----------------------------------------------------------------------------
 
--- Returns What The Hero Was Doing When It Lost A Creep: How Far Its Hit Had Come, How Much Later That Would Have Landed, How Far The Hero Still Had To Walk, And How Often It Had Hit The Creep Before
+-- Returns What The Hero Was Doing When It Lost A Creep: What It Meant To Do, How Far The Hit Had Come That Was To Take It, Why It Had Given The Creep Up Before That Hit, If It Had, In How Many Milliseconds From Now That Would Have Landed, How Far The Hero Still Had To Walk, And How Often It Had Hit The Creep Before
 local function DescribeLoss(want)
     local hero = object:GetHeroUnit()
     local missing = Vector3.Distance2D(hero:GetPosition(), Vector3.Create(want.x, want.y)) - want.reach
     local isFlying = want.launchedTime ~= nil and want.deathTime - want.launchedTime <= flyingTime
+    local hit = isFlying and 'flying' or want.isSwungAt and 'begun' or 'none'
 
-    return 'of:' .. want.typeName .. ' at:' .. Round(want.x) .. ',' .. Round(want.y) .. ' worth:' .. Round(want.worth) .. ' hit:' .. (isFlying and 'flying' or want.isSwungAt and 'begun' or 'none')
-        .. ' late:' .. want.landingTime - want.deathTime .. (missing > 0 and ' missing:' .. Round(missing) or '') .. (want.hitCount > 0 and ' hits:' .. want.hitCount or '') .. (object.health.IsGoingHome() and ' home:yes' or '') .. want.errors
+    return 'of:' .. want.typeName .. ' at:' .. Round(want.x) .. ',' .. Round(want.y) .. ' worth:' .. Round(want.worth) .. ' plan:' .. want.intention .. ' hit:' .. hit
+        .. (hit == 'none' and want.obstacle ~= nil and ' dropped:' .. want.obstacle or '')
+        .. ' late:' .. want.landingTime - HoN.GetGameTime() .. (missing > 0 and ' missing:' .. Round(missing) or '') .. (want.hitCount > 0 and ' hits:' .. want.hitCount or '') .. want.errors
 end
 
 -- Notes When The Hero Has Launched A Shot At A Creep At Which It Was Swinging When The Bot Looked Around The Last Time
@@ -546,6 +693,13 @@ local function FollowShot(want, heroActor)
     if heroActor.time - launchedTime <= 2 * object.sight.lookingInterval * stepLength and (want.hitTime == nil or want.hitTime < launchedTime - stepLength) then
         want.launchedTime = launchedTime
     end
+end
+
+-- Returns Whether The Hero Swings At A Creep Now To Take It, And Not Only To Wound It
+local function IsTaking(unit, heroActor)
+    local swing = object.brain.plan ~= nil and object.brain.plan[1] or nil
+
+    return heroActor ~= nil and heroActor.hitStep ~= nil and heroActor.targetUnit == unit and (swing == nil or swing.target ~= unit or swing.takes)
 end
 
 -- Returns Whether The Hero Has Taken A Creep That Has Died, Which It Has If The Game Counts Another Creep For It Just After Its Hit
@@ -616,33 +770,51 @@ local function FollowCreeps(hero, heroActor, now)
             local position = unit:GetPosition()
 
             FollowShot(want, heroActor)
-            want.deathTime, want.isLeftToTeam = now, IsLeftToTeam(hero, unit)
+            want.deathTime, want.isLeftToTeam, want.intention = now, IsLeftToTeam(hero, unit), want.intention or GetIntention(unit)
             want.x, want.y = position ~= nil and position.x or want.x, position ~= nil and position.y or want.y
             wanted[unit] = not HasTaken(want, now) and want or nil
         else
             FollowShot(want, heroActor)
-            want.isSwungAt = heroActor ~= nil and heroActor.hitStep ~= nil and heroActor.targetUnit == unit
+            want.isSwungAt = IsTaking(unit, heroActor)
         end
     end
 end
 
--- Compares What The Way Home Has Cost With What The Hero Expected, Once It Is Over
-local function FollowJourney(hero)
-    local well = object.health.GetWell()
+-- Returns What Keeps The Hero From Acting Now, Or Nothing If Nothing Does
+local function ListHindrances(hero)
+    local parts = {}
 
-    if not object.health.IsGoingHome() then
-        journey = nil
-    elseif journey ~= nil and journey.cost ~= nil and Vector3.Distance2D(hero:GetPosition(), well.position) < well.radius then
-        -- What Losing This Much Health Costs Is What It Would Be Worth To Have It Back
-        local judged, lost = journey.cost, journey.health - hero:GetHealth()
-        local paid = lost > 0 and -object.health.GetCost(-lost) or 0
-
-        journey.cost = nil
-
-        if paid > judged + noticeableCost then
-            journal.Tell('way', function() return 'judged:' .. Round(judged) .. ' paid:' .. Round(paid) .. ' lost:' .. Round(lost) end)
-        end
+    if hero:IsStunned() then
+        insert(parts, 'stunned')
     end
+
+    if hero:IsSilenced() then
+        insert(parts, 'silenced')
+    end
+
+    if hero:IsDisarmed() then
+        insert(parts, 'disarmed')
+    end
+
+    if hero:IsImmobilized() then
+        insert(parts, 'immobilised')
+    end
+
+    return parts[1] ~= nil and concat(parts, ',') or nil
+end
+
+-- Tells What Has Kept The Hero From Acting, Once That Is Over Or Has Changed, And For How Long It Has
+-- None Of It Is Only Counted, However Fast It Comes And Goes, Since The Lines Are Short, And Each Can Be The Reason For What Goes Wrong Next
+local function FollowHindrances(current, now)
+    if current == hindrances then
+        return
+    end
+
+    if hindrances ~= nil then
+        object:LogDecision('hindered ' .. hindrances .. ' held:' .. now - hinderedTime)
+    end
+
+    hindrances, hinderedTime = current, now
 end
 
 -- Returns The Name Of Each Hero Of The Match As Players Know It, Behind Its Name In The Game's Files
@@ -696,10 +868,14 @@ local function TakeInEvents(events, now)
 end
 
 -- Tells That The Hero Has Died, After Which It Has Nothing Left To Follow
-local function TellDeath()
+local function TellDeath(now)
     local hurt = ListDamage(wounds)
 
-    wanted, wounds, formerKills, journey = {}, {}, nil, nil
+    -- What Led To The Death Comes Before It
+    TellSettled(now, true)
+    EndDecision('way')
+    FollowHindrances(nil, now)
+    wanted, wounds, formerKills = {}, {}, nil
     journal.Tell('death', function() return hurt ~= nil and 'hurt:' .. hurt or '' end)
 end
 
@@ -718,17 +894,24 @@ function journal.Update()
 
     isOpen, lookedTime = object:IsDecisionLogOpen(), scene ~= nil and scene.time or nil
 
+    -- What Changes While Nobody Reads Is Not Noted
+    if not isOpen and next(decisions) ~= nil then
+        decisions = {}
+    end
+
     if hero == nil or not isOpen then
-        wasAlive = false
+        wasAlive, hindrances = false, nil
 
         return
     end
+
+    TellSettled(now, false)
 
     -- A Dead Hero Sees Nothing
     if scene == nil then
         if wasAlive and not hero:IsAlive() then
             wasAlive = false
-            TellDeath()
+            TellDeath(now)
         end
 
         return
@@ -737,8 +920,8 @@ function journal.Update()
     local heroActor = scene.byUnit[hero]
 
     wasAlive = true
+    FollowHindrances(ListHindrances(hero), now)
     FollowCreeps(hero, heroActor, now)
-    FollowJourney(hero)
 
     if now < nextPictureTime then
         return

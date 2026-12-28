@@ -88,12 +88,17 @@ function levels.GetActCount()
     return actCount
 end
 
--- Returns How Late The Act Starts, In Milliseconds
-function levels.GetDelay(act)
+-- Returns How Late An Act Starts For Which This Was Drawn, In Milliseconds
+local function GetDrawnDelay(drawn)
     local stepLength = object.attack.stepLength
 
     -- The Match Only Goes On In Whole Steps, So Whatever Is Not Rounded To The Nearest One Lasts Until The Next, Which Is Later Than The Level Asks For
-    return math.floor(GetAct(act).delay * spread.timing / stepLength + 0.5) * stepLength
+    return math.floor(drawn.delay * spread.timing / stepLength + 0.5) * stepLength
+end
+
+-- Returns How Late The Act Starts, In Milliseconds
+function levels.GetDelay(act)
+    return GetDrawnDelay(GetAct(act))
 end
 
 -- Returns How Far Off The Estimate Of Damage Is, As A Share Of The Damage Of The Act
@@ -118,7 +123,7 @@ function levels.GetErrors(act)
     local drawn = acts[act]
 
     if drawn ~= nil then
-        return drawn.delay * spread.timing, drawn.damage * spread.damage, drawn.judgement * spread.judgement
+        return GetDrawnDelay(drawn), drawn.damage * spread.damage, drawn.judgement * spread.judgement
     end
 end
 

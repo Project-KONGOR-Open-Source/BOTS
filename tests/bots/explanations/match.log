@@ -1,0 +1,55 @@
+INFO_MAP name:"caldavar" version:"0.0.0"
+PLAYER_TEAM_CHANGE player:0 team:1
+PLAYER_TEAM_CHANGE player:1 team:2
+PLAYER_TEAM_CHANGE player:2 team:1
+PLAYER_TEAM_CHANGE player:3 team:2
+PLAYER_TEAM_CHANGE player:4 team:1
+PLAYER_TEAM_CHANGE player:5 team:2
+PLAYER_TEAM_CHANGE player:6 team:1
+PLAYER_TEAM_CHANGE player:7 team:2
+PLAYER_TEAM_CHANGE player:8 team:1
+PLAYER_TEAM_CHANGE player:9 team:2
+PLAYER_SELECT player:0 hero:"Hero_Magmar"
+PLAYER_SELECT player:1 hero:"Hero_WitchSlayer"
+PLAYER_SELECT player:2 hero:"Hero_Frosty"
+PLAYER_SELECT player:3 hero:"Hero_Frosty"
+PLAYER_SELECT player:4 hero:"Hero_FlintBeastwood"
+PLAYER_SELECT player:5 hero:"Hero_Magmar"
+PLAYER_SELECT player:6 hero:"Hero_Predator"
+PLAYER_SELECT player:7 hero:"Hero_FlintBeastwood"
+PLAYER_SELECT player:8 hero:"Hero_WitchSlayer"
+PLAYER_SELECT player:9 hero:"Hero_Predator"
+CREEP_DENY time:550000 x:2173 y:11573 z:128 player:4 team:1 name:"Creep_LegionMelee" experience:20.46 gold:46
+KILL time:550000 x:2173 y:11573 z:128 player:4 team:1 target:"Creep_LegionMelee" attacker:"Hero_FlintBeastwood" lane:"top"
+KILL time:550000 x:1972 y:11522 z:128 team:2 target:"Creep_LegionRanged" attacker:"Creep_HellbourneMelee" lane:"top"
+KILL time:552750 x:13616 y:2330 z:128 player:2 team:1 target:"Creep_HellbourneMelee" attacker:"Hero_Frosty" lane:"bottom"
+KILL time:552850 x:13776 y:2283 z:128 player:6 team:1 target:"Creep_HellbourneMelee" attacker:"Hero_Predator" lane:"bottom"
+KILL time:554050 x:7039 y:6969 z:0 team:2 target:"Creep_LegionRanged" attacker:"Creep_HellbourneMelee" lane:"middle"
+CREEP_DENY time:554500 x:13727 y:2303 z:128 player:6 team:1 name:"Creep_LegionSiege" experience:88.00 gold:61
+KILL time:554500 x:13727 y:2303 z:128 player:6 team:1 target:"Creep_LegionSiege" attacker:"Hero_Predator" lane:"bottom"
+CREEP_DENY time:554700 x:2162 y:11536 z:128 player:4 team:1 name:"Creep_LegionMelee" experience:62.00 gold:49
+KILL time:554700 x:2162 y:11536 z:128 player:4 team:1 target:"Creep_LegionMelee" attacker:"Hero_FlintBeastwood" lane:"top"
+KILL time:555450 x:6946 y:6816 z:0 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionRanged" lane:"middle"
+CREEP_DENY time:555550 x:13753 y:2600 z:128 player:2 team:1 name:"Creep_LegionMelee" experience:62.00 gold:46
+KILL time:555550 x:13753 y:2600 z:128 player:2 team:1 target:"Creep_LegionMelee" attacker:"Hero_Frosty" lane:"bottom"
+KILL time:558350 x:13799 y:2704 z:128 player:2 team:1 target:"Creep_HellbourneRanged" attacker:"Hero_Frosty" lane:"bottom"
+KILL time:558800 x:7265 y:6873 z:0 player:0 team:1 target:"Creep_HellbourneRanged" attacker:"Hero_Magmar" lane:"middle"
+KILL time:559400 x:2064 y:11255 z:128 player:4 team:1 target:"Creep_HellbourneMelee" attacker:"Hero_FlintBeastwood" lane:"top"
+KILL time:565000 x:7454 y:7125 z:-15 player:0 team:1 target:"Creep_HellbourneMelee" attacker:"Hero_Magmar" lane:"middle"
+CREEP_DENY time:566100 x:14031 y:3000 z:128 player:6 team:1 name:"Creep_LegionMelee" experience:62.00 gold:40
+KILL time:566100 x:14031 y:3000 z:128 player:6 team:1 target:"Creep_LegionMelee" attacker:"Hero_Predator" lane:"bottom"
+CREEP_DENY time:566300 x:7366 y:7027 z:7 player:0 team:1 name:"Creep_LegionMelee" experience:62.00 gold:40
+KILL time:566300 x:7366 y:7027 z:7 player:0 team:1 target:"Creep_LegionMelee" attacker:"Hero_Magmar" lane:"middle"
+KILL time:568500 x:1985 y:11217 z:128 player:8 team:1 target:"Creep_HellbourneMelee" attacker:"Hero_WitchSlayer" lane:"top"
+KILL time:568500 x:1936 y:11221 z:128 player:4 team:1 target:"Creep_HellbourneMelee" attacker:"Hero_FlintBeastwood" lane:"top"
+KILL time:569250 x:1963 y:11230 z:128 team:2 target:"Creep_LegionMelee" attacker:"Creep_HellbourneSiege" lane:"top"
+CREEP_DENY time:570100 x:13892 y:2617 z:128 player:2 team:1 name:"Creep_LegionRanged" experience:41.00 gold:42
+KILL time:570100 x:13892 y:2617 z:128 player:2 team:1 target:"Creep_LegionRanged" attacker:"Hero_Frosty" lane:"bottom"
+KILL time:571000 x:7482 y:7088 z:-21 player:0 team:1 target:"Creep_HellbourneMelee" attacker:"Hero_Magmar" lane:"middle"
+KILL time:571550 x:1999 y:11626 z:128 player:4 team:1 target:"Creep_HellbourneRanged" attacker:"Hero_FlintBeastwood" lane:"top"
+CREEP_DENY time:575200 x:13836 y:2553 z:128 player:6 team:1 name:"Creep_LegionMelee" experience:62.00 gold:49
+KILL time:575200 x:13836 y:2553 z:128 player:6 team:1 target:"Creep_LegionMelee" attacker:"Hero_Predator" lane:"bottom"
+CREEP_DENY time:576850 x:2069 y:11833 z:128 player:4 team:1 name:"Creep_LegionMelee" experience:62.00 gold:50
+KILL time:576850 x:2069 y:11833 z:128 player:4 team:1 target:"Creep_LegionMelee" attacker:"Hero_FlintBeastwood" lane:"top"
+KILL time:577600 x:13840 y:2655 z:128 player:2 team:1 target:"Creep_HellbourneMelee" attacker:"Hero_Frosty" lane:"bottom"
+KILL time:577750 x:7087 y:6776 z:0 player:7 team:2 target:"Hero_Magmar" attacker:"Hero_FlintBeastwood" owner:0 assists:3,9

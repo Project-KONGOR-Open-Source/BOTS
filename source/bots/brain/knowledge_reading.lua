@@ -125,7 +125,7 @@ local function GetUsedOn(reading, actionType)
         target = { role = 'target', around = 'target', side = side.enemy and (side.ally and 'any' or 'enemy') or 'ally', canBeSelf = side.self }
 
         if not side.enemy and not side.ally then
-            target = side.self and user or { role = 'unit', side = 'enemy', around = 'target' }
+            target = side.self and user or { role = 'unit', side = 'enemy', isUnknown = not side.isKnown or nil, around = 'target' }
         end
     end
 
