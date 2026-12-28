@@ -137,7 +137,12 @@ local function WalkToAttack(walker, walkerID, targetID)
 end
 
 -- Has A Creep Attack Its Way To A Place, As Those Of A Lane Do, Since Only Then It Chooses Another Target By Itself, And Waits Until It Swings At The First One
-local function AttackOnTheWay(bot, creep, creepID, place, target)
+local function AttackOnTheWay(bot, creep, creepID, place, target, targetID)
+    -- The Creep Would Walk On Until Its Team Sees The Other One
+    StartAttackOnceSeen(creep, creepID, targetID)
+    Testing.OrderHold(creepID)
+    WaitFor('the end of the swing', 5, function() return not IsSwinging(creep) end)
+
     Testing.SetEntityOwner(creepID, bot:GetPlayerID())
     coroutine.yield()
     bot:OrderPosition(creep, 'Attack', place)
@@ -1355,7 +1360,7 @@ function checks.Ranged_Creep_Turns_To_A_Hero_Who_Attacks_A_Hero_For_A_While()
 
     Testing.Stun(creepID, 60000)
 
-    AttackOnTheWay(enemy, attacker, attackerID, arena - east * 2000, creep)
+    AttackOnTheWay(enemy, attacker, attackerID, arena - east * 2000, creep, creepID)
     WaitForEnemyHero()
     StartAttack(hero, GetHeroID(object), GetHeroID(enemy))
 
@@ -1408,7 +1413,7 @@ function checks.Hero_Who_Attacks_A_Hero_May_Stop_Or_Go_On_Whatever_The_Other_One
         local attacker, attackerID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena + east * 400)
 
         Testing.Stun(creepID, 60000)
-        AttackOnTheWay(enemy, attacker, attackerID, arena - east * 2000, creep)
+        AttackOnTheWay(enemy, attacker, attackerID, arena - east * 2000, creep, creepID)
 
         PutHero(object, drawingPlace)
         PutHero(enemy, arena + Vector3.Create(400, 200))
@@ -1449,7 +1454,7 @@ function checks.Hits_Of_The_Bot_Count_Whether_Or_Not_An_Enemy_Goes_On_Attacking_
 
         Testing.Stun(targetID, 60000)
         Testing.Stun(heroID, 60000)
-        AttackOnTheWay(object, attacker, attackerID, arena - east * 2000, target)
+        AttackOnTheWay(object, attacker, attackerID, arena - east * 2000, target, targetID)
 
         PutHero(enemy, drawingPlace)
 
