@@ -312,8 +312,8 @@ local function Watch(use, now)
     end
 
     if IsReplaced(use) or obstacle == 'forced' then
-        -- A Wind-Up Can Go On After Another Order, And Then Still Takes Effect
-        if isWindingUp and making.windUpTime ~= nil and now <= making.windUpTime + context.castSteps * stepLength then
+        -- A Wind-Up, Of Which The Turn Is A Part, Goes On After Another Order And Still Takes Effect; What The Hero Winds Up Later Is Something Else
+        if isWindingUp and now <= making.latestTime - patience + stepLength then
             return 'casting'
         end
 
