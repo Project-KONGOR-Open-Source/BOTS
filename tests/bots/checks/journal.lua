@@ -1272,6 +1272,86 @@ function checks.Hero_That_Cannot_Strike_Is_Told_As_Such()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.What_Hinders_The_Hero_Is_Told_With_How_Long_It_Lasts()
+    local hero, heroID = SendToArena(object)
+    local Read = FollowLog(object)
+
+    Replace(object.brain, 'Act', DoNothing)
+
+    -- Lets This Many Milliseconds Go By
+    local function Wait(duration)
+        local endTime = HoN.GetGameTime() + duration
+
+        WaitFor('the time', 10, function() return HoN.GetGameTime() >= endTime end)
+    end
+
+    -- Compares A Line With What Has Worked On The Hero, Which The Bot Sees Only When It Looks Around
+    local function ExpectLine(index, name, startTime, duration)
+        local texts, times = Read('hindered')
+        local held = GetNumbers(texts[index], 'held')
+
+        Expect('what hinders the hero in line ' .. index, texts[index]:match('^hindered (%S+)'), name)
+
+        if math.abs(held - duration) > 100 or times[index] - held < startTime or times[index] - held > startTime + 150 then
+            error('line ' .. index .. ' tells of ' .. held .. ' milliseconds from ' .. times[index] - held .. ' on, instead of ' .. duration .. ' from ' .. startTime .. ' on')
+        end
+    end
+
+    local startTime = HoN.GetMatchTime()
+
+    Testing.Stun(heroID, 2000)
+    Wait(1000)
+    Expect('the lines while the hero is still stunned', #Read('hindered'), 0)
+    Wait(1500)
+    Expect('the lines about one stun', #Read('hindered'), 1)
+    ExpectLine(1, 'stunned', startTime, 2000)
+
+    -- Two At Once, Of Which One Lasts Longer
+    startTime = HoN.GetMatchTime()
+    Testing.ApplyState(heroID, 'State_Moraxus_Ability3_Immobilize', 2000)
+    Testing.ApplyState(heroID, 'State_SpikedBola', 1000)
+    Wait(3500)
+    ExpectLine(2, 'disarmed,immobilised', startTime, 1000)
+    ExpectLine(3, 'immobilised', startTime + 1000, 1000)
+
+    startTime = HoN.GetMatchTime()
+    Testing.ApplyState(heroID, 'State_Defiler_Ability2', 500)
+    Wait(6000)
+    ExpectLine(4, 'silenced', startTime, 500)
+
+    -- What Comes And Goes All The Time Does Not Fill The Log, But None Of It Is Passed Over
+    local stunCount = 12
+
+    for _ = 1, stunCount do
+        Testing.Stun(heroID, 150)
+        Wait(400)
+    end
+
+    -- The Hero Dies Before It Is Over
+    startTime = HoN.GetMatchTime()
+    Testing.Stun(heroID, 10000)
+    Wait(1000)
+    Testing.Kill(heroID)
+    WaitFor('the death of the hero', 5, function() return IsDead(hero) end)
+    Wait(200)
+    Expect('the death', #Read('mistake'), 1)
+
+    local texts = Read('hindered')
+    local toldCount = 0
+
+    for index = 5, #texts do
+        toldCount = toldCount + 1 + (tonumber(GetValue(texts[index], 'untold')) or 0)
+    end
+
+    ExpectLine(#texts, 'stunned', startTime, 1050)
+    Expect('how often the hero was stunned according to the log', toldCount, stunCount + 1)
+
+    if #texts > 4 + stunCount * 0.75 then
+        error('the log has ' .. #texts - 4 .. ' lines about ' .. stunCount .. ' short stuns')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Lost_Creep_Is_Not_Told_With_A_Hit_That_Only_Wounds_It()
     local hero = SendToArena(object)
     local Plan = object.farming.Plan
@@ -1483,7 +1563,7 @@ end
 function checks.Journal_Changes_No_Decision()
     -- The Bot With The Most Errors Draws Random Numbers For Everything That It Does
     local player = GetBots(object:GetTeam())[2]
-    local orders, start, drawCount = {}, 0, 0
+    local orders, start, drawCount, obstacleCount = {}, 0, 0, 0
 
     checking.ThinkAs(player)
 
@@ -1515,6 +1595,15 @@ function checks.Journal_Changes_No_Decision()
             return answer
         end)
     end
+
+    local GetObstacle = player.farming.GetObstacle
+
+    -- The Journal Has The Brain Plan For A Creep Again To Tell Why The Hero Has Given It Up
+    Replace(player.farming, 'GetObstacle', function(...)
+        obstacleCount = obstacleCount + 1
+
+        return GetObstacle(...)
+    end)
 
     -- Has The Bot Meet The Same Creeps In The Same Way, With Its Orders Only Written Down, So That Nothing Else In The Match Depends On Luck, And Then Look For Its Way Home Past Others
     local function Play()
@@ -1557,6 +1646,12 @@ function checks.Journal_Changes_No_Decision()
         end
 
         Testing.OrderAttack(creepIDs[1], creepIDs[2])
+
+        for _ = 1, 20 do
+            coroutine.yield()
+        end
+
+        Testing.Stun(heroID, 500)
         WaitFor('the death of the creep', 30, function() return IsDead(creeps[1]) end)
 
         for _ = 1, 40 do
@@ -1588,15 +1683,20 @@ function checks.Journal_Changes_No_Decision()
     local Read = FollowLog(player)
     local writtenFight, writtenWay = Play()
 
-    for _, subject in ipairs { 'creep', 'mistake', 'pictures', 'way' } do
+    for _, subject in ipairs { 'creep', 'hindered', 'mistake', 'pictures', 'way' } do
         Expect('whether the bot has written about "' .. subject .. '"', #Read(subject) > 0, true)
     end
+
+    Expect('whether the journal has asked why a creep was given up', obstacleCount > 0, true)
 
     Expect('whether the bot has given orders', writtenFight:find('Order') ~= nil and writtenWay:find('Order') ~= nil, true)
 
     ReplaceSetting('sv_botDecisionLog', 'false')
+    obstacleCount = 0
 
     local fight, way = Play()
+
+    Expect('how often the journal asks that without a log', obstacleCount, 0)
 
     Expect('what the bot did in the fight without a log', fight, writtenFight)
     Expect('what the bot did on its way home without a log', way, writtenWay)

@@ -46,6 +46,10 @@ local wounds = {}
 local wanted = {}
 local formerKills, takenTime
 
+-- What Keeps The Hero From Acting Now, If Anything Does, Since When, How Many Lines About That May Be Written, And How Many Were Not
+local hindrances, hinderedTime
+local hindering = { allowance = changeLimit, allowanceTime = 0, untoldCount = 0 }
+
 local wasAlive, hasNamedHeroes = false, false
 
 -- Whether The Match Server Writes Anything Down, And The Time Of The Look From Which The Journal Has Taken In What The Bot Sees
@@ -101,6 +105,20 @@ end
 -- Decisions
 -----------------------------------------------------------------------------
 
+-- Returns Whether One More Line May Be Written Now About Something That Can Go To And Fro, And Counts It If So
+local function TakeAllowance(owner, now)
+    owner.allowance = min(changeLimit, owner.allowance + (now - owner.allowanceTime) / changeInterval)
+    owner.allowanceTime = now
+
+    if owner.allowance < 1 then
+        return false
+    end
+
+    owner.allowance = owner.allowance - 1
+
+    return true
+end
+
 -- Tells What The Bot Has Decided About A Subject, Once For Each Time That The Choice Changes; "GetReasons" Gets The Arguments Behind It, And Is Asked Only Then
 -- A Choice That Goes To And Fro All The Time Is Counted Instead Of Told, Since The Reader Needs To Know That It Does, And Not Each Time Anew Why
 function journal.Note(subject, choice, GetReasons, ...)
@@ -124,11 +142,7 @@ function journal.Note(subject, choice, GetReasons, ...)
     decision.choice, decision.reasons = choice, reasons ~= '' and ' ' .. reasons .. GetKnowledge() or ''
 
     if decision.changeCount == 0 then
-        decision.allowance = min(changeLimit, decision.allowance + (now - decision.allowanceTime) / changeInterval)
-        decision.allowanceTime = now
-
-        if decision.allowance >= 1 then
-            decision.allowance = decision.allowance - 1
+        if TakeAllowance(decision, now) then
             object:LogDecision(subject .. ' ' .. tostring(choice) .. decision.reasons)
 
             return
@@ -772,6 +786,47 @@ local function FollowCreeps(hero, heroActor, now)
     end
 end
 
+-- Returns What Keeps The Hero From Acting Now, Or Nothing If Nothing Does
+local function ListHindrances(hero)
+    local parts = {}
+
+    if hero:IsStunned() then
+        insert(parts, 'stunned')
+    end
+
+    if hero:IsSilenced() then
+        insert(parts, 'silenced')
+    end
+
+    if hero:IsDisarmed() then
+        insert(parts, 'disarmed')
+    end
+
+    if hero:IsImmobilized() then
+        insert(parts, 'immobilised')
+    end
+
+    return parts[1] ~= nil and concat(parts, ',') or nil
+end
+
+-- Tells What Has Kept The Hero From Acting, Once That Is Over Or Has Changed, And For How Long It Has; What Comes And Goes All The Time Is Only Counted, Except At The End
+local function FollowHindrances(current, now, isEnd)
+    if current == hindrances then
+        return
+    end
+
+    if hindrances ~= nil then
+        if TakeAllowance(hindering, now) or isEnd then
+            object:LogDecision('hindered ' .. hindrances .. ' held:' .. now - hinderedTime .. (hindering.untoldCount > 0 and ' untold:' .. hindering.untoldCount or ''))
+            hindering.untoldCount = 0
+        else
+            hindering.untoldCount = hindering.untoldCount + 1
+        end
+    end
+
+    hindrances, hinderedTime = current, now
+end
+
 -- Returns The Name Of Each Hero Of The Match As Players Know It, Behind Its Name In The Game's Files
 local function NameHeroes()
     local parts, isNamed = {}, {}
@@ -829,6 +884,7 @@ local function TellDeath(now)
     -- What Led To The Death Comes Before It
     TellSettled(now, true)
     EndDecision('way')
+    FollowHindrances(nil, now, true)
     wanted, wounds, formerKills = {}, {}, nil
     journal.Tell('death', function() return hurt ~= nil and 'hurt:' .. hurt or '' end)
 end
@@ -854,7 +910,7 @@ function journal.Update()
     end
 
     if hero == nil or not isOpen then
-        wasAlive = false
+        wasAlive, hindrances = false, nil
 
         return
     end
@@ -874,6 +930,7 @@ function journal.Update()
     local heroActor = scene.byUnit[hero]
 
     wasAlive = true
+    FollowHindrances(ListHindrances(hero), now, false)
     FollowCreeps(hero, heroActor, now)
 
     if now < nextPictureTime then

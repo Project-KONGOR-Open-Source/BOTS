@@ -732,6 +732,58 @@ function Get-Retreat {
     return [pscustomobject] @{ Start = $start; Duration = $duration; IsDeadly = $isDeadly; IsTooLate = $isDeadly -or $duration -le $latestRetreat }
 }
 
+# Returns What Hindered A Hero, From When To When, And How Often Something Else Had Hindered It Just Before That Had No Room In The Log
+function Get-Hindrance {
+    param([object] $Decision)
+
+    return [pscustomobject] @{
+        Names       = Join-Words -Words ($Decision.Choice -split ',')
+        Start       = $Decision.Time
+        End         = $Decision.Time + [long] (Get-Field -Text $Decision.Text -Name 'held')
+        UntoldCount = [int] (Get-Field -Text $Decision.Text -Name 'untold')
+    }
+}
+
+# Returns How Often Something Hindered A Bot That Had No Room In The Log, As A Sentence, Or Nothing If All Of It Was Told
+function Get-UntoldPhrase {
+    param([int] $Count)
+
+    return $Count -gt 0 ? " Shortly before that, something had hindered it $Count more $($Count -eq 1 ? 'time' : 'times')." : ''
+}
+
+# Returns What Has Kept A Hero From Acting As It Likes, And For How Long, Or Nothing If It Has Died Of The Same Blow
+function Get-HindranceSentence {
+    param([object] $Match, [object] $Player, [object] $Decision)
+
+    $hindrance = Get-Hindrance -Decision $Decision
+    # A Bot Sees Its Own Death Only A Moment Later
+    $death = $Match.Kills | Where-Object { $_.Owner -eq $Player.Number -and $_.Target -match '^Hero_' -and $_.Time -ge $hindrance.Start -and $_.Time -le $hindrance.End } | Select-Object -First 1
+
+    if ($death.Time -eq $hindrance.Start) {
+        return
+    }
+
+    return "is $($hindrance.Names) for $(Format-Seconds (($death ? $death.Time : $hindrance.End) - $hindrance.Start) -Exact)$($death ? ', until it dies' : '').$(Get-UntoldPhrase $hindrance.UntoldCount)"
+}
+
+# Returns What Hindered A Hero In The Last Seconds Before Its Death, As A Sentence, Or Nothing If Nothing Did
+function Get-LastHindrancePhrase {
+    param([object] $Match, [int] $PlayerNumber, [long] $DeathTime)
+
+    $hindrances = @($Match.DecisionsBySubject["$PlayerNumber hindered"] | Where-Object { $_ } | ForEach-Object { Get-Hindrance -Decision $_ } | Where-Object { $_.Start -lt $DeathTime -and $_.End -gt $DeathTime - $lastSeconds * 1000 })
+
+    if ($hindrances.Count -eq 0) {
+        return ''
+    }
+
+    $phrases = foreach ($hindrance in $hindrances) {
+        $start = Format-Seconds ($DeathTime - $hindrance.Start) -Exact
+        $hindrance.End -ge $DeathTime ? "$($hindrance.Names) for the last $start" : "$($hindrance.Names) from $($start -replace ' seconds$', '') to $(Format-Seconds ($DeathTime - $hindrance.End) -Exact) before its death"
+    }
+
+    return " It was $(Join-Words -Words $phrases).$(Get-UntoldPhrase ($hindrances | Measure-Object UntoldCount -Sum).Sum)"
+}
+
 # Returns When Something Went Wrong, Which A Bot Sees Only A Moment Later
 function Get-MistakeTime {
     param([object] $Match, [object] $Decision)
@@ -812,16 +864,20 @@ function Get-MistakeSentence {
 
         'death' {
             $damages = Get-LastDamage -Match $Match -Decision $Decision
-            $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime (Get-MistakeTime -Match $Match -Decision $Decision)
+            $deathTime = Get-MistakeTime -Match $Match -Decision $Decision
+            $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $deathTime
             $damage = $damages.Count -gt 0 ? "has died of this damage in the last $lastSeconds seconds: $(Format-Damage -Match $Match -Player $Player -Damages $damages)." : 'has died, and did not notice who hurt it.'
 
+            # What Kept The Hero From Acting Is Often Half Of The Reason Why It Did Not Get Away
+            $hindrance = Get-LastHindrancePhrase -Match $Match -PlayerNumber $Player.Number -DeathTime $deathTime
+
             if (-not $retreat) {
-                return $damage
+                return $damage + $hindrance
             }
 
             $since = $retreat.Duration -gt 0 ? "$(Format-Seconds $retreat.Duration -Exact) before its death" : 'at the moment of its death'
 
-            return "$damage It set out for home $since$($retreat.IsDeadly ? ', when it already expected to die on the way' : '')$($retreat.IsTooLate ? ', which was too late' : '')."
+            return "$damage It set out for home $since$($retreat.IsDeadly ? ', when it already expected to die on the way' : '')$($retreat.IsTooLate ? ', which was too late' : '').$hindrance"
         }
 
         default {
@@ -908,6 +964,7 @@ function Get-DecisionSentence {
         'place'    { Get-PlaceSentence -Match $Match -Player $Player -Decision $Decision }
         'health'   { Get-HealthSentence -Decision $Decision }
         'way'      { Get-WaySentence -Decision $Decision }
+        'hindered' { Get-HindranceSentence -Match $Match -Player $Player -Decision $Decision }
         'lane'     { "goes to the $($Decision.Choice) lane." }
         'level'    { Get-LevelSentence -Decision $Decision }
         'items'    { "carries $($Decision.Choice -eq 'nothing' ? 'nothing' : (Join-Words -Words @($Decision.Choice -split ';' | ForEach-Object { $name, $charges = $_ -split ','; "$(Split-Name $name)$($charges ? " ($charges)" : '')" })))." }
