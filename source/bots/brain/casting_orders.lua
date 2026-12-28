@@ -65,8 +65,6 @@ function shared.FindObstacle(context)
     elseif not ability:CanActivate() then
         -- The Game Knows What It Costs Now, Which Can Be Less Than Its Definition Says
         return shared.GetCooldown(ability) <= 0 and user:GetMana() < ability:GetManaCost() and 'noMana' or 'notReady'
-    elseif ability:GetChargeCost() > ability:GetCharges() then
-        return 'notReady'
     end
 end
 
