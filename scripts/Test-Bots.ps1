@@ -288,6 +288,10 @@ $groups = @(foreach ($group in $chosenChecks | Group-Object Settings) {
     }
 })
 
+if (@($groups | ForEach-Object Checks).Count -ne $chosenChecks.Count) {
+    throw 'Not Every Chosen Check Has Got A Match, Which Is A Mistake Of This Tool'
+}
+
 if ($ScenePath) {
     $groups = $groups * $PlayCount
 }
