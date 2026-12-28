@@ -1,18 +1,9 @@
-Deaths: 2
-    1: killed by heroes after it had decided to go home, but before it got there
+Deaths: 1
+    1: killed by heroes after it had decided to go home, but could not move for most or all of the time left
         What They Had Decided Before: going home with less than a quarter of its health left (once)
-        When: Flint Beastwood (Legion) At 5:47
-    1: killed by heroes after it had decided too late to go home
-        What They Had Decided Before: running home with less than a quarter of its health left (once)
-        When: Witch Slayer (Legion) At 5:58
-Creeps That The Bots Meant To Take And Lost: 4
-    2: an enemy hero took it during the bot's own swing (half of the bots' own hits were at least 0.75 seconds late)
-        What They Had Decided Before: hitting another creep (once), taking this creep next (once)
-        When: Glacius (Legion) At 5:37, 5:49
-    1: an enemy hero took it while the bot's own shot was in the air (half of the bots' own hits were at least 0.50 seconds late)
-        What They Had Decided Before: taking this creep next (once)
-        When: Glacius (Legion) At 5:36
+        When: Magmus (Legion) At 9:37
+Creeps That The Bots Meant To Take And Lost: 1
     1: other creeps took it after the bot had seen that its own hit would come too late
         What They Had Decided Before: hitting another creep (once)
-        When: Glacius (Legion) At 5:40
-Creeps That A Teammate Took Instead: 4
+        When: Magmus (Legion) At 9:15
+Creeps That A Teammate Took Instead: 6
