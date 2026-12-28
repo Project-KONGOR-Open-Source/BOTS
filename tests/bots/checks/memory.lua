@@ -1562,6 +1562,10 @@ function checks.Item_That_Somebody_Out_Of_Sight_Can_Have_Is_Charged_To_Nobody()
     local function ExpectCharge(what, toolPlace, typeName, target)
         Testing.Refresh(own.entityID)
         Testing.Refresh(enemy.entityID)
+
+        -- As Long As The State Of An Earlier Use Is There, Nobody Notices Another One
+        Testing.ClearStates(own.entityID)
+        WaitUntil(HoN.GetGameTime() + 2 * lookInterval)
         Use(enemy, toolPlace, typeName, target)
         WaitFor(typeName .. ' to be used up ' .. what, 2, function() return not Remember(enemy).IsReady(typeName) end)
     end
@@ -1907,6 +1911,86 @@ function checks.State_That_An_Own_Hero_Has_Lost_Can_Come_Again()
     WaitFor(name .. ' to be ready', 60, function() return Remember(enemy).IsReady(name) end)
     Testing.ApplyState(own.entityID, state, duration)
     WaitFor(name .. ' to be used up again', 1, function() return not Remember(enemy).IsReady(name) end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.State_That_Is_Still_There_Is_No_New_Use()
+    local own, enemy = BeginDuelWith('Hero_Deadlift', 1)
+    local name, state = enemy.abilities[0], 'State_Deadlift_Ability1_Enemy'
+    local start = Use(enemy, 0, name, own)
+    local cooldown = enemy.GetRemaining(name)
+
+    -- The State Lasts Longer Than The Cooldown, And Stands Still As Long As Something Else Holds The Hero That Has It
+    local function Hold(ending)
+        Expect('whether the state is there', own.hero:HasState(state), true)
+        Testing.ApplyState(own.entityID, 'State_Moira_Ability4', 4000)
+        ExpectNoFalseAlarm(enemy, name, start, ending)
+    end
+
+    WaitFor(name .. ' to be used up', 5, function() return not Remember(enemy).IsReady(name) end)
+    WaitUntil(start + 2000)
+    Hold(start + cooldown + 2000)
+    Expect('whether ' .. name .. ' is ready after its cooldown', Remember(enemy).IsReady(name), true)
+    Hold(start + cooldown + 8000)
+
+    -- Nobody Can Tell A State That Something Prolongs From One That Comes Again
+    Expect('whether the state is there until something prolongs it', own.hero:HasState(state), true)
+    Testing.ApplyState(own.entityID, state, 60000)
+    ExpectNoFalseAlarm(enemy, name, start, start + cooldown + 11000)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5
+function checks.State_Of_An_Enemy_Counts_Until_Its_Real_End()
+    -- As Long As It Has This State, It Can Use The Ability A Second Time
+    local own, enemy = BeginDuelWith('Hero_Lodestone', 1)
+    local name, state = enemy.abilities[0], 'State_Teleport_Lodestone_Ability1'
+    local start = Use(enemy, 0, name, own)
+
+    WaitUntil(start + 2000)
+    Testing.ApplyState(enemy.entityID, 'State_Moira_Ability4', 4000)
+
+    while enemy.hero:HasState(state) do
+        Expect('whether it can be used a second time ' .. HoN.GetGameTime() - start .. ' ms after the first', Remember(enemy).IsReady(name), true)
+        coroutine.yield()
+    end
+
+    ExpectWithin('how long the state was there', HoN.GetGameTime() - start, 9000, 12000)
+
+    -- This State Lasts Longer Than The Cooldown, And Nobody Sees That Something Prolongs It
+    own, enemy = BeginDuelWith('Hero_ShadowBlade', 7)
+    name, state = enemy.abilities[2], 'State_ShadowBlade_Ability3_Morph'
+    start = Use(enemy, 2, name)
+    WaitFor(name .. ' to be used up', 2, function() return not Remember(enemy).IsReady(name) end)
+    LeaveAlone(own, enemy)
+    Testing.ApplyState(enemy.entityID, state, 30000)
+    WaitFor(name .. ' to be over', 60, function() return enemy.GetRemaining(name) == 0 end)
+    ComeBack(own, enemy)
+    Expect('whether the state is still there', enemy.hero:HasState(state), true)
+    ExpectNoFalseAlarm(enemy, name, start, HoN.GetGameTime() + 5000)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainFlintBeastwoodBot@5
+function checks.State_That_Has_Come_Again_Out_Of_Sight_Is_A_New_Use()
+    local own, enemy = BeginDuel(6)
+    local name = 'Item_Immunity'
+    local place = Give(enemy, name)
+    local state = FindState(object.knowledge.Read(name))
+
+    Use(enemy, place, name)
+    WaitFor(name .. ' to be used up', 1, function() return not Remember(enemy).IsReady(name) end)
+    LeaveAlone(own, enemy)
+    WaitUntilReady(enemy, name, 200)
+    Expect('whether the state of the first use is over', enemy.Run(function() return enemy.hero:HasState(state) end), false)
+
+    -- The Team Last Saw The Hero With The Same State
+    local start = Use(enemy, place, name)
+    local cooldown = enemy.GetRemaining(name)
+
+    WaitUntil(start + 500)
+    Expect('whether it counts as ready before anybody sees the hero', Remember(enemy).IsReady(name), true)
+    ComeBack(own, enemy)
+    WaitFor(name .. ' to be used up again', 1, function() return not Remember(enemy).IsReady(name) end)
+    ExpectWithin('how long it was used up', WaitUntilReady(enemy, name, 200) - start, cooldown - 2 * lookInterval, cooldown + 2 * stepLength)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainPredatorBot@5

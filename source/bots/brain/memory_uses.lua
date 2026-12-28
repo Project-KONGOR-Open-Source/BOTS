@@ -25,7 +25,6 @@ local huge, max, min = math.huge, math.max, math.min
 local Distance2D = Vector3.Distance2D
 
 local everywhere = Vector3.Create()
-local stepLength = HoN.GetFrameLength()
 local enemyTeam = object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
 
 -- Projectiles Can Be Gone After A Few Frames, But States Stay Longer
@@ -227,7 +226,8 @@ local function FollowEnemy(typeName, enemy)
     end
 end
 
--- Goes Through What Is There By Name, And Finds Out Since When: Since The Last Look If Nothing Can Have Begun Unseen Before, And Also If It Is To End Later Than It Was Then
+-- Goes Through What Is There By Name, And Finds Out Since When: Since The Last Look If Nothing Can Have Begun Unseen Before
+-- What Has Been There Since The Last Look, Or Should Not Have Ended Yet, Is Still The Same, Even If It Is To End Later Now, Because A State Can Stand Still Or Be Prolonged; A Second Use In This Time Stays Unnoticed
 local function Watch(scene, list, time, isWatched)
     local entries = {}
 
@@ -236,15 +236,15 @@ local function Watch(scene, list, time, isWatched)
         local ending = present.remainingTime ~= nil and time + present.remainingTime or huge
 
         if entries[name] == nil or ending > entries[name].ending then
-            entries[name] = { ending = ending, beginning = isWatched and scene.time or -huge }
+            entries[name] = { ending = ending, firstEnding = ending, beginning = isWatched and scene.time or -huge }
         end
     end
 
     for name, former in pairs(scene.entries) do
         local present = entries[name]
 
-        if present ~= nil and present.ending <= former.ending + stepLength then
-            entries[name] = former
+        if present ~= nil and (isWatched or former.ending > time) then
+            entries[name], former.ending = former, max(former.ending, present.ending)
         elseif present == nil and scene.isKnown then
             former.ending = min(former.ending, time)
         elseif present == nil and former.ending > time then
@@ -300,7 +300,7 @@ local function LookAtStates(unit, scene, bearer, time, isWatched)
         local use = FindUse(name, nil, bearer)
 
         if use ~= nil then
-            local beginning = state.ending < huge and max(state.beginning, state.ending - use.trace.longest) or state.beginning
+            local beginning = state.ending < huge and max(state.beginning, state.firstEnding - use.trace.longest) or state.beginning
 
             NoteUse(use, min(time, beginning) - use.trace.lateness, use.trace.side == 'self')
         end
