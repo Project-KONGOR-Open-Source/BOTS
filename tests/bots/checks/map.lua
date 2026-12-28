@@ -1119,8 +1119,10 @@ function checks.Enemy_Tower_Reaches_As_Far_As_It_Attacks()
     local map = object.map
     local hero = WaitFor('the hero', 30, function() return object:GetHeroUnit() end)
     local heroID = Testing.GetPlayerHeroIndex(object:GetPlayerID())
-    local tower, towerDistance = FindOutermostTower(GetEnemyTeam(), 'middle')
-    local direction = Vector3.Normalize(map.GetLanePosition('middle', towerDistance - 1000) - tower:GetPosition())
+
+    -- The Tower Falls In The End, And Other Checks Need The One In The Middle
+    local tower, towerDistance = FindOutermostTower(GetEnemyTeam(), 'top')
+    local direction = Vector3.Normalize(map.GetLanePosition('top', towerDistance - 1000) - tower:GetPosition())
     local start = tower:GetPosition() + direction * 1200
 
     -- At Night, A Tower Does Not See As Far As It Attacks, So A New Day Begins With This Check
