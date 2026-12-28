@@ -1382,28 +1382,38 @@ function checks.Creep_Of_The_Jungle_That_Follows_The_Hero_Brings_No_Detour()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
-function checks.Camp_That_Was_Seen_For_A_Moment_Hides_No_Other_Danger()
-    local hero, heroID = PutHero(clearing, {})
+function checks.Unit_That_Was_Seen_For_A_Moment_Hides_No_Other_Danger()
     local Act = object.brain.Act
 
-    -- The Hero Stays Where It Is Until Everybody Is In Place
-    Replace(object.brain, 'Act', function() end)
-    object:Order(hero, 'Hold')
-    Testing.SetPosition(heroID, clearing.x, clearing.y)
+    -- The Bot Knows How Hard The Creeps Across The Way Hit, And With Them Every Other One Of Their Kind
+    local laneCreepName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionRanged' or 'Creep_HellbourneRanged'
 
-    local creepIDs = BarTheWay()
-    local neutralID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), arena.x, arena.y)
+    -- A Camp Far From The Way Home, And A Creep That Comes Out Of The Trees And Attacks The Hero At Once
+    for _, case in ipairs { { typeName = 'Neutral_Catman', team = HoN.GetNeutralTeam(), place = Vector3.Create(6400, 5700) }, { typeName = laneCreepName, team = GetEnemyTeam(), place = clearing + Vector3.Create(-120, 0), isAttacking = true } } do
+        local hero, heroID = PutHero(clearing, {})
 
-    -- Far From The Way Home
-    ShowForAMoment(neutralID, Vector3.Create(6400, 5700))
+        -- The Hero Stays Where It Is Until Everybody Is In Place
+        Replace(object.brain, 'Act', function() end)
+        object:Order(hero, 'Hold')
+        Testing.SetPosition(heroID, clearing.x, clearing.y)
 
-    object.brain.Act = Act
-    WalkHome(hero, heroID)
+        local unitIDs = BarTheWay()
 
-    Testing.Delete(neutralID)
+        table.insert(unitIDs, Testing.SpawnUnit(case.typeName, -1, case.team, arena.x, arena.y))
+        ShowForAMoment(unitIDs[#unitIDs], case.place, case.isAttacking and heroID or nil)
 
-    for _, creepID in ipairs(creepIDs) do
-        Testing.Delete(creepID)
+        local through, past = Vector3.Create(-1200, -300), Vector3.Create(1200, 300)
+        local now = HoN.GetGameTime()
+        local _, worse = object.positioning.GetDamageOnWay({ clearing, clearing + through }, now)
+        local _, better = object.positioning.GetDamageOnWay({ clearing, clearing + past }, now)
+
+        Expect('whether the way through the creeps is worse than one away from them after ' .. case.typeName .. ' was seen', worse > better, true)
+        object.brain.Act = Act
+        WalkHome(hero, heroID)
+
+        for _, unitID in ipairs(unitIDs) do
+            Testing.Delete(unitID)
+        end
     end
 end
 
