@@ -333,7 +333,7 @@ end
 
 -- Returns Who Is Met, How Likely, In Percent, And What That Takes From It Or Gives It
 local function DescribeHit(hit)
-    local parts = { hit.unit:GetTypeName(), Round(hit.chance * 100) .. '%', hit.movement }
+    local parts = { hit.typeName, Round(hit.chance * 100) .. '%', hit.movement }
     local disables = {}
 
     if hit.damage > 0 then
@@ -372,7 +372,7 @@ function casting.Describe(use)
     end
 
     if use.target ~= nil then
-        insert(parts, 'target:' .. use.target:GetTypeName())
+        insert(parts, 'target:' .. use.making.targetName)
     end
 
     for _, hit in ipairs(use.hits) do

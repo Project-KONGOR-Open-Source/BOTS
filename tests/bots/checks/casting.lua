@@ -608,6 +608,10 @@ function checks.Illusion_Is_Not_Taken_For_The_Hero_Once_It_Is_Known()
                 WaitFor('the copies to be over', 60, function() return not unit:IsValid() or not unit:IsAlive() end)
             end
         end
+
+        -- The Journal Can Still Tell Of A Use Whose Target Does Not Exist Any More
+        WaitFor('the copy to be taken away', 60, function() return not onCopy.target:IsValid() end)
+        Expect('whether a use can be written down whose target is gone', object.casting.Describe(onCopy):find('state:failed,targetIsCopy', 1, true) ~= nil, true)
     end
 end
 
@@ -1081,6 +1085,46 @@ function checks.A_Hero_That_Moves_Itself_Knows_Where_To()
 
     Expect('whether a use brings the hero to the enemy', isTowardsEnemy, true)
     Expect('whether a use brings the hero home', isTowardsWell, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Only_The_Way_Home_Goes_On_Without_The_Enemy()
+    local own, enemies = Begin('Hero_Chronos')
+    local enemy, ability = enemies[1], FindAbility(own, 'Ability_Chronos1')
+
+    -- The Enemy Stands Beside The Place Where The Way Home Leads, So That Both Uses Meet It
+    local direction = Vector3.Normalize(FindWell(object:GetTeam()) - arena)
+    local place = arena + direction * ability:GetRange() + Vector3.Create(-direction.y, direction.x) * 120
+
+    Replace(object.levels, 'GetDelay', function() return 500 end)
+
+    for _, isHome in ipairs({ false, true }) do
+        local what = isHome and 'the way home' or 'a move to the enemy'
+
+        Put(own, arena)
+        Testing.Refresh(own.entityID)
+        Meet(enemies, { place })
+        Testing.ClearStates(enemy.entityID)
+        WaitSteps(2)
+
+        local use
+
+        for _, one in ipairs(Ask(own, ability)) do
+            if (Vector3.Distance2D(one.goal, enemy.hero:GetPosition()) > 50) == isHome then
+                use = use or one
+            end
+        end
+
+        Expect('whether there is ' .. what, use ~= nil, true)
+        Expect('whether ' .. what .. ' meets the enemy', FindHit(use, enemy.hero) > 0, true)
+        Expect('whether ' .. what .. ' does something to the hero itself', FindHit(use, own.hero) > 0, true)
+        Testing.ApplyState(enemy.entityID, 'State_Pet_Stealth', 5000)
+
+        local ending, reason = Play(own, use)
+
+        Expect('how ' .. what .. ' ends after the enemy has hidden', ending .. ' ' .. tostring(reason), isHome and 'done nil' or 'failed targetUnseen')
+        WaitSteps(20)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainPredatorBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5

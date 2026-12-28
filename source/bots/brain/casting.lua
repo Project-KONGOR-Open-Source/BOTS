@@ -31,6 +31,7 @@
 --
 -- Each Of The "hits" Is A Table With:
 --     unit            The Hero That Is Met
+--     typeName        Its Name, Which Can Still Be Told When The Unit Is Gone
 --     chance          How Likely That Is, From 0 To 1; Everything Below Is For The Case That It Happens
 --     damage          What It Takes From The Unit After Its Armour, As Far As That Is Known, With The Error Of The Level
 --     healing         How Much Health The Unit Gets
@@ -291,9 +292,11 @@ local function Complete(context, use)
     local act = context.typeName .. ' ' .. (firstPerson ~= nil and firstPerson.unit:GetTypeName() or use.way)
     local hits = shared.DescribeHits(plan, shape, use.met, levels.GetDamageError(act), doubts)
 
-    -- A Use On A Unit Is Meant For That One, And Any Other For All Whom It Meets
-    for _, one in ipairs(use.target == nil and hits or {}) do
-        insert(meant, one.unit)
+    -- A Use On A Unit Is Meant For That One, The Way Home For Nobody Else, And Any Other For All Whom It Meets Besides The Hero Itself
+    for _, one in ipairs((use.target ~= nil or use.isWayHome) and {} or hits) do
+        if one.unit ~= context.user then
+            insert(meant, one.unit)
+        end
     end
 
     for _, person in ipairs(#meant == 0 and use.people or {}) do
@@ -324,7 +327,7 @@ local function Complete(context, use)
         isNoticed = context.isNoticed,
         unread = context.unread,
         doubts = names,
-        making = { context = context, act = act, meant = meant, length = use.length, Aim = use.Aim }
+        making = { context = context, act = act, meant = meant, targetName = use.target ~= nil and use.target:GetTypeName() or nil, length = use.length, Aim = use.Aim }
     }
 end
 

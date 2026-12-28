@@ -422,7 +422,7 @@ function shared.DescribeHits(plan, shape, met, damageError, doubts)
 
     for _, one in ipairs(met) do
         local person, unit = one.person, one.person.unit
-        local hit = { unit = unit, chance = max(one.chance, one.harm), time = one.time, movement = person.course.kind, isGuess = person.isGuess, damage = 0, healing = 0, disables = {}, effects = {}, possible = {} }
+        local hit = { unit = unit, typeName = unit:GetTypeName(), chance = max(one.chance, one.harm), time = one.time, movement = person.course.kind, isGuess = person.isGuess, damage = 0, healing = 0, disables = {}, effects = {}, possible = {} }
         local parts, heldTime = {}, 0
         local deltaX, deltaY = person.course.x - shape.x, person.course.y - shape.y
 
