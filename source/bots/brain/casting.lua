@@ -20,7 +20,7 @@
 --     impactTime      When It Meets The First Of Those In "hits", On The Clock Of "HoN.GetGameTime", Or When It Takes Effect If It Meets Nobody
 --     hits            Whom It Meets, The Most Likely First And The Hero Itself Last
 --     cost            In Mana
---     goal            Where The Hero Is Afterwards, If The Use Moves It
+--     goal            Where The Hero Is Afterwards, If The Use Moves It, Or A Building Beside Which It Is Then
 --     summons         TRUE If Somebody Comes To Help, Whose Attacks Nobody Has Counted
 --     later           The Effects That Something Else Has To Set Off Soon After The Use, Such As The Next Attack, As "knowledge.lua" Tells Them; Nobody Knows Yet Whom They Meet
 --     isNoticed       Whether The Enemies See The Cast From Its Beginning, So That They Can Turn Away From It
@@ -148,12 +148,13 @@ local function Prepare(ability)
     context.plan, context.unread = shared.GetPlan(effects), unread
     context.isDual = dualTypes[GetAtLevel(attributes.actiontype, level)] == true
     context.scheme = reading.targets ~= nil and knowledge.shared.GetScheme(reading.targets) or nil
+    context.isForNoHero = context.scheme ~= nil and not (context.scheme.enemy or context.scheme.ally or context.scheme.self)
     context.isForHeroesOnly = (reading.targets or ''):find('heroes', 1, true) ~= nil
     context.isMagic, context.isPhysical = castType:find(' Magic ', 1, true) ~= nil, castType:find(' Physical ', 1, true) ~= nil
     context.ignoresInvulnerability = ability:GetIgnoreInvulnerable()
     context.range, context.rangeBuffer, context.minimumRange = ability:GetRange(), ability:GetRangeBuffer(), ability:GetMinRange()
     context.forcedRange = ability:GetForceMaxRange() and context.range or ability:GetForceRange()
-    context.isDeferred = GetAtLevel(attributes.deferchannelimpact, level) == 'true'
+    context.isChannelled, context.isDeferred = ability:GetIsChanneling(), ability:GetDeferChannelImpact()
     context.turns, context.needsSight = not ability:GetNoTurnToTarget(), ability:GetNeedVision()
 
     return context
@@ -318,7 +319,7 @@ local function Complete(context, use)
         position = use.position,
         direction = use.direction,
         isOff = use.isOff,
-        impactTime = hits[1] ~= nil and hits[1].time or shape.time,
+        impactTime = hits[1] ~= nil and hits[1].time or shape.time + plan.moveDelay,
         hits = hits,
         cost = use.isOff and ability:GetToggleOffManaCost() or ability:GetManaCost(),
         goal = plan.moves and not use.isOff and Vector3.Create(shape.aimX, shape.aimY) or nil,
@@ -339,9 +340,9 @@ function casting.FindUses(ability)
         return {}, reason
     end
 
-    local plan, scheme = context.plan, context.scheme
+    local plan = context.plan
 
-    if context.way == 'unit' and scheme ~= nil and not (scheme.enemy or scheme.ally or scheme.self) then
+    if context.way == 'unit' and context.isForNoHero then
         return {}, 'notForHeroes'
     elseif #plan.effects == 0 and #plan.later == 0 and not plan.moves and not plan.summons then
         return {}, plan.hasTriggers and 'notByUse' or 'noKnownEffect'

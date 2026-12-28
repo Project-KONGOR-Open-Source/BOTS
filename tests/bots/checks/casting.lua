@@ -1159,3 +1159,104 @@ function checks.An_Ally_Is_Helped()
     Expect('whether the ability is offered on the ally', isOnAlly, true)
     Expect('whether the ability is offered on the enemy', isOnEnemy, true)
 end
+
+-- Gives The Hero An Item, And Returns It Once It Can Be Used; Some Come With A Cooldown That They Share With Others
+local function FindGivenItem(own, itemName)
+    Testing.GiveItem(own.entityID, itemName)
+    WaitSteps(1)
+    Testing.Refresh(own.entityID)
+
+    return WaitFor(itemName .. ' to be ready', 60, function()
+        return own.Run(function()
+            for _, item in pairs(own.hero:GetInventory()) do
+                if item:GetTypeName() == itemName then
+                    return item:CanActivate() and item
+                end
+            end
+
+            return false
+        end)
+    end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.An_Item_Is_Used_Like_An_Ability()
+    local own, enemies = Begin('Hero_Frosty')
+
+    -- On An Enemy, At A Place, On The Hero Itself, And With Its Last Charge, Which Takes It Away
+    for _, names in ipairs({ { 'Item_Nuke', 'unit' }, { 'Item_PortalKey', 'position' }, { 'Item_Immunity', 'self' }, { 'Item_HealthPotion', 'unit' } }) do
+        local itemName, way = unpack(names)
+
+        Put(own, arena)
+        Testing.ClearStates(own.entityID)
+        Testing.Refresh(own.entityID)
+        Meet(enemies, { At(400, 0) })
+
+        local item, GetLoss = FindGivenItem(own, itemName), WatchHealth({ enemies[1] })
+
+        if itemName == 'Item_HealthPotion' then
+            Testing.DamageEntity(own.entityID, own.hero:GetMaxHealth() / 2)
+            WaitSteps(1)
+        end
+
+        local uses, reason = Ask(own, item)
+
+        Expect('why there is no use of ' .. itemName, reason, nil)
+        Expect('how ' .. itemName .. ' is used', uses[1].way, way)
+        Expect('how ' .. itemName .. ' ended', Play(own, uses[1]), 'done')
+        WaitSteps(20)
+        enemies[1].Do = nil
+
+        if itemName == 'Item_Nuke' then
+            local _, loss = GetLoss(enemies[1])
+
+            ExpectWithin('how much more than foretold ' .. itemName .. ' takes', loss - uses[1].hits[1].damage, -3, 3)
+        elseif itemName == 'Item_PortalKey' then
+            ExpectWithin('how far from its goal the hero is after ' .. itemName, Vector3.Distance2D(own.hero:GetPosition(), uses[1].goal), 0, 60)
+        elseif itemName == 'Item_Immunity' then
+            Expect('whether ' .. itemName .. ' protects the hero', own.hero:IsMagicImmune(), true)
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Teleport_Home_Is_Followed_To_Its_End()
+    local own, enemies = Begin('Hero_Frosty')
+    local well = FindWell(object:GetTeam())
+
+    for reason, Happen in pairs({ done = function() end, stunned = function() Testing.Stun(own.entityID, 500) end, channelEnded = function() object:Order(own.hero, 'Stop') end }) do
+        Put(own, arena)
+        Testing.Refresh(own.entityID)
+        Meet(enemies, { At(600, 0) })
+
+        local item = FindGivenItem(own, 'Item_HomecomingStone')
+        local uses = Ask(own, item)
+
+        -- It Only Goes To Buildings Of The Team, So There Is Nothing To Aim At An Enemy
+        Expect('how many ways a teleport has', #uses, 1)
+        ExpectWithin('how far from the well a teleport is said to end', Vector3.Distance2D(uses[1].goal, well), 0, 400)
+
+        local arrival, lastSay
+        local ending, why = Play(own, uses[1], function(step, state)
+            if step == 30 then
+                Happen()
+            end
+
+            if state == 'casting' then
+                lastSay = HoN.GetGameTime()
+            end
+
+            arrival = arrival or Vector3.Distance2D(own.hero:GetPosition(), well) < 400 and HoN.GetGameTime()
+        end)
+
+        Expect('how a teleport ends that is ' .. reason, ending .. ' ' .. tostring(why), reason == 'done' and 'done nil' or 'failed ' .. reason)
+
+        if reason == 'done' then
+            Expect('whether the hero is at the well when the bot takes it for done', arrival ~= nil, true)
+            ExpectWithin('how much later than foretold the hero arrives', arrival - uses[1].impactTime, 0, 100)
+            ExpectWithin('how long after the arrival the bot takes the hero for busy', lastSay - arrival, -100, 50)
+        end
+
+        WaitSteps(20)
+    end
+end

@@ -49,7 +49,7 @@ function shared.GetPlan(effects)
 
     local groups = {}
 
-    plan = { groups = {}, effects = {}, later = {}, isForTarget = false, moves = false, summons = false, hasTriggers = false }
+    plan = { groups = {}, effects = {}, later = {}, isForTarget = false, moves = false, moveDelay = 0, summons = false, hasTriggers = false }
     plans[effects] = plan
 
     for _, effect in ipairs(effects) do
@@ -87,7 +87,7 @@ function shared.GetPlan(effects)
 
             table.insert(plan.effects, { effect = effect, group = group })
         elseif effect.kind == 'move' and effect.condition == nil then
-            plan.moves = true
+            plan.moves, plan.moveDelay = true, effect.delay
         elseif effect.kind == 'summon' then
             plan.summons = true
         end

@@ -345,7 +345,12 @@ function finders.unitAndLine(context, uses)
 end
 
 function finders.position(context, uses)
-    FindAims(context, uses)
+    -- What Only Goes To Buildings Has Nothing To Do With Where The Heroes Are
+    local isForBuildings = context.plan.moves and context.isForNoHero
+
+    if not isForBuildings then
+        FindAims(context, uses)
+    end
 
     -- Whatever Moves The Hero Can Also Bring It Away
     local well = context.plan.moves and object.health.GetWell()
@@ -357,7 +362,7 @@ function finders.position(context, uses)
 
         local x, y = Aim(context)
 
-        if HoN.IsWalkable(Vector3.Create(x, y)) then
+        if isForBuildings or HoN.IsWalkable(Vector3.Create(x, y)) then
             AddUse(context, uses, MakeShape(context, x, y), { way = 'position', position = Vector3.Create(x, y), people = {}, Aim = Aim, isWayHome = true })
         end
     end

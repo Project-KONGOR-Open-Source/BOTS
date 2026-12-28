@@ -212,21 +212,30 @@ local function GetReasonOfEnd(activity)
     return activity ~= nil and activity ~= 'Ability' and not idleTypes[activity] and 'otherOrder' or nil
 end
 
+-- Returns Whether Channelling That Is Over Has Come To Its End; Some Items Do Not Say How Long That Takes, And Those That Move The Hero Show It By Where It Is
+local function IsChannelComplete(use, now)
+    local context, time = use.making.context, use.ability:IsValid() and use.ability:GetChannelTime() or 0
+
+    if time > 0 then
+        -- The Game Counts The Step Of The Effect And That Of The End
+        return now - use.making.effectTime + 2 * stepLength >= time
+    end
+
+    local position = context.user:GetPosition()
+
+    return use.goal == nil or Vector3.Distance2D(position, use.goal) < Vector3.Distance2D(position, Vector3.Create(context.x, context.y))
+end
+
 -- Follows A Use That Has Taken Effect To The End Of Its Channelling
 local function WatchChannel(use, now)
     local making = use.making
-    local context, ability = making.context, use.ability
-    local user = context.user
-    local time = ability:IsValid() and ability:GetIsChanneling() and not context.isDeferred and ability:GetChannelTime() or 0
+    local context, user = making.context, making.context.user
 
-    if time <= 0 then
+    if not context.isChannelled or context.isDeferred then
         return Finish(use, 'done')
-    elseif user:IsAlive() and (user:IsChanneling() or now == making.effectTime) then
+    elseif user:IsAlive() and (user:IsChanneling() or now - making.effectTime <= stepLength) then
         return 'casting'
-    end
-
-    -- The Game Counts The Step Of The Effect And That Of The End
-    if now - making.effectTime + 2 * stepLength >= time then
+    elseif IsChannelComplete(use, now) then
         return Finish(use, 'done')
     end
 
