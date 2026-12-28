@@ -1087,7 +1087,7 @@ function checks.Hits_Of_The_Bot_Change_What_Others_Do()
     Testing.Stun(attackerID, 10000)
     coroutine.yield()
     Expect('whether the attacker is stunned', attacker:IsStunned(), true)
-    forecast.Update()
+    forecast.Look()
 
     deathTime = HoN.GetGameTime() + 1000
     future = forecast.TryHits { { target = first, time = deathTime, lowest = 1000, highest = 1000 } }
