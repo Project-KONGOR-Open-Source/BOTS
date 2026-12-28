@@ -44,6 +44,9 @@ local function SendToArena(player)
 
             Testing.Kill(heroID)
             coroutine.yield()
+
+            -- The Creeps Of Earlier Checks Have Made The Hero Stronger
+            Testing.ResetExperience(heroID)
             Testing.RespawnHero(heroID)
 
             if bot == player then
