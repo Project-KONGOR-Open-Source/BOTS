@@ -8,6 +8,9 @@ local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checki
 
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
 
+-- What A Bot Has Decided Often Of Late Is Told Only Once It Has Settled, So It Has To Decide Nothing New For This Long Before A Check Reads What It Tells, In Milliseconds
+local settlingTime = 6000
+
 local function DoNothing()
 end
 
@@ -88,7 +91,12 @@ local function SendToArena(player)
     Replace(player.map, 'GetCreepMeeting', function() return Vector3.Create(arena.x, arena.y) end)
 
     -- A Hero That Carries Nothing Heals Only At Home
-    return ResetHeroes { player = player, position = arena, items = {} }
+    local hero, heroID = ResetHeroes { player = player, position = arena, items = {} }
+    local deadline = HoN.GetGameTime() + settlingTime
+
+    WaitFor('the bot to tell each change of its decisions at once again', 10, function() return HoN.GetGameTime() >= deadline end)
+
+    return hero, heroID
 end
 
 local function IsDead(unit)
