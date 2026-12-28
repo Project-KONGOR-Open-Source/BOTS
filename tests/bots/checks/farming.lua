@@ -217,6 +217,15 @@ local function WeakenEnemies(hero, creep)
     return damage
 end
 
+-- Has This Bot Plan Nothing Until The Function Is Called That This One Returns, Since It Can See A Creep Before The Check Does, And Asks Only Once What The Creep Is Worth
+local function HoldPlan()
+    local Plan = object.farming.Plan
+
+    Replace(object.farming, 'Plan', function() return {} end)
+
+    return function() Replace(object.farming, 'Plan', Plan) end
+end
+
 -- Has The Hero Of This Bot Begin A Swing At The First Of Several Ranged Creeps That Are Worth This Much, And Returns Them, With The Numbers By Which "Testing" Knows Them, The Healths That The Check Chooses, And A Health That One Hit Takes
 local function BeginSwing(worths)
     local hero = SendToArena(object)
@@ -224,20 +233,20 @@ local function BeginSwing(worths)
 
     ControlHealth(healths)
     Replace(object.brain, 'Act', function() end)
-
-    -- The Bot Can See A Creep Before The Check Does
-    Replace(object.attack, 'GetBounty', function(creep) return 0, worthsByCreep[creep] or 0 end)
+    Replace(object.attack, 'GetBounty', function(creep) return 0, worthsByCreep[creep] end)
 
     for index = 0, #worths - 1 do
         table.insert(descriptions, { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * (200 + index % 5 * 80) + north * (math.floor(index / 5) * 80 - 160) })
     end
 
+    local LetPlan = HoldPlan()
     local creeps, entityIDs = SpawnCreeps(descriptions)
 
     for index, creep in ipairs(creeps) do
         worthsByCreep[creep] = worths[index]
     end
 
+    LetPlan()
     object:OrderEntity(hero, 'Attack', creeps[1])
     WaitFor('the swing', 5, function() return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creeps[1] end)
 
@@ -628,9 +637,7 @@ function checks.Shot_That_Can_Miss_Is_Worth_Less()
 
     ControlHealth(healths)
     Replace(object.brain, 'Act', function() end)
-
-    -- The Bot Can See A Creep Before The Check Does
-    Replace(object.attack, 'GetBounty', function(creep) return 0, worths[creep] or 0 end)
+    Replace(object.attack, 'GetBounty', function(creep) return 0, worths[creep] end)
     Testing.SetPosition(Testing.GetPlayerHeroIndex(object:GetPlayerID()), riverbed.x, riverbed.y)
 
     -- From Below, The Bot Sees The Hill Only Through A Courier In The Air
@@ -638,6 +645,8 @@ function checks.Shot_That_Can_Miss_Is_Worth_Less()
 
     -- The Hero Can Take Only One Of Two Creeps, And The One Above Needs One Hit In The First Case, And Two In The Second One, Either Of Which Can Miss
     for _, hitCount in ipairs { 1, 2 } do
+        local LetPlan = HoldPlan()
+
         local creeps, entityIDs = SpawnCreeps {
             { team = GetEnemyTeam(), kind = 'Ranged', position = hilltop },
             { team = GetEnemyTeam(), kind = 'Ranged', position = riverbed + east * 350 }
@@ -653,6 +662,7 @@ function checks.Shot_That_Can_Miss_Is_Worth_Less()
         worths[creepAbove], worths[creepBeside] = 100, hitCount == 1 and 100 * hitShare + 5 or 50 * (hitShare + hitShare ^ 2) - 10
         healths[creepAbove] = DieIn(hitCount == 1 and 1300 or 3200, damage * (hitCount - 0.2))
         healths[creepBeside] = DieIn(1300, damage * 0.8)
+        LetPlan()
         coroutine.yield()
         Expect('whether a swing is planned', #object.brain.plan > 0, true)
         Expect('whether it is at the creep beside the hero, when the one above needs ' .. hitCount .. ' hits', object.brain.plan[1].target == creepBeside, true)
