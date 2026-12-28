@@ -318,7 +318,13 @@ function checks.Hits_Of_Creeps_Are_Worked_Out()
                 attacker, attackerID = SpawnCreep(team, kind, arena + east * distance)
             end
 
-            Testing.OrderAttack(attackerID, targetID)
+            -- An Order To Attack Is Dropped While The Team Of The Attacker Does Not See The Target Yet
+            WaitFor('the creep to attack', 5, function()
+                Testing.OrderAttack(attackerID, targetID)
+
+                return attacker:GetAttackTarget() == target
+            end)
+
             CheckHits(attacker:GetTypeName(), attacker, target, targetID, 6)
             Delete(attackerID, targetID)
         end
