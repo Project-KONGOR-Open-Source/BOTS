@@ -210,7 +210,10 @@ local function IsChannelling(use)
     if not isChannelling or not making.context.isChannelled then
         return false
     elseif ability:IsValid() and ability.GetActiveChannelTime ~= nil and ability:GetChannelTime() > 0 then
-        return ability:GetActiveChannelTime() > 0
+        -- The Hero Only Stops In The Step After The Time Is Over, In Which An Effect That Waits For The End Comes
+        making.isChannelling = ability:GetActiveChannelTime() > 0 or making.isChannelling == true and not IsReplaced(use)
+
+        return making.isChannelling
     end
 
     return not making.wasChannelling and not IsReplaced(use)
