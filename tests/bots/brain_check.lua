@@ -132,6 +132,7 @@ local function ClearMap()
     -- In A Match That Begins While No Waves Come, None Ever Comes, Not Even For The Checks After This One
     WaitFor('the match to begin', 180, function() return HoN.GetMatchTime() > 0 end)
     ReplaceSetting('sv_spawnCreeps', 'false')
+    ReplaceSetting('g_spawnNeutrals', 'false')
     Testing.KillCreeps()
     Testing.KillNeutrals()
 
