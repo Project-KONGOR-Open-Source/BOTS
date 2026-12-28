@@ -47,9 +47,20 @@ function Get-Check {
 
         # The Empty Line That Is Added Shows A "Match" Comment At The End Of The File To Belong To No Check
         foreach ($line in @(Get-Content -LiteralPath $file.FullName) + '') {
-            if ($line -match '^\s*--\s*Match(?: (?<part>From Its Beginning|At Its End))?:\s*(?<settings>.*)') {
+            if ($line -match '^\s*--\s*Match(?: (?<part>From Its Beginning|At Its End))?:\s*(?<settings>\w+:.*)') {
                 # Settings That Differ Only In Their Spaces Are Those Of The Same Match
-                $matchSettings[$Matches['settings'].Trim() -replace '\s+', ' '] = "$($Matches['part'])"
+                $settings = $Matches['settings'].Trim() -replace '\s+', ' '
+
+                if ($matchSettings.Contains($settings)) {
+                    throw "Two ""Match"" Comments Above One Check In ""$($file.Name)"" Name The Same Match: ""$settings"""
+                }
+
+                $matchSettings[$settings] = "$($Matches['part'])"
+            }
+
+            # Otherwise The Check Would Run In The Usual Match, And Nobody Would Notice
+            elseif ($line -match '^\s*--\s*Match\b.*(?:\bmap:|:\s*$)') {
+                throw "A ""Match"" Comment In ""$($file.Name)"" Is Not Written Like ""Match:"", ""Match From Its Beginning:"", Or ""Match At Its End:"" With The Settings Behind It: ""$($line.Trim())"""
             }
 
             elseif ($line -cmatch '^function checks\.(\w+)\(') {
