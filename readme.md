@@ -129,10 +129,11 @@ Each `Match` comment above a check holds the settings of a match in which the ch
 
 A check may use `Testing`, which moves, kills, and creates units. The brain may not.
 
-Two checks read files instead of playing a match. They run before all other checks, and with `-Check` only when you name them:
+Three checks read files instead of playing a match. They run before all other checks, and with `-Check` only when you name them:
 
 - **`No_Other_File_Knows_A_Level`** fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means.
 - **`No_Other_File_Reads_The_Journal`** fails when a file of the brain does more with the journal than to tell it something, so that no bot goes by what is written down about it.
+- **`No_Other_File_Gives_An_Order`** fails when a file of the brain other than `orders.lua` gives the hero an order itself, so that whoever waits for an order to be carried out can tell whether another has come since.
 
 ## Finding Out Why A Bot Did Something
 

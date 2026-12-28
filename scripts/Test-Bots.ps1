@@ -112,6 +112,21 @@ function Get-JournalProblem {
     }
 }
 
+# Returns Where A File Of The Brain Gives The Hero An Order Itself, Since "orders.lua" Has To Count Every One For Whoever Waits For An Order To Be Carried Out
+function Get-OrderProblem {
+    foreach ($file in Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua' | Where-Object Name -NE 'orders.lua') {
+        $lineNumber = 0
+
+        foreach ($line in Get-Content -LiteralPath $file.FullName) {
+            $lineNumber++
+
+            if ($line -cmatch ':Order\w*\(') {
+                "$($file.Name):${lineNumber}: only ""orders.lua"" may give the hero an order"
+            }
+        }
+    }
+}
+
 # Returns What The Checks Of A Match Reported, And What Else Went Wrong In It, Or Nothing While The Match Has To Go On
 function Get-MatchResult {
     param([object] $Server)
@@ -167,7 +182,7 @@ if ($ScenePath) {
 }
 
 # These Checks Read Files Instead Of Playing A Match, Since A Script In A Match Cannot List A Folder
-$fileChecks = [ordered] @{ No_Other_File_Knows_A_Level = 'Get-LevelProblem'; No_Other_File_Reads_The_Journal = 'Get-JournalProblem' }
+$fileChecks = [ordered] @{ No_Other_File_Knows_A_Level = 'Get-LevelProblem'; No_Other_File_Reads_The_Journal = 'Get-JournalProblem'; No_Other_File_Gives_An_Order = 'Get-OrderProblem' }
 $chosenFileChecks = @($fileChecks.Keys | Where-Object { -not $Check -or $_ -eq $Check })
 
 if (-not $chosenChecks -and -not $chosenFileChecks) {
