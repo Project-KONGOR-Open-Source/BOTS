@@ -1281,9 +1281,17 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Hero_Plans_Anew_Once_An_Enemy_Hero_Has_Struck()
     local hero = SendToArena(object)
+
+    -- The Hero Would Walk Away From One That Has Struck It Before
+    Replace(object.brain, 'Act', function() end)
+    Testing.OrderHold(Testing.GetPlayerHeroIndex(object:GetPlayerID()))
+
     local enemy, enemyID = BringEnemy(arena + east * 500)
-    local CountPlans = PlanOnlyWithReason()
     local enemyHero = enemy:GetHeroUnit()
+
+    WaitFor('the enemy hero to be ready again', 5, function() return enemyHero:GetAttackTiming().readyTime == nil end)
+
+    local CountPlans = PlanOnlyWithReason()
 
     CountPlans(4)
     Expect('how often the hero plans while the enemy hero stands ready', CountPlans(20), 0)

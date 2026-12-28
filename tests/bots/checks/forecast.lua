@@ -105,6 +105,13 @@ local function IsSwinging(unit)
     return timing ~= nil and timing.impactTime ~= nil
 end
 
+-- Tells Whether A Unit Can Begin A Swing At Once
+local function IsReady(unit)
+    local timing = unit:GetAttackTiming()
+
+    return timing == nil or timing.impactTime == nil and timing.readyTime == nil
+end
+
 -- Lets A Unit Attack Another One, And Waits Until It Swings; Its Team May Not See The Other One Yet When Both Have Just Been Put There, And Then The Order Comes To Nothing
 local function StartAttackOnceSeen(attacker, attackerID, targetID)
     WaitFor('the swing', 5, function()
@@ -1419,6 +1426,9 @@ function checks.Hero_Who_Attacks_A_Hero_May_Stop_Or_Go_On_Whatever_The_Other_One
         PutHero(enemy, arena + Vector3.Create(400, 200))
 
         local enemyHero = WaitForEnemyHero()
+
+        -- Else One Of Them Swings Later, And The Two Never Swing At The Same Time
+        WaitFor('both heroes to be ready', 5, function() return IsReady(hero) and IsReady(enemyHero) end)
 
         -- The Enemy Hero Attacks The Same Creep, And The Own Hero Has The Ranged Creep Turn To It
         Testing.OrderAttack(heroID, enemyID)
