@@ -161,14 +161,14 @@ function Get-Field {
 function ConvertTo-Row {
     param([string] $Text, [string] $Name)
 
-    $values = $Text -split '[,/]'
+    $values, $index = ($Text -split '[,/]'), 0
     $row = [ordered] @{}
 
-    for ($index = 0; $index -lt $valueNames[$Name].Count; $index++) {
-        $row[$valueNames[$Name][$index]] = $values[$index]
+    foreach ($valueName in $valueNames[$Name]) {
+        $row[$valueName] = $values[$index++]
     }
 
-    return [pscustomobject] $row
+    return $row
 }
 
 # Returns The Rows Behind A Name In The Text Of A Decision, Each With Its Values By Their Names
@@ -186,7 +186,11 @@ function Get-Rows {
 function Get-Row {
     param([string] $Text, [string] $Name)
 
-    return Get-Rows -Text $Text -Name $Name | Select-Object -First 1
+    foreach ($row in (Get-Field -Text $Text -Name $Name) -split ';') {
+        if ($row) {
+            return ConvertTo-Row -Text $row -Name $Name
+        }
+    }
 }
 
 # Returns The Items In A Decision About Them, Each With Its Name And Its Charges
@@ -385,8 +389,13 @@ function Get-NumberRow {
 
     $row = Get-Row -Text $Text -Name $Name
 
-    foreach ($value in $row.PSObject.Properties) {
-        $value.Value = [int] $value.Value
+    if (-not $row) {
+        return
+    }
+
+    # Nobody Can Change A Table While Going Through It
+    foreach ($valueName in @($row.Keys)) {
+        $row[$valueName] = [int] $row[$valueName]
     }
 
     return $row
