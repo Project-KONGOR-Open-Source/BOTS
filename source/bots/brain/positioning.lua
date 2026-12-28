@@ -75,7 +75,7 @@ local walkers = {}
 -- How Many Units Attacked The Hero At The Last Look, How Many Looks There Were, And When Somebody Who Can Walk Has Attacked It Last
 local attackerCount, lookCount, chasedTime = 0, 0, -huge
 
--- When Each Of Them Has Done So, Or Has Come After The Hero, As Long As Anybody Still Knows The Unit
+-- When Each Unit Has Last Attacked The Hero Or Come After It, As Long As Anybody Still Knows The Unit
 local pursuitTimes = setmetatable({}, { __mode = 'k' })
 
 -- The Place That Was Chosen Last, For Which Act The Hero Misjudges It, Where It Goes Because Of That, And Whether It Dies Wherever It Stands
