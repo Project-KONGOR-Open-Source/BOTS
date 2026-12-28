@@ -47,3 +47,4 @@ DECISION time:136100 player:0 hero:"Hero_Frosty" mistake creep#216 of:Creep_Hell
 DECISION time:137100 player:0 hero:"Hero_Frosty" mistake creep#217 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:home hit:none late:500
 DECISION time:138100 player:0 hero:"Hero_Frosty" mistake creep#218 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:prepare hit:none late:700
 DECISION time:139100 player:0 hero:"Hero_Frosty" mistake creep#219 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:later hit:none late:900
+DECISION time:140100 player:0 hero:"Hero_Frosty" mistake creep#220 of:Creep_HellbourneMelee at:1000,1000 worth:107 hit:none late:900 missing:150

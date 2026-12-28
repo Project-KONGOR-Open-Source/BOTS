@@ -48,3 +48,4 @@
 2:17  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It was going home, and left the creeps alone.
 2:18  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It meant to wound the creep first, and the hit that was to take it would have landed 0.80 seconds later.
 2:19  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had not begun its swing yet, and its own hit would have landed 1.00 seconds later. It meant to hit another creep before this one.
+2:20  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had not begun a swing at it, and this log does not tell whether it still meant to.

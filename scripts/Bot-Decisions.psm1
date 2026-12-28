@@ -23,6 +23,7 @@ $lossReasons = @{
     prepare     = @{ Sentence = 'It meant to wound the creep first, and the hit that was to take it {0}.'; Cause = 'while the bot still had to wound it' }
     walking     = @{ Sentence = 'It still had to come {2} units closer, {1}.'; Cause = 'while the bot still had to walk to it' }
     waiting     = @{ Sentence = 'It had not begun its swing yet, {1}.'; Cause = 'before the bot began its swing' }
+    unplanned   = @{ Sentence = 'It had not begun a swing at it, and this log does not tell whether it still meant to.'; Cause = 'before the bot began a swing at it, and the log does not tell whether it still meant to' }
 
     # What The Brain Had Found Against The Creep When The Bot Gave It Up
     home        = @{ Sentence = 'It was going home, and left the creeps alone.'; Cause = 'after the bot had decided to go home' }
@@ -822,6 +823,7 @@ function Get-Loss {
 
     # The First Of These That Holds Is What Somebody Would Have To Change
     $reason = $isGivenUp ? ($lossReasons.ContainsKey($obstacle) ? $obstacle : 'untold')
+        : $hit -eq 'none' -and -not $plan ? 'unplanned'
         : $delay -gt 0 -and $late -gt 0 -and $late -le $delay ? 'level'
         : $hit -in 'flying', 'begun' ? $hit
         : $plan -eq 'prepare' ? $plan
@@ -1091,8 +1093,8 @@ function Get-Mistakes {
                 $taker = @{ enemy = 'an enemy hero took it'; denier = 'an enemy hero denied it'; teammate = 'a teammate took it'; tower = 'a tower took it'; creeps = 'other creeps took it'; unknown = 'it died' }[$loss.Taker]
                 $row.Kind = $loss.Taker -eq 'teammate' ? 'teammate' : 'creep'
                 $row.Cause = "$taker $($lossReasons[$loss.Reason].Cause)"
-                # A Hit That Was Given Up Would Not Have Come At All
-                $row.Late = $loss.IsGivenUp ? $null : [Math]::Max(0, $loss.Late)
+                # A Hit That Was Given Up, Or May Have Been, Would Not Have Come At All
+                $row.Late = $loss.IsGivenUp -or $loss.Reason -eq 'unplanned' ? $null : [Math]::Max(0, $loss.Late)
                 $row.Before = $intentions["$($loss.Plan)"] ?? 'something that the log does not tell'
             }
 
