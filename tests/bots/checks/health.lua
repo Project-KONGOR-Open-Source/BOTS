@@ -101,13 +101,16 @@ local function FindTower(place)
     return nearest
 end
 
-local function GetNearestTree(position)
+local function GetNearestTree(position, exceptedTree)
     local nearest, nearestDistance = nil, math.huge
+
+    -- An Earlier Check Can Have Used Up The Trees Nearby
+    Testing.SpawnTrees()
 
     for _, tree in pairs(HoN.GetTreesInRadius(position, 3000)) do
         local distance = Vector3.Distance2D(tree:GetPosition(), position)
 
-        if distance < nearestDistance then
+        if distance < nearestDistance and tree ~= exceptedTree then
             nearest, nearestDistance = tree, distance
         end
     end
@@ -456,7 +459,8 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Tree_Out_Of_Reach_Is_Given_Up()
-    local tree = GetNearestTree(arena)
+    -- The Bot Never Tries This Tree Again, And Other Checks Need The Nearest One
+    local tree = GetNearestTree(arena, GetNearestTree(arena))
     local hero, heroID = PutHero(tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * 450, { 'Item_RunesOfTheBlight' })
 
     local function IsUsingItem()
