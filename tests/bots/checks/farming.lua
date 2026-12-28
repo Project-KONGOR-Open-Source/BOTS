@@ -27,6 +27,9 @@ local attackerGroups = {
     { 'Melee', 'Melee', 'Melee', 'Ranged' }
 }
 
+-- Longer Than Any Hero Needs From One Swing To The Next, In Milliseconds
+local strikingInterval = 2000
+
 local function GetEnemyTeam()
     return object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
 end
@@ -40,10 +43,18 @@ local function SendToArena(player)
 
     for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
         for _, bot in ipairs(GetBots(team)) do
-            local heroID = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
+            Testing.Kill(Testing.GetPlayerHeroIndex(bot:GetPlayerID()))
+        end
+    end
 
-            Testing.Kill(heroID)
-            coroutine.yield()
+    local deathTime = HoN.GetGameTime()
+
+    -- A Hero That Has Struck In An Earlier Check Has To Wait For Its Next Swing, And For As Long, A Bot That Does Not See It Expects That Swing, And Keeps Away
+    WaitFor('the strikes of earlier checks to be forgotten', 5, function() return HoN.GetGameTime() >= deathTime + strikingInterval end)
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        for _, bot in ipairs(GetBots(team)) do
+            local heroID = Testing.GetPlayerHeroIndex(bot:GetPlayerID())
 
             -- The Creeps Of Earlier Checks Have Made The Hero Stronger
             Testing.ResetExperience(heroID)
@@ -1288,17 +1299,9 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Hero_Plans_Anew_Once_An_Enemy_Hero_Has_Struck()
     local hero = SendToArena(object)
-
-    -- The Hero Would Walk Away From One That Has Struck It Before
-    Replace(object.brain, 'Act', function() end)
-    Testing.OrderHold(Testing.GetPlayerHeroIndex(object:GetPlayerID()))
-
     local enemy, enemyID = BringEnemy(arena + east * 500)
-    local enemyHero = enemy:GetHeroUnit()
-
-    WaitFor('the enemy hero to be ready again', 5, function() return enemyHero:GetAttackTiming().readyTime == nil end)
-
     local CountPlans = PlanOnlyWithReason()
+    local enemyHero = enemy:GetHeroUnit()
 
     CountPlans(4)
     Expect('how often the hero plans while the enemy hero stands ready', CountPlans(20), 0)
