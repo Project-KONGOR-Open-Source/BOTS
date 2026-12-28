@@ -197,7 +197,7 @@ local function IsReplaced(use)
     return orders.count ~= use.making.order
 end
 
--- Returns Whether The Hero Channels This Very Use: Every Order Breaks Off What Was Channelled Before, But The Next Channel Can Follow Without A Step Between
+-- Returns Whether The Hero Channels This Very Use: Every Order That Counts Breaks Off What Was Channelled Before, But The Next Channel Can Follow Without A Step Between
 local function IsChannelling(use)
     local context = use.making.context
 

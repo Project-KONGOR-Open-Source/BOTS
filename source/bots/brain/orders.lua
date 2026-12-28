@@ -6,9 +6,11 @@ object.orders = { count = 0 }
 
 local orders = object.orders
 
--- Gives An Order By The Function Of The Bot With This Name, And Counts It In "count"
-function orders.Give(name, ...)
-    orders.count = orders.count + 1
+-- Gives An Order By The Function Of The Bot With This Name, And Counts It In "count"; A Switch Does Not Count, Because It Leaves Alone What The Hero Does
+function orders.Give(name, target, ...)
+    if name ~= 'OrderAbility' and name ~= 'OrderItem' or object.knowledge.GetUse(target) ~= 'toggle' then
+        orders.count = orders.count + 1
+    end
 
-    return object[name](object, ...)
+    return object[name](object, target, ...)
 end

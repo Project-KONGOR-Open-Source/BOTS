@@ -1337,6 +1337,30 @@ function checks.A_Use_Breaks_Off_What_The_Hero_Channels()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Switch_Leaves_Alone_What_The_Hero_Does()
+    local own, enemies = Begin('Hero_Devourer')
+    local switch = FindAbility(own, 'Ability_Devourer2')
+
+    for _, name in ipairs({ 'Ability_Devourer4', 'Item_HomecomingStone' }) do
+        Put(own, arena)
+
+        local ability = name:find('^Item') and FindGivenItem(own, name) or FindAbility(own, name)
+
+        Meet(enemies, { At(150, 0) })
+
+        local wasOn = switch:IsAutoCasting()
+        local ending, reason = Follow(own, StartUse(own, ability), function(step)
+            if step == 20 then
+                object.orders.Give('OrderAbility', switch)
+            end
+        end)
+
+        Expect('how the use of ' .. name .. ' ends when something is switched meanwhile', ending .. ' ' .. tostring(reason), 'done nil')
+        Expect('whether it was switched during ' .. name, switch:IsAutoCasting(), not wasOn)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.What_Works_Under_A_Stun_Is_Offered()
     local own, enemies = Begin('Hero_Berzerker')
     local ability = FindAbility(own, 'Ability_Berzerker4')
