@@ -1,9 +1,12 @@
 Deaths: 1
-    1: killed by heroes after it had decided to go home, but could not move for most or all of the time left
+    1: after the bot had decided to go home, but could not move for most or all of the time left
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of The Last Three: 1 of 1
         What They Had Decided Before: going home with less than a quarter of its health left (once)
         When: Magmus (Legion) At 9:37
 Creeps That The Bots Meant To Take And Lost: 1
-    1: other creeps took it after the bot had seen that its own hit would come too late
+    1: after the bot had seen that its own hit would come too late
+        Taken By: other creeps (once)
         What They Had Decided Before: hitting another creep (once)
         When: Magmus (Legion) At 9:15
 Creeps That A Teammate Took Instead: 6
