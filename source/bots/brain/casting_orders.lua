@@ -290,7 +290,25 @@ end
 local function Watch(use, now)
     local making = use.making
     local context = making.context
-    local user, isChannelling = context.user, IsChannelling(use)
+    local user = context.user
+    local activity, isWindingUp, isTooLate = nil, false, false
+
+    if user:IsAlive() then
+        activity, isWindingUp, isTooLate = GetActivity(user)
+    end
+
+    if making.waits then
+        -- What The Hero Was Winding Up Before The Order Takes Effect At The End Of That, And May Begin A Cooldown That Both Share
+        if not making.wasTooLate and use.ability:IsValid() then
+            making.hadCooldown = shared.GetCooldown(use.ability) > 0
+        end
+
+        -- The Game Only Begins With This Use When The Hero Is Through With That
+        making.waits = isTooLate or isWindingUp and not making.wasTooLate
+        making.wasTooLate = isTooLate
+    end
+
+    local isChannelling = IsChannelling(use)
 
     if making.effectTime == nil and HasTakenEffect(use, isChannelling) then
         making.effectTime = now
@@ -303,11 +321,6 @@ local function Watch(use, now)
     end
 
     local obstacle = shared.FindObstacle(context)
-    local activity, isWindingUp, isTooLate = nil, false, false
-
-    if user:IsAlive() then
-        activity, isWindingUp, isTooLate = GetActivity(user)
-    end
 
     if IsReplaced(use) or obstacle == 'forced' then
         -- A Wind-Up, Of Which The Turn Is A Part, Goes On After Another Order And Still Takes Effect; What The Hero Winds Up Later Is Something Else
@@ -317,10 +330,6 @@ local function Watch(use, now)
 
         return Finish(use, 'failed', obstacle == 'forced' and obstacle or not user:IsAlive() and 'dead' or 'otherOrder')
     end
-
-    -- The Game Only Begins With It When The Hero Is Through With What It Was Winding Up Before The Order
-    making.waits = making.waits and (isTooLate or isWindingUp and not making.wasTooLate)
-    making.wasTooLate = isTooLate
 
     local isRunning, isOwnWindUp = activity == 'Ability', isWindingUp and not making.waits
 

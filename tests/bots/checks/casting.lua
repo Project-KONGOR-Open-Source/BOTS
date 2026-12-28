@@ -200,6 +200,15 @@ local function Ask(own, ability)
     return own.Run(function() return object.casting.FindUses(ability) end)
 end
 
+-- Has The Bot Look For The Use Of An Ability On One Unit
+local function FindUseOn(own, ability, unit)
+    for _, use in ipairs(Ask(own, ability)) do
+        if use.target == unit then
+            return use
+        end
+    end
+end
+
 -- Has The Bot Carry Out A Use To Its End, And Returns How It Ended, Why, And How Many Steps The Hero Took; "EachStep" Gets The Number Of The Step, From The Order On, And What "Cast" Has Said In It
 local function Follow(own, use, EachStep)
     local ending, reason, orderStep
@@ -1718,11 +1727,7 @@ function checks.A_Cooldown_That_Another_Item_Began_Is_No_Effect()
     Meet(enemies, { At(-400, 0), At(400, 0) })
     LookEast(own)
 
-    local use
-
-    for _, one in ipairs(Ask(own, item)) do
-        use = one.target == enemies[1].hero and one or use
-    end
+    local use = FindUseOn(own, item, enemies[1].hero)
 
     -- The Hero Has Not Turned Yet When The Enemy Vanishes, And Then Uses The Other Item On Somebody Else
     local ending, reason = Follow(own, use, function(step)
@@ -1734,6 +1739,26 @@ function checks.A_Cooldown_That_Another_Item_Began_Is_No_Effect()
 
     Expect('how the use of an item ends that shares its cooldown with the one that is used instead', ending .. ' ' .. tostring(reason), 'failed otherOrder')
     WaitFor('the other item to be used', 1, function() return own.Run(function() return other:GetRemainingCooldownTime() > 0 and item:GetRemainingCooldownTime() > 0 end) end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Cooldown_That_The_Use_Before_Began_Is_No_Effect()
+    local own, enemies = Begin('Hero_Devourer')
+    local former, item = FindGivenItem(own, 'Item_Soultrap', 1), FindGivenItem(own, 'Item_Dreamcatcher', 1)
+
+    Meet(enemies, { At(-400, 0), At(400, 0) })
+    LookEast(own)
+
+    local formerUse, use = FindUseOn(own, former, enemies[1].hero), FindUseOn(own, item, enemies[2].hero)
+
+    -- While The Hero Still Turns For The Other Item
+    own.Run(function() object.casting.Cast(formerUse) return true end)
+    WaitSteps(1)
+    Expect('whether the hero is busy with the other item', (GetWindUp(own)), true)
+
+    local ending, reason = Follow(own, use)
+
+    Expect('how the use of an item ends that shares its cooldown with the one that is used before', ending .. ' ' .. tostring(reason), 'failed notReady')
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
