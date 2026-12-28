@@ -190,6 +190,134 @@ function Get-ExplanationProblem {
     }
 }
 
+# Returns What The Readme Says That The Lines Of The Bots Hold, By What They Are About: Their Fields In Their Order, Each With The Names Of Its Values; "Before" And "Behind" Are Those That Any Line Can Have Around Its Own
+function Get-LogDescription {
+    $description = @{}
+    $list = [regex]::Match((Get-Content -LiteralPath $readmePath -Raw), '(?ms)^### What The Lines Of The Log Hold\r?$(.*?)^#').Groups[1].Value
+
+    switch -Regex ($list -split '\r?\n') {
+        '^- \*\*(?:`([\w ]+)[^`]*`|(Before|Behind) .*)\*\*' {
+            $fields = [System.Collections.Generic.List[object]]::new()
+            $description[$Matches[1] ?? $Matches[2]] = $fields
+        }
+
+        '^  - `([^`:]+):([^`;|]*)' {
+            # A Unit Of A Picture Stands Behind The Number Of Its Name
+            $values = [regex]::Matches(($Matches[2] -replace '^.*=', ''), '<([^>]+)>') | ForEach-Object { $_.Groups[1].Value -replace ' ', '' }
+            $fields.Add([pscustomobject] @{ Name = $Matches[1]; Values = @($values) })
+        }
+    }
+
+    return $description
+}
+
+# Returns What A Line That A Bot Wrote Holds Although Its Description Does Not, If Anything; What Lines Of Another Kind Hold Is Up To Whoever Writes Them
+function Get-LineProblem {
+    param([string] $Line)
+
+    if ($Line -cnotmatch '^DECISION time:\d+ player:\d+ hero:"[^"]*" (?<text>(?<subject>\w+) (?<choice>[^ #]*).*)$') {
+        return
+    }
+
+    $text, $own = $Matches.text, ($logDescription["$($Matches.subject) $($Matches.choice)"] ?? $logDescription[$Matches.subject])
+
+    # The Names Of The Heroes Are Fields That Nobody Can List
+    if (-not $own -or $own.Name -contains '<type>') {
+        return
+    }
+
+    $fields = @($logDescription.Before; $own; $logDescription.Behind)
+    $next = 0
+
+    foreach ($word in $text -split ' ' | Select-Object -Skip 1) {
+        # Each Picture Of A Line Has The Same Fields Again
+        if ($word -eq '/') {
+            $next = 0
+        }
+
+        $name, $values = $word -split ':', 2
+
+        if ($null -eq $values) {
+            continue
+        }
+
+        while ($next -lt $fields.Count -and $fields[$next].Name -cne $name) {
+            $next++
+        }
+
+        if ($next -eq $fields.Count) {
+            return "the readme has no field ""$name"" at this place of ""$text"""
+        }
+
+        foreach ($row in $values -split '[;|]') {
+            if (($row -split '[,/]').Count -gt [Math]::Max(1, $fields[$next].Values.Count)) {
+                return "the readme has fewer values for the field ""$name"" than ""$row"" in ""$text"""
+            }
+        }
+    }
+}
+
+# Returns Where The Readme Describes The Log Of The Bots Otherwise Than The Brain Writes It, Or Than The Tools Read It
+function Get-LogProblem {
+    $described = @($logDescription.Values | ForEach-Object { $_ })
+    $texts = [System.Collections.Generic.List[string]]::new()
+
+    # A Scene Is The Only Thing That A Check Writes Down For The Tools
+    foreach ($file in @(Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua') + (Get-Item -LiteralPath (Join-Path $checksFolder 'scene.lua'))) {
+        $script = Get-Content -LiteralPath $file.FullName -Raw
+
+        # An Apostrophe In A Comment Begins No Text
+        foreach ($text in [regex]::Matches($script, '--[^\n]*|''((?:[^''\\\n]|\\.)*)''') | ForEach-Object { $_.Groups[1].Value }) {
+            $texts.Add($text)
+
+            foreach ($name in [regex]::Matches($text, '(?:^| )(-?[a-z][a-z-]*):(?! )') | ForEach-Object { $_.Groups[1].Value }) {
+                if (-not ($described.Name -clike ($name.StartsWith('-') ? "*$name" : $name))) {
+                    "$($file.Name): the readme does not describe the field ""$name"", which is written there"
+                }
+            }
+        }
+
+        foreach ($call in [regex]::Matches($script, '\b(Note|Tell|LogDecision)\(''([a-z]+)')) {
+            $subject = "$($call.Groups[1].Value -eq 'Tell' ? 'mistake ' : '')$($call.Groups[2].Value)"
+
+            if (-not ($logDescription.Keys -cmatch "^$subject( |$)")) {
+                "$($file.Name): the readme does not describe the lines about ""$subject"", which are written there"
+            }
+        }
+    }
+
+    # The Match Server Writes Some Lines Itself
+    foreach ($name in $logDescription.Keys -cnotlike 'DECISION*' | ForEach-Object { $logDescription[$_].Name } | Where-Object { $_ -ne '<type>' } | Select-Object -Unique) {
+        # Some Names Are Put Together From Two Parts
+        if ($name -split '-' | Where-Object { -not ($texts -cmatch "\b$_\b") }) {
+            "readme.md: nobody writes the field ""$name"""
+        }
+    }
+
+    foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter 'Match-*.psm1') {
+        foreach ($line in Get-Content -LiteralPath $file.FullName) {
+            # A Function That Reads A Field For Another One Is Given Its Name
+            foreach ($name in [regex]::Matches($line, '-Text (?:(?!-Text ).)*? -Name (?!\$Name\b)([^\s)]+)') | ForEach-Object { $_.Groups[1].Value.Trim("'") }) {
+                if ($name -cnotin $described.Name) {
+                    "$($file.Name): the readme does not describe the field ""$name"", which is read there"
+                }
+            }
+
+            if ($line -match '^    ''(?<name>[a-z-]+)''\s*= (?<values>''.*'')$') {
+                $names = $Matches.values -replace '[ '']', ''
+
+                if (-not ($described | Where-Object { $_.Name -ceq $Matches.name -and $_.Values -join ',' -eq $names })) {
+                    "$($file.Name): the readme describes no field ""$($Matches.name)"" with the values ""$names"", as they are read there"
+                }
+            }
+        }
+    }
+
+    foreach ($file in Get-ChildItem -LiteralPath $explanationsFolder -File -Filter '*.bots.log' | Where-Object Name -NE 'damaged.bots.log') {
+        Get-Content -LiteralPath $file.FullName | ForEach-Object { Get-LineProblem $_ } | ForEach-Object { "$($file.Name): $_" }
+    }
+}
+
 # Returns What The Checks Of A Match Reported, And What Else Went Wrong In It, Or Nothing While The Match Has To Go On
 function Get-MatchResult {
     param([object] $Server)
@@ -238,6 +366,7 @@ $checksFolder = Join-Path $PSScriptRoot '..' 'tests' 'bots' 'checks'
 $checkFiles = Get-ChildItem -LiteralPath $checksFolder -File -Recurse -Filter '*.lua'
 $brainFolder = Join-Path $PSScriptRoot '..' 'source' 'bots' 'brain'
 $explanationsFolder = Join-Path $PSScriptRoot '..' 'tests' 'bots' 'explanations'
+$readmePath = Join-Path $PSScriptRoot '..' 'readme.md'
 $checks = @(Get-Check)
 $chosenChecks = @($Check ? ($checks | Where-Object Name -eq $Check) : $checks)
 
@@ -253,6 +382,7 @@ $fileChecks = [ordered] @{
     No_Other_File_Reads_The_Journal                      = 'Get-JournalProblem'
     Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings = 'Get-FairnessProblem'
     Match_Is_Explained_With_The_Reasons_Of_The_Bots      = 'Get-ExplanationProblem'
+    Log_Is_Written_And_Read_As_Described                 = 'Get-LogProblem'
 }
 $chosenFileChecks = @($fileChecks.Keys | Where-Object { -not $Check -or $_ -eq $Check })
 
@@ -308,6 +438,7 @@ $serversFolder = Join-Path ([System.IO.Path]::GetTempPath()) "bot-checks-$(Get-D
 $servers = [System.Collections.Generic.List[object]]::new()
 $outcomes = [System.Collections.Generic.List[object]]::new()
 $allReports = [System.Collections.Generic.List[object]]::new()
+$logDescription = Get-LogDescription
 $failures = [System.Collections.Generic.List[string]]::new()
 $filePassCount = 0
 $nextMatch = 1
@@ -380,18 +511,19 @@ try {
 
             Stop-MatchServer -Server $server
             $servers.Remove($server) | Out-Null
+            $botsLog = Get-ChildItem -LiteralPath $server.LogsPath -Filter '*.bots.log' -ErrorAction Ignore
 
             $lines = @(
                 $result.Reports | ForEach-Object { $_.HasPassed ? "    PASS $($_.Name)" : "    FAIL $($_.Name): $($_.Reason)" }
                 $result.Problems | ForEach-Object { "    ERROR $_" }
+                # One Line Shows What Is Wrong With All Others Like It
+                $botsLog | Get-Content | ForEach-Object { Get-LineProblem $_ } | Select-Object -First 1 | ForEach-Object { "    ERROR A Bot Wrote Something That Is Not Described: $_" }
             )
             $newFailures = @($lines | Where-Object { $_ -notlike '    PASS *' })
             $newFailures | ForEach-Object { $failures.Add($_) }
             $result.Reports | ForEach-Object { $allReports.Add($_) }
 
             if ($ScenePath -and $newFailures.Count -eq 0) {
-                $botsLog = Get-ChildItem -LiteralPath $server.LogsPath -Filter '*.bots.log'
-
                 if (-not $botsLog) {
                     throw 'This Match Server Did Not Write What The Bots Decided, So There Is Nothing To Compare. It Writes That Only While "sv_botDecisionLog" And "sv_autosaveGameLog" Are On, And An Old One Cannot'
                 }
