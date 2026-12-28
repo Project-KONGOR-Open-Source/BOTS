@@ -68,6 +68,9 @@ function checks.Brain_Loads_For_Every_Test_Hero()
             WaitFor(name .. ' to buy ' .. itemName, 30, function() return hero:FindItemInInventory(itemName)[1] end)
         end
 
+        -- The Creeps Of Earlier Checks Can Have Made The Hero Stronger
+        Testing.ResetExperience(GetEntityID(hero))
+
         -- With Six Levels, The Highest Slot Comes First And The Others Follow In Order, As Far As The Game Allows Them More Than One Level
         for _ = 1, 5 do
             Testing.LevelUp(GetEntityID(hero))
