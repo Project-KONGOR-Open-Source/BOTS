@@ -1739,3 +1739,30 @@ function checks.Easy_Takes_Fewer_Than_Master_And_Not_None()
         error('of ' .. count .. ' creeps, Master took ' .. taken[1] .. ', and Easy ' .. taken[2])
     end
 end
+
+-- A Bot Can Take The Place Of A Player In The Middle Of A Match, And Reading The Scripts Again Leaves It With As Little To Go By
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Bot_That_Takes_Over_In_A_Fight_Plans_At_Once_And_Takes_The_Creep()
+    local hero = SendToArena(object)
+    local kills = hero:GetCreepKills()
+
+    -- The Creep Is For The Bot That Takes Over
+    Replace(object.brain, 'Act', function() end)
+
+    local creep, _, End = StartFight(arena + east * 350, GetEnemyTeam(), 'Melee', 200, { 'Melee', 'Melee' }, false)
+
+    ReloadScripts()
+
+    local brain = GetBots(object:GetTeam())[1].brain
+
+    WaitFor('a plan for the creep', 1, function()
+        local swing = brain.plan[1]
+
+        return swing ~= nil and swing.takes and swing.target == creep
+    end)
+
+    WaitFor('the death of the creep', 30, function() return IsDead(creep) end)
+    coroutine.yield()
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+    End()
+end
