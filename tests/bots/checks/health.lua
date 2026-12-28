@@ -112,28 +112,42 @@ local function WalkHome(hero, heroID)
     end)
 end
 
--- Puts Creeps Of The Enemy Right Across The Way From The Clearing To The Own Home, Which Cannot Walk, But Strike The Hero As Soon As It Is Near Enough; Returns The Numbers By Which "Testing" Knows Them
-local function BarTheWay(heroID)
+-- Puts Creeps Of The Enemy Across The Way From The Clearing To The Own Home, Which Go For Whoever Comes Near Enough, Since Every Walk Leads Around Those That Only Stand There Anyway; Returns The Numbers By Which "Testing" Knows Them
+local function BarTheWay()
     local barrier = Vector3.Create(6750, 4300)
+    local enemy = GetBots(GetEnemyTeam())[1]
     local typeName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee'
-    local creepIDs = {}
+    local creeps, creepIDs = {}, {}
 
-    for index = 1, 5 do
-        creepIDs[index] = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), barrier.x, barrier.y + index * 130 - 390)
-        Testing.ApplyState(creepIDs[index], 'State_SkeletonBoss_Ability1', 60000)
-        Testing.OrderAttack(creepIDs[index], heroID)
+    -- A Hero With Little Health Gets Around No Wider Row Unhurt
+    for index = 1, 3 do
+        creepIDs[index] = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), barrier.x, barrier.y + index * 130 - 260)
+        Testing.SetEntityOwner(creepIDs[index], enemy:GetPlayerID())
     end
 
     -- Trees Can Hide Some Of Them
     WaitFor('the creeps to come into sight', 5, function()
+        creeps = HoN.GetUnitsInRadius(barrier, 500, units + alive)
+
         local count = 0
 
-        for _ in pairs(HoN.GetUnitsInRadius(barrier, 500, units + alive)) do
+        for _ in pairs(creeps) do
             count = count + 1
         end
 
         return count > #creepIDs / 2
     end)
+
+    -- Creeps Attack Whoever Comes Near By Themselves Only When They Attack Their Way To A Place, As Those Of A Lane Do
+    for _, creep in pairs(creeps) do
+        enemy:OrderPosition(creep, 'Attack', creep:GetPosition())
+    end
+
+    coroutine.yield()
+
+    for _, creepID in ipairs(creepIDs) do
+        Testing.SetEntityOwner(creepID, -1)
+    end
 
     return creepIDs
 end
@@ -1227,7 +1241,7 @@ function checks.Goes_Home_Around_The_Creeps_Of_The_Enemy()
     object:Order(hero, 'Hold')
     Testing.SetPosition(heroID, clearing.x, clearing.y)
 
-    local creepIDs = BarTheWay(heroID)
+    local creepIDs = BarTheWay()
 
     object.brain.Act = Act
     WalkHome(hero, heroID)
