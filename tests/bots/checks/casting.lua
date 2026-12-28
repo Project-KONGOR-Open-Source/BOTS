@@ -708,19 +708,43 @@ function checks.Only_A_Walking_Enemy_Is_Led()
     local own, enemies = Begin('Hero_Frosty')
     local enemy, ability = enemies[1], FindAbility(own, 'Ability_Frosty1')
 
-    -- Whoever Walks Is Met Where It Will Be
+    -- Whoever Walks Is Met Where It Will Be, Also If The Order Comes Long After The Use Was Found
+    for _, delay in ipairs({ 0, 600 }) do
+        local what = ' with an order that is ' .. delay .. ' ms late'
+
+        Replace(object.levels, 'GetDelay', function() return delay end)
+        Put(own, arena)
+        Testing.Refresh(own.entityID)
+        Meet(enemies, { At(400, -300) })
+        Testing.OrderMove(enemy.entityID, arena.x + 400, arena.y + 600)
+        WaitSteps(15)
+
+        local use = Ask(own, ability)[1]
+        local place, metPlace
+
+        Expect('how a walking enemy goes on' .. what, use.hits[1].movement, 'walks')
+        Expect('how the use ends' .. what, Play(own, use, function(step, state)
+            place = place or step == 0 and enemy.hero:GetPosition()
+            metPlace = metPlace or state == 'done' and enemy.hero:GetPosition()
+        end), 'done')
+        ExpectWithin('how far ahead of a walking enemy the bot aims' .. what, use.position.y - place.y, 60, 200)
+        ExpectWithin('how far from the enemy the bot has aimed' .. what, Vector3.Distance2D(metPlace, use.position), 0, 40)
+        WaitSteps(20)
+    end
+
+    -- A Jump Says Nothing About Where Somebody Goes Next
+    Put(own, arena)
+    Testing.Refresh(own.entityID)
     Meet(enemies, { At(400, -300) })
     Testing.OrderMove(enemy.entityID, arena.x + 400, arena.y + 600)
     WaitSteps(15)
+    Testing.SetPosition(enemy.entityID, arena.x + 100, arena.y - 300)
+    Testing.OrderMove(enemy.entityID, arena.x + 100, arena.y + 600)
+    WaitSteps(1)
 
-    local use = StartUse(own, ability)
-    local start = enemy.hero:GetPosition()
+    local afterJump = Ask(own, ability)[1]
 
-    Expect('how a walking enemy goes on', use.hits[1].movement, 'walks')
-    ExpectWithin('how far ahead of a walking enemy the bot aims', use.position.y - start.y, 60, 200)
-    WaitFor('the moment of the effect', 5, function() return HoN.GetGameTime() >= use.impactTime end)
-    ExpectWithin('how far from the enemy the bot has aimed', Vector3.Distance2D(enemy.hero:GetPosition(), use.position), 0, 25)
-    WaitSteps(20)
+    ExpectWithin('how far from an enemy that has just jumped the bot aims', Vector3.Distance2D(enemy.hero:GetPosition(), afterJump.position), 0, 200)
 
     -- Whoever Swings Or Casts Stays Where It Is, Although It Looks Somewhere
     for movement, Act in pairs({
@@ -733,7 +757,9 @@ function checks.Only_A_Walking_Enemy_Is_Led()
         Testing.Refresh(own.entityID)
         Act()
         WaitFor('the enemy to act', 5, function() return enemy.hero:GetActionState() == (movement == 'swings' and 'Attacking' or 'Casting') end)
-        use = Ask(own, ability)[1]
+
+        local use = Ask(own, ability)[1]
+
         Expect('how an enemy goes on that ' .. movement, use.hits[1].movement, movement)
         ExpectWithin('how far from an enemy that ' .. movement .. ' the bot aims', Vector3.Distance2D(enemy.hero:GetPosition(), use.position), 0, 1)
         Put(enemy, At(400, 0))
@@ -760,6 +786,21 @@ function checks.Nobody_Turns_Away_From_What_It_Does_Not_See()
     Expect('whether the enemy notices a hero that it does not see', hidden.isNoticed, false)
     ExpectWithin('how likely an enemy at the edge is met that sees the cast', seen.hits[1].chance, 0.01, 0.9)
     Expect('how likely an enemy at the edge is met that does not see it', hidden.hits[1].chance, 1)
+
+    -- Nor Does Whoever Cannot Walk Until It Is Too Late
+    Testing.ClearStates(own.entityID)
+
+    for _, duration in ipairs({ 100, 3000 }) do
+        WaitSteps(3)
+        Testing.Stun(enemies[1].entityID, duration)
+        WaitSteps(1)
+
+        local use = Ask(own, ability)[1]
+
+        Expect('whether the enemy notices the hero although it is stunned for ' .. duration .. ' ms', use.isNoticed, true)
+        Expect('how an enemy goes on that is stunned for ' .. duration .. ' ms', use.hits[1].movement, 'held')
+        Expect('whether an enemy at the edge is met for sure that is stunned for ' .. duration .. ' ms', use.hits[1].chance == 1, duration == 3000)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
@@ -884,6 +925,29 @@ function checks.Cast_Says_What_Went_Wrong()
         WaitSteps(10)
     end
 
+    Expect('how a use ends that nothing disturbs', Play(own, Ask(own, ability)[1]), 'done')
+    Expect('why there is no use while the cooldown runs', select(2, Ask(own, ability)), 'notReady')
+
+    -- Without Any Mana Left, An Ability Is Of No Use Although It Is Ready
+    local reason
+
+    for _ = 1, 30 do
+        Testing.Refresh(enemies[1].entityID)
+        WaitFor('the cooldown to be over', 30, function() return ability:GetActualRemainingCooldownTime() <= 0 end)
+
+        local uses, why = Ask(own, ability)
+
+        reason = why
+
+        if uses[1] == nil then
+            break
+        end
+
+        Play(own, uses[1])
+    end
+
+    Expect('why there is no use without mana', reason, 'noMana')
+    Testing.Refresh(own.entityID)
     Put(enemies[1], At(900, 0))
     WaitSteps(2)
     Expect('why there is no use on an enemy that is too far away', select(2, Ask(own, ability)), 'nobodyInReach')
@@ -934,4 +998,120 @@ function checks.Channelling_Is_Followed_To_Its_End()
         Expect('whether it has hurt the enemy that hides ' .. tostring(isGone), GetLoss(enemies[1]) ~= nil, not isGone)
         Expect('whether it is still ready after the enemy hides ' .. tostring(isGone), ability:CanActivate(), isGone)
     end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Says_Why_An_Ability_Has_No_Use()
+    for _, names in ipairs({
+        { 'Hero_Devourer', 'Ability_Devourer3', 'passive' },
+        { 'Hero_Hammerstorm', 'Ability_Hammerstorm3', 'notByUse' },
+        { 'Hero_Hunter', 'Ability_Hunter2', 'notForHeroes' }
+    }) do
+        local own, enemies = Begin(names[1])
+
+        Meet(enemies, { At(150, 0) })
+
+        local uses, reason = Ask(own, FindAbility(own, names[2]))
+
+        Expect('how many uses ' .. names[2] .. ' has', #uses, 0)
+        Expect('why ' .. names[2] .. ' has no use', reason, names[3])
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Creep_Takes_The_Shot_In_Its_Way()
+    local own, enemies = Begin('Hero_Devourer')
+    local ability = FindAbility(own, 'Ability_Devourer1')
+
+    Meet(enemies, { At(700, 0) })
+    Testing.Stun(enemies[1].entityID, 60000)
+
+    for _, isInTheWay in ipairs({ true, false }) do
+        local creepID = Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), arena.x + 350, arena.y + (isInTheWay and 0 or 400))
+
+        Testing.Stun(creepID, 60000)
+        Put(own, arena)
+        Testing.Refresh(own.entityID)
+        WaitSteps(5)
+
+        local use = Ask(own, ability)[1]
+        local GetLoss = WatchHealth({ enemies[1] })
+
+        Expect('how likely the shot meets the enemy, with a creep in its way ' .. tostring(isInTheWay), use and use.hits[1].chance or 0, isInTheWay and 0 or 1)
+
+        -- The Shot Itself Agrees
+        object:OrderAbilityPosition(ability, At(700, 0))
+        WaitSteps(50)
+        Expect('whether the shot meets the enemy, with a creep in its way ' .. tostring(isInTheWay), GetLoss(enemies[1]) ~= nil, not isInTheWay)
+        enemies[1].Do = nil
+        Testing.Delete(creepID)
+        WaitSteps(2)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Hero_That_Moves_Itself_Knows_Where_To()
+    local own, enemies = Begin('Hero_Chronos')
+    local ability = FindAbility(own, 'Ability_Chronos1')
+
+    -- Towards The Enemy, Although It Is Out Of Reach, And Towards The Well
+    Meet(enemies, { At(ability:GetRange() + 300, 0) })
+
+    local well = FindWell(object:GetTeam())
+    local uses = Ask(own, ability)
+    local isTowardsEnemy, isTowardsWell = false, false
+
+    for index = 1, #uses do
+        Put(own, arena)
+        Testing.Refresh(own.entityID)
+        WaitSteps(3)
+
+        local use = Ask(own, ability)[index]
+        local start = own.hero:GetPosition()
+
+        Expect('how move ' .. index .. ' ended', Play(own, use), 'done')
+        WaitSteps(20)
+
+        local finish = own.hero:GetPosition()
+
+        ExpectWithin('how far from its goal the hero is after move ' .. index, Vector3.Distance2D(finish, use.goal), 0, 30)
+        isTowardsEnemy = isTowardsEnemy or finish.x - start.x > ability:GetRange() - 50
+        isTowardsWell = isTowardsWell or Vector3.Distance2D(finish, well) < Vector3.Distance2D(start, well) - ability:GetRange() + 50
+    end
+
+    Expect('whether a use brings the hero to the enemy', isTowardsEnemy, true)
+    Expect('whether a use brings the hero home', isTowardsWell, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainPredatorBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.An_Ally_Is_Helped()
+    local own, enemies = Begin('Hero_Voodoo')
+    local ally, ability = TakeOver(object:GetTeam(), 2), FindAbility(own, 'Ability_Voodoo2')
+
+    Put(ally, At(200, 0))
+    Testing.DamageEntity(ally.entityID, ally.hero:GetMaxHealth() / 2)
+    Meet(enemies, { At(0, 250) })
+    Testing.Refresh(own.entityID)
+    WaitSteps(3)
+
+    local isOnAlly, isOnEnemy = false, false
+
+    for _, use in ipairs(Ask(own, ability)) do
+        local _, hit = FindHit(use, ally.hero)
+
+        isOnEnemy = isOnEnemy or use.target == enemies[1].hero
+
+        if use.target == ally.hero then
+            local health = ally.GetHealth()
+
+            isOnAlly = true
+            Expect('whether the bot expects to heal the ally', hit.healing > 0, true)
+            Expect('how healing the ally ended', Play(own, use), 'done')
+            WaitSteps(3)
+            Expect('whether the ally is healed', ally.GetHealth() > health, true)
+        end
+    end
+
+    Expect('whether the ability is offered on the ally', isOnAlly, true)
+    Expect('whether the ability is offered on the enemy', isOnEnemy, true)
 end
