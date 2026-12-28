@@ -13,9 +13,9 @@
 -- So Does, For A Moment, What Has Something New That Can Change It, Until "knowledge.lua" Has Read Bit By Bit What Comes Of It
 -- A State Is Over Early Only If The Hero Has Given Itself Away And Does Not Have It, Or If The Hero Dies; As Long As The Team Can Be Following A Copy, Which Gets And Loses States By Itself, It Counts Until Its Time Is Over
 -- An Item That Was Bought Or Handed Over Out Of Sight Is Unknown Until The Hero Is Seen Again, And Such An Item Can Have Left Any Trace That Does Not Show Whose It Is
--- So A Trace Of This Kind Only Counts For An Enemy If Every Other One Was In Sight Or Dead Since The Use, And Neither Got Nor Lost An Item, And If None Of Them Can Summon A Unit That Uses Items As Well; The Traces Of Abilities Need No Such Rule, Because Everybody Can Look Up Who Has Them
+-- So A Trace Of This Kind Only Counts For An Enemy If Every Other One Was In Sight Or Dead Since The Use, And Neither Got Nor Lost An Item, And If None Of Them Can Summon A Unit That Uses Items As Well; The Traces Of Abilities Need No Such Rule, Because Everybody Can Look Up Who Has Them, Apart From One That Was Stolen
 -- Nothing Counts For A Hero As Long As Another Enemy Can Make A Copy That Looks And Acts Like It, Because Such A Copy Has Cooldowns Of Its Own; Of A Hero That Plays On Both Sides, This Can Be A Copy Of Ours
--- Two Users Are Left Out All The Same: A Hero That Has Got Something New While The Team Takes A Copy In Sight For It, And A Courier, With Which No Such Trace Would Ever Count
+-- Three Users Are Left Out All The Same: A Hero That Has Got Something New While The Team Takes A Copy In Sight For It, A Courier, With Which No Such Trace Would Ever Count, And A Hero That Has Stolen An Ability, Whose Use Is Charged To The True Owner If Both Teams Have That Hero
 
 local object = getfenv(0).object
 local memory = object.memory
@@ -140,7 +140,7 @@ local function IsReady(user, typeName)
     local time = HoN.GetGameTime()
     local cooldown = cooldowns.Get(user, thing, time)
 
-    -- What Was Seen Can Have Been A Copy That Another Enemy Has Made
+    -- What Was Seen Can Have Been A Copy That Another Enemy Has Made, Which "useTime" Does Not Tell, So A Function For The Remaining Cooldown Would Have To Ask "CanBeImitated" As Well
     return cooldown < huge and (time >= thing.useTime + cooldown or cooldowns.CanBeUsedAgain(thing, time) or CanBeImitated(user))
 end
 
