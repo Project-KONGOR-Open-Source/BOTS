@@ -1818,7 +1818,7 @@ function checks.The_Chance_Is_The_Share_Of_Where_Somebody_Can_Be()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
-function checks.Walking_Heroes_Are_Met_As_Often_As_Foretold()
+function checks.Heroes_Are_Met_As_Often_As_Foretold()
     local shared = object.casting.shared
 
     -- How Far An Area Or A Line Reaches To Each Side, And How Far Its Middle Is From Where The Hero Is Expected, As A Part Of That
@@ -1839,18 +1839,31 @@ function checks.Walking_Heroes_Are_Met_As_Often_As_Foretold()
         counts[case] = (counts[case] or 0) + 1
     end
 
-    while HoN.GetGameTime() < ending do
-        local now = HoN.GetGameTime()
+    -- A Brain Knows How A Hero Walks In Its Own Step Only, And Only Near Its Own Hero, So Each Bot Is Asked About That One
+    for _, bot in ipairs(GetBots(object:GetTeam())) do
+        local Act = bot.brain.Act
 
-        for _, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
-            if hero:IsAlive() and now / stepLength % 7 == 0 and shared.GetCourse(hero).kind == 'walks' then
-                number = number + 1
+        Replace(bot.brain, 'Act', function()
+            local hero, now = bot:GetHeroUnit(), HoN.GetGameTime()
 
-                for _, time in ipairs(times) do
-                    table.insert(pending, { hero = hero, course = shared.GetCourse(hero), start = now, time = time, direction = GetDirection(number * evenTurn) })
+            if hero ~= nil and hero:IsAlive() and now < ending and now / stepLength % 7 == 0 then
+                local course = bot.casting.shared.GetCourse(hero)
+
+                if course.kind == 'walks' or course.kind == 'stands' then
+                    number = number + 1
+
+                    for _, time in ipairs(times) do
+                        table.insert(pending, { hero = hero, course = course, start = now, time = time, direction = GetDirection(number * evenTurn) })
+                    end
                 end
             end
-        end
+
+            Act()
+        end)
+    end
+
+    while HoN.GetGameTime() < ending do
+        local now = HoN.GetGameTime()
 
         for index = #pending, 1, -1 do
             local item = pending[index]
@@ -1869,8 +1882,8 @@ function checks.Walking_Heroes_Are_Met_As_Often_As_Foretold()
                             local case = ' that reaches ' .. reach .. ' and lies ' .. side * reach .. ' beside the place, after ' .. item.time .. ' ms'
 
                             -- The Line Runs At A Right Angle To The Way From The Place To Its Middle
-                            Count('an area' .. case, shared.GetChance(item.course, now, nil, middle.x, middle.y, reach), away.x * away.x + away.y * away.y <= reach * reach)
-                            Count('a line' .. case, shared.GetChance(item.course, now, nil, middle.x + direction.y * halfLength, middle.y - direction.x * halfLength, reach, -direction.y, direction.x, 2 * halfLength), math.abs(away.x * direction.x + away.y * direction.y) <= reach)
+                            Count('hero that ' .. item.course.kind .. ' is met by an area' .. case, shared.GetChance(item.course, now, nil, middle.x, middle.y, reach), away.x * away.x + away.y * away.y <= reach * reach)
+                            Count('hero that ' .. item.course.kind .. ' is met by a line' .. case, shared.GetChance(item.course, now, nil, middle.x + direction.y * halfLength, middle.y - direction.x * halfLength, reach, -direction.y, direction.x, 2 * halfLength), math.abs(away.x * direction.x + away.y * direction.y) <= reach)
                         end
                     end
                 end
@@ -1885,6 +1898,6 @@ function checks.Walking_Heroes_Are_Met_As_Often_As_Foretold()
         local chance = foretold[case] / count
         local limit = 0.05 + 0.4 * math.min(chance, 1 - chance)
 
-        ExpectWithin('how much more often than foretold, which is ' .. chance .. ', a walking hero is met by ' .. case, met[case] / count - chance, -limit, limit)
+        ExpectWithin('how much more often than foretold, which is ' .. chance .. ', a ' .. case, met[case] / count - chance, -limit, limit)
     end
 end
