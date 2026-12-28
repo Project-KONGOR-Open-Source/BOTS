@@ -11,12 +11,13 @@ object.levels = levels
 -- Damage: How Far Off An Estimate Of Damage Or Remaining Health May Be, As A Share Of It, Evenly Spread Between Minus This And This
 -- Distance: How Far Off An Aim Point Or A Range May Be, In Game Units, Evenly Spread Over A Circle Of This Radius
 -- Judgement: How Far Off The Worth Of A Plan May Be, As A Share Of It, Evenly Spread Between Minus This And This
--- Only The Timing Comes From The Owner; The Others Are First Guesses, Which Measurements Will Replace
+-- The Longest Timing Comes From The Owner, And The Rest From Measured Duels, In Which The Share Of The Creeps That A Bot Takes Goes Up With Every Level
+-- The Timings Shrink Much Faster Than The Other Errors, Since Being A Little Late Loses A Creep To A Better Player Almost As Surely As Being Very Late
 levels.spreads = {
-    { timing = 750, damage = 0.20, distance = 160, judgement = 0.30 },
-    { timing = 560, damage = 0.15, distance = 120, judgement = 0.225 },
-    { timing = 375, damage = 0.10, distance = 80, judgement = 0.15 },
-    { timing = 190, damage = 0.05, distance = 40, judgement = 0.075 },
+    { timing = 750, damage = 0.40, distance = 160, judgement = 0.40 },
+    { timing = 200, damage = 0.25, distance = 110, judgement = 0.25 },
+    { timing = 100, damage = 0.15, distance = 70, judgement = 0.15 },
+    { timing = 50, damage = 0.07, distance = 35, judgement = 0.07 },
     { timing = 0, damage = 0, distance = 0, judgement = 0 }
 }
 
@@ -87,9 +88,17 @@ function levels.GetActCount()
     return actCount
 end
 
+-- Returns How Late An Act Starts For Which This Was Drawn, In Milliseconds
+local function GetDrawnDelay(drawn)
+    local stepLength = object.attack.stepLength
+
+    -- The Match Only Goes On In Whole Steps, So Whatever Is Not Rounded To The Nearest One Lasts Until The Next, Which Is Later Than The Level Asks For
+    return math.floor(drawn.delay * spread.timing / stepLength + 0.5) * stepLength
+end
+
 -- Returns How Late The Act Starts, In Milliseconds
 function levels.GetDelay(act)
-    return GetAct(act).delay * spread.timing
+    return GetDrawnDelay(GetAct(act))
 end
 
 -- Returns How Far Off The Estimate Of Damage Is, As A Share Of The Damage Of The Act
@@ -114,7 +123,7 @@ function levels.GetErrors(act)
     local drawn = acts[act]
 
     if drawn ~= nil then
-        return drawn.delay * spread.timing, drawn.damage * spread.damage, drawn.judgement * spread.judgement
+        return GetDrawnDelay(drawn), drawn.damage * spread.damage, drawn.judgement * spread.judgement
     end
 end
 

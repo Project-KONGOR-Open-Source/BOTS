@@ -30,8 +30,15 @@ local present
 -- What Would Come If No Player Struck Again, As It Was Asked For Last
 local undisturbed
 
--- The Actors Of The Course That Is Being Worked Out, And In Which Step Each Of Them Does Something, And What Lands
-local actors, turns, landings
+-- The Actors Of The Course That Is Being Worked Out
+local actors
+
+-- Who Does Something In Each Step Of It, And What Lands, With How Many Entries Of Each Belong To This Course, Since New Tables For Every Step Would Take Time
+local turns, turnCounts, landings, landingCounts = {}, {}, {}, {}
+
+for step = 0, stepCount - 1 do
+    turns[step], landings[step] = {}, {}
+end
 
 -- The Course Itself, Whether The Own Side And The Other One Are At Their Strongest In It, Or At Their Weakest, And Whether No Player Strikes Again In It
 local playedCourse, isOwnStrongest, isOtherStrongest, arePlayersLeftOut
@@ -48,26 +55,17 @@ local function Schedule(actor, step)
     actor.turnStep = step
 
     if step < stepCount then
-        local turn = turns[step]
+        local count = turnCounts[step] + 1
 
-        if turn == nil then
-            turns[step] = { actor }
-        else
-            turn[#turn + 1] = actor
-        end
+        turns[step][count], turnCounts[step] = actor, count
     end
 end
 
 local function Land(step, target, damage)
     if step < stepCount then
-        local landing = landings[step]
+        local landing, count = landings[step], landingCounts[step] + 2
 
-        if landing == nil then
-            landings[step] = { target, damage }
-        else
-            landing[#landing + 1] = target
-            landing[#landing + 1] = damage
-        end
+        landing[count - 1], landing[count], landingCounts[step] = target, damage, count
     end
 end
 
@@ -125,9 +123,9 @@ local function Decide(actor, step)
         actor.lookStep = step + lookingSteps
 
         if not isInReach or not IsFaithful(actor, foe) then
-            local former, isOpen = foe, nil
+            local former, isOpen, quietSteps = foe, nil, nil
 
-            foe, distance, isOpen = FindFoe(actor, not isGone and former or nil, x, y, step)
+            foe, distance, isOpen, quietSteps = FindFoe(actor, not isGone and former or nil, x, y, step)
 
             -- Whoever Attacks A Hero Is On The Other Side Than Whom It Draws
             if isOpen and not arePlayersLeftOut then
@@ -135,12 +133,20 @@ local function Decide(actor, step)
             end
 
             if foe == nil then
-                actor.foe = nil
                 -- Whoever Is Out Of Sight Goes On As It Did
-                local heading = actor.isInSight and actor.unit:GetHeading() or actor.heading
+                if actor.isInSight and actor.headingTime ~= actor.time then
+                    local heading = actor.unit:GetHeading()
 
-                actor.heading = heading
-                Walk(actor, x, y, nextStep, heading ~= nil and heading.x or 0, heading ~= nil and heading.y or 0, max(1, min(lookingSteps, distance)) - 1)
+                    if heading ~= nil then
+                        actor.headingX, actor.headingY, actor.headingTime = heading.x, heading.y, actor.time
+                    end
+                end
+
+                -- Looking Around As Long As Nobody Can Be Near Enough Would Only Take Time
+                local count = quietSteps >= 2 * lookingSteps and floor(quietSteps / lookingSteps) * lookingSteps or max(1, min(lookingSteps, distance))
+
+                actor.foe = nil
+                Walk(actor, x, y, nextStep, actor.headingX or 0, actor.headingY or 0, count - 1)
 
                 return
             end
@@ -302,8 +308,10 @@ local function Begin(actor, scene)
 end
 
 -- Adds Up What Strikes A Creep In A Step, As The Game Does Before It Lets Anybody Die
-local function TakeHits(landing, step)
-    for index = 1, #landing, 2 do
+local function TakeHits(step)
+    local landing, count = landings[step], landingCounts[step]
+
+    for index = 1, count, 2 do
         local creep = landing[index]
 
         if creep.deathStep == nil then
@@ -321,7 +329,7 @@ local function TakeHits(landing, step)
         end
     end
 
-    for index = 1, #landing, 2 do
+    for index = 1, count, 2 do
         local creep = landing[index]
 
         if creep.deathStep == nil and creep.currentHealth <= 0 then
@@ -336,11 +344,15 @@ local function PlayOut(future, isOwnSideStrongest, isOtherSideStrongest)
     local scene = future.scene
 
     FindAllEnemies(scene)
-    actors, turns, landings = scene.actors, {}, {}
+    actors = scene.actors
     isOwnStrongest, isOtherStrongest, arePlayersLeftOut = isOwnSideStrongest, isOtherSideStrongest, future.arePlayersLeftOut
 
     -- Whether All Other Courses Would Be The Same
     playedCourse = { records = {}, isCertain = true }
+
+    for step = 0, stepCount - 1 do
+        turnCounts[step], landingCounts[step] = 0, 0
+    end
 
     for _, actor in ipairs(actors) do
         Begin(actor, scene)
@@ -377,11 +389,10 @@ local function PlayOut(future, isOwnSideStrongest, isOtherSideStrongest)
     end
 
     for step = 0, stepCount - 1 do
-        local turn, landing = turns[step], nil
-        local index = 1
+        local turn, index = turns[step], 1
 
         -- Whoever Arrives In This Step Has Another Turn In It
-        while turn ~= nil and turn[index] ~= nil do
+        while index <= turnCounts[step] do
             local actor = turn[index]
 
             if actor.turnStep == step and actor.deathStep == nil then
@@ -395,10 +406,8 @@ local function PlayOut(future, isOwnSideStrongest, isOtherSideStrongest)
             index = index + 1
         end
 
-        landing = landings[step]
-
-        if landing ~= nil then
-            TakeHits(landing, step)
+        if landingCounts[step] > 0 then
+            TakeHits(step)
         end
     end
 
@@ -600,6 +609,39 @@ function forecast.GetHealth(creep, time, future)
     end
 
     return GetHealthInCourses(GetCourses(future), creep, max(0, (time - future.time) / stepLength))
+end
+
+-- Returns When The Lowest Health That "forecast.GetHealth" Tells About A Creep Is No More Than This For The First Time, Or The Highest, Or Nothing If It Is Higher At The End Of The Forecast, Or If The Bot Cannot Tell
+-- Each Course Counts With Its First Hit That Leaves So Little, So If The Creep Heals Above That Again Before The Next One, The Answer Can Be A Little Too Early Or Too Late
+function forecast.GetFallTime(creep, health, isHighest, future)
+    future = future or present
+
+    if not CanTell(future, creep) then
+        return nil
+    end
+
+    local fallStep = isHighest and 0 or math.huge
+
+    for _, course in ipairs(GetCourses(future)) do
+        local record = course.records[creep]
+        local step = math.huge
+
+        -- A Creep That Nobody Attacks Can Have Healed Above This By The End
+        if record[2] <= health or GetRecordedHealth(record, stepCount) <= health then
+            local index = 1
+
+            while index < #record and record[index + 1] > health do
+                index = index + 2
+            end
+
+            -- What Falls Without A Hit Has Fallen By The End
+            step = record[index] or stepCount
+        end
+
+        fallStep = isHighest and max(fallStep, step) or min(fallStep, step)
+    end
+
+    return fallStep <= stepCount and future.time + fallStep * stepLength or nil
 end
 
 -- Returns When Others Kill A Creep At The Earliest And At The Latest In The Courses That Are Played, Without The Latter If They May Not Do So Within The Forecast, And Nothing If They Do Not At All, Or If The Bot Cannot Tell, As With A Future Of An Earlier Look

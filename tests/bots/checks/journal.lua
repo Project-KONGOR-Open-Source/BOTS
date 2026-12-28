@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceSetting, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceSetting, ReplaceHealth, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ReplaceHealth, checking.ClearMap, checking.GetBots
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, alive = 0x01, 0x20
@@ -1014,8 +1014,11 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     local hero, heroID = SendToArena(object)
     local attack, farming, forecast, journal, positioning = object.attack, object.farming, object.forecast, object.journal, object.positioning
 
+    local GetHealth, healths = forecast.GetHealth, {}
+
     Replace(object.brain, 'Act', DoNothing)
     Replace(object.health, 'Decide', DoNothing)
+    ReplaceHealth(healths)
     -- The Last Order Of The Hero Could Lead It Away
     Testing.OrderHold(heroID)
 
@@ -1056,20 +1059,18 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
 
     Expect('the reason for a creep that dies before a hit can land', GiveUp(function(creep)
         local deathTime = HoN.GetGameTime() + 1000
-        local RestoreHealth = StandIn(forecast, 'GetHealth', function(GetHealth)
-            return function(unit, time, ...)
-                if unit == creep and time >= deathTime then
-                    return 0, 0
-                end
-
-                return GetHealth(unit, time, ...)
-            end
-        end)
-
         local RestoreLanding = StandIn(attack, 'GetLandingTime', function() return function() return HoN.GetGameTime() + 2000 end end)
 
+        healths[creep] = function(time, future)
+            if time >= deathTime then
+                return 0
+            end
+
+            return GetHealth(creep, time, future)
+        end
+
         return function()
-            RestoreHealth()
+            healths[creep] = nil
             RestoreLanding()
         end
     end), 'late')
@@ -1085,20 +1086,12 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     Expect('the reason for a creep that a hit takes too seldom', GiveUp(function(creep)
         local worth, damage = object.brain.plan[1].worth, attack.GetDamage(hero, creep)
         -- Every Second Hit Takes The Creep, And Costs More Than Half Of What It Brings
-        local RestoreHealth = StandIn(forecast, 'GetHealth', function(GetHealth)
-            return function(unit, ...)
-                if unit == creep then
-                    return damage * 0.5, damage * 20
-                end
-
-                return GetHealth(unit, ...)
-            end
-        end)
-
         local RestoreLoss = StandIn(positioning, 'GetLoss', function() return function() return worth * 0.7 end end)
 
+        healths[creep] = function() return damage * 0.5, damage * 20 end
+
         return function()
-            RestoreHealth()
+            healths[creep] = nil
             RestoreLoss()
         end
     end), 'unsure')
@@ -1175,24 +1168,16 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     end)
 
     local earlyTime, damage = attack.GetLandingTime(hero, swungAt), attack.GetDamage(hero, swungAt)
-    local RestoreHealth = StandIn(forecast, 'GetHealth', function(GetHealth)
-        return function(unit, time, ...)
-            if unit ~= swungAt then
-                return GetHealth(unit, time, ...)
-            end
 
-            local health = time <= earlyTime and damage * 10 or time <= earlyTime + 100 and damage * 0.5 or 0
+    healths[swungAt] = function(time) return time <= earlyTime and damage * 10 or time <= earlyTime + 100 and damage * 0.5 or 0 end
 
-            return health, health
-        end
-    end)
     local RestoreKeeping = StandIn(forecast, 'IsFulfilled', function() return function() return false end end)
 
     WaitFor('the hero to give the creep up', 5, function() return object.brain.plan[1] == nil end)
 
     local obstacle, isSwinging = farming.GetObstacle(swungAt), hero:GetAttackTiming().impactTime ~= nil
 
-    RestoreHealth()
+    healths[swungAt] = nil
     RestoreKeeping()
     Expect('whether the hero is still swinging', isSwinging, true)
     Expect('the reason for a creep that the swing takes neither now nor later', obstacle, 'late')
@@ -1598,7 +1583,7 @@ function checks.Journal_Changes_No_Decision()
         return GetObstacle(unit)
     end)
 
-    local GetHealth, IsFulfilled = player.forecast.GetHealth, player.forecast.IsFulfilled
+    local GetHealth, GetFallTime, IsFulfilled = player.forecast.GetHealth, player.forecast.GetFallTime, player.forecast.IsFulfilled
     local isDoomed, hasAsked = false, false
 
     -- Lets The Bot Expect The Death Of Every Creep Before It Could Hit One, And Plan Anew At Once
@@ -1608,6 +1593,17 @@ function checks.Journal_Changes_No_Decision()
         end
 
         return GetHealth(unit, time, ...)
+    end)
+
+    Replace(player.forecast, 'GetFallTime', function(unit, health, isHighest, future)
+        if not isDoomed then
+            return GetFallTime(unit, health, isHighest, future)
+        end
+
+        local now = HoN.GetGameTime()
+        local lowest, highest = GetHealth(unit, now, future)
+
+        return (isHighest and highest or lowest) <= health and now or now + object.attack.stepLength
     end)
 
     Replace(player.forecast, 'IsFulfilled', function(...)

@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.GetBots
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, alive = 0x01, 0x20
@@ -159,22 +159,11 @@ local function StartFight(place, team, kind, health, attackerKinds, isTogether)
     end
 end
 
--- Has This Bot Plan With Healths That The Check Chooses: "healths" Has A Function For Each Creep, Which Takes A Time And The Future That The Bot Asks About, If Any, And Returns The Lowest And The Highest Health, Or One For Both
+-- Has This Bot Plan With Healths That The Check Chooses, As "ReplaceHealth" Takes Them
 local function ControlHealth(healths)
-    local GetHealth = object.forecast.GetHealth
-
     -- The Bot Does Not See That The Check Changes Its Mind
     Replace(object.farming, 'IsTurn', function() return true end)
-
-    Replace(object.forecast, 'GetHealth', function(creep, time, future)
-        if healths[creep] == nil then
-            return GetHealth(creep, time, future)
-        end
-
-        local lowest, highest = healths[creep](time, future)
-
-        return lowest, highest or lowest
-    end)
+    ReplaceHealth(healths)
 end
 
 -- Returns A Health For "ControlHealth" That Stays The Same Until The Creep Dies, Always As Far Ahead
@@ -1439,7 +1428,11 @@ function checks.Swing_That_Began_As_Planned_Is_Thought_Over_Only_With_News()
         WaitFor('swing ' .. index, 5, function() return hero:GetAttackTiming().impactTime ~= nil and hero:GetAttackTarget() == creeps[index] end)
 
         if index == 1 then
-            CountPlans(1)
+            local swingTime = hero:GetAttackTiming().impactTime - hero:GetAdjustedAttackActionTime()
+            local _, planTime = CountPlans(1)
+
+            Replace(object.farming, 'IsTurn', function() return false end)
+            Expect('whether the hero plans because its swing has begun', planTime > swingTime, false)
             Expect('how often the hero plans while it swings', CountPlans(4), 0)
             WaitFor('the strike', 5, function() return hero:GetAttackTiming().impactTime == nil end)
             Expect('whether the hero plans after its strike', CountPlans(2) > 0, true)
@@ -1452,6 +1445,47 @@ function checks.Swing_That_Began_As_Planned_Is_Thought_Over_Only_With_News()
     end
 
     Testing.Delete(entityIDs[2])
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Swing_Is_Thought_Over_Once_An_Enemy_Hero_Has_Struck()
+    local hero = SendToArena(object)
+    local enemy, enemyID = BringEnemy(arena + east * 500)
+    local enemyHero = enemy:GetHeroUnit()
+    local Act, CountPlans = object.brain.Act, WatchPlans()
+    local isFree = false
+
+    Replace(object.brain, 'Act', function()
+        if isFree then
+            Act()
+        end
+    end)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 300 }
+    }
+
+    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.8)
+
+    -- Hits On Its Own Hero Are In No Forecast Of The Bot
+    Testing.OrderAttack(enemyID, Testing.GetPlayerHeroIndex(object:GetPlayerID()))
+
+    -- The Hero Has To Be In Its Swing When The Enemy Hero Strikes
+    WaitFor('the swing of the enemy hero', 5, function()
+        local impactTime = enemyHero:GetAttackTiming().impactTime
+
+        return impactTime ~= nil and impactTime - HoN.GetGameTime() <= 6 * object.attack.stepLength
+    end)
+
+    isFree = true
+    WaitFor('the swing of the hero', 1, function() return hero:GetAttackTiming().impactTime ~= nil end)
+    Replace(object.farming, 'IsTurn', function() return false end)
+    CountPlans(1)
+    Expect('whether the enemy hero is still in its swing', enemyHero:GetAttackTiming().impactTime ~= nil, true)
+    WaitFor('the strike of the enemy hero', 1, function() return enemyHero:GetAttackTiming().impactTime == nil end)
+    Expect('whether the hero is still in its swing', hero:GetAttackTiming().impactTime ~= nil, true)
+    Expect('whether the hero plans during its swing when the enemy hero has struck', CountPlans(1) > 0, true)
+    Testing.Delete(entityIDs[1])
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

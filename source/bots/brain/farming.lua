@@ -227,33 +227,9 @@ end
 
 -- Returns The First Step In Which The Lowest Health Of A Creep, Or Its Highest, Is No More Than This, Or "math.huge" If That Is After The Forecast
 local function FindFall(creep, isHighest, health)
-    local healths = isHighest and creep.highestHealths or creep.lowestHealths
-    local first, last = 0, stepCount
+    local time = forecast.GetFallTime(creep.unit, health, isHighest, creep.future)
 
-    GetHealth(creep, first)
-    GetHealth(creep, last)
-
-    -- A Creep That Nobody Attacks Can Have Healed Above This By The End
-    if healths[first] <= health then
-        return first
-    elseif healths[last] > health then
-        return math.huge
-    end
-
-    -- Health Only Falls, Apart From What A Creep Heals
-    while first < last do
-        local middle = floor((first + last) / 2)
-
-        GetHealth(creep, middle)
-
-        if healths[middle] <= health then
-            last = middle
-        else
-            first = middle + 1
-        end
-    end
-
-    return last
+    return time ~= nil and (time - now) / stepLength or math.huge
 end
 
 -- Returns How Likely It Is That This Many Hits Of The Hero Do At Least This Much Damage Together

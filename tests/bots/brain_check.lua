@@ -87,6 +87,46 @@ local function ReplaceSetting(name, value)
     setting:Set(value)
 end
 
+-- Has The Forecast Of This Bot Tell Healths That The Check Chooses: "healths" Has A Function For Each Creep, Which Takes A Time And The Future That The Bot Asks About, If Any, And Returns The Lowest And The Highest Health, Or One For Both
+local function ReplaceHealth(healths)
+    local forecast = object.forecast
+    local GetHealth, GetFallTime = forecast.GetHealth, forecast.GetFallTime
+
+    Replace(forecast, 'GetHealth', function(creep, time, future)
+        if healths[creep] == nil then
+            return GetHealth(creep, time, future)
+        end
+
+        local lowest, highest = healths[creep](time, future)
+
+        return lowest, highest or lowest
+    end)
+
+    Replace(forecast, 'GetFallTime', function(creep, health, isHighest, future)
+        if healths[creep] == nil then
+            return GetFallTime(creep, health, isHighest, future)
+        end
+
+        local start, horizon = HoN.GetGameTime(), object.sight.horizon
+
+        local function HasFallen(time)
+            local lowest, highest = forecast.GetHealth(creep, time, future)
+
+            return (isHighest and highest or lowest) <= health
+        end
+
+        if not HasFallen(start) and not HasFallen(start + horizon) then
+            return nil
+        end
+
+        for time = start, start + horizon, object.attack.stepLength do
+            if HasFallen(time) then
+                return time
+            end
+        end
+    end)
+end
+
 -- Leaves The Map To A Check That Puts Its Own Creeps Somewhere, With No Other Creeps And No New Waves Until It Is Over
 local function ClearMap()
     -- In A Match That Begins While No Waves Come, None Ever Comes, Not Even For The Checks After This One
@@ -135,7 +175,7 @@ local function ReloadScripts()
     WaitFor('the scripts to be read again', 30, function() return BrainCheck.bots[BrainCheck.playerID] ~= reloaded end)
 end
 
-object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, ReplaceSetting = ReplaceSetting, ClearMap = ClearMap, GetBots = GetBots, ThinkAs = ThinkAs, ReloadScripts = ReloadScripts }
+object.checking = { Expect = Expect, WaitFor = WaitFor, Replace = Replace, ReplaceSetting = ReplaceSetting, ReplaceHealth = ReplaceHealth, ClearMap = ClearMap, GetBots = GetBots, ThinkAs = ThinkAs, ReloadScripts = ReloadScripts }
 
 runfile '/bots/scene.lua'
 

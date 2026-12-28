@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.GetBots
+local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, GetBots = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.GetBots
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, alive = 0x01, 0x02, 0x20
@@ -561,7 +561,6 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Walks_To_The_Next_Creep_Before_It_Needs_The_Hit()
     local hero = PutHero(object, arena, function() return Vector3.Create(arena.x, arena.y) end)
-    local GetHealth = object.forecast.GetHealth
     local denies = hero:GetCreepDenies()
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', arena + east * 1500)
     local damage = object.attack.GetDamage(hero, creep)
@@ -571,15 +570,7 @@ function checks.Walks_To_The_Next_Creep_Before_It_Needs_The_Hit()
     local startingHealth = math.min(damage * 5, creep:GetMaxHealth() * 0.45)
 
     -- The Creep Can Be Taken Only After Some Time, And Only For A Moment
-    Replace(object.forecast, 'GetHealth', function(unit, time)
-        if unit == creep then
-            local health = time < weakTime and startingHealth or time < weakTime + 600 and damage * 0.8 or 0
-
-            return health, health
-        end
-
-        return GetHealth(unit, time)
-    end)
+    ReplaceHealth { [creep] = function(time) return time < weakTime and startingHealth or time < weakTime + 600 and damage * 0.8 or 0 end }
 
     local arrivalTime
 

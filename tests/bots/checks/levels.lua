@@ -60,7 +60,7 @@ function checks.Same_Act_Keeps_Its_Error()
         levels.Set(level)
 
         local differences = 0
-        local previousDelay
+        local previousDamage
 
         for _ = 1, 100 do
             local act = MakeAct()
@@ -74,15 +74,40 @@ function checks.Same_Act_Keeps_Its_Error()
                 Expect('the forward error of the distance of an act that was asked about again', levels.GetDistanceError(act).y, distance.y)
             end
 
-            if previousDelay ~= nil and delay ~= previousDelay then
+            -- Two Acts In A Row Can Have The Same Delay, Since It Is A Whole Number Of Steps
+            if previousDamage ~= nil and damage ~= previousDamage then
                 differences = differences + 1
             end
 
-            previousDelay = delay
+            previousDamage = damage
         end
 
         -- Keeping An Error Must Not Mean That Every Act Gets The Same One
-        Expect('how many acts got another delay than the one before at level ' .. level, differences > 90, true)
+        Expect('how many acts got another error of the damage than the one before at level ' .. level, differences > 90, true)
+    end
+end
+
+-- The Journal Asks For All Errors At Once, And Has To Tell What The Bot Really Does
+function checks.Errors_Are_Told_As_The_Bot_Commits_Them()
+    local levels = object.levels
+
+    for level = lowestLevel, highestLevel do
+        levels.Set(level)
+
+        local actCount = levels.GetActCount()
+
+        Expect('what is told about an act that the bot has not asked about', levels.GetErrors(MakeAct()), nil)
+        Expect('how many acts are kept after that', levels.GetActCount(), actCount)
+
+        for _ = 1, 100 do
+            local act = MakeAct()
+            local delay = levels.GetDelay(act)
+            local toldDelay, damageError, judgementError = levels.GetErrors(act)
+
+            Expect('the delay that is told at level ' .. level, toldDelay, delay)
+            Expect('the error of the damage that is told at level ' .. level, damageError, levels.GetDamageError(act))
+            Expect('the error of the judgement that is told at level ' .. level, 1 + judgementError, levels.GetJudgement(act))
+        end
     end
 end
 
@@ -93,14 +118,14 @@ function checks.Errors_Fill_Their_Spread()
     for level = lowestLevel, highestLevel - 1 do
         levels.Set(level)
 
-        local delays, damages, judgements = {}, {}, {}
+        local damages, judgements = {}, {}
         local sumX, sumY, sumSquaredRadii, farthest = 0, 0, 0, 0
 
         for draw = 1, drawCount do
             local act = MakeAct()
             local distance = levels.GetDistanceError(act)
 
-            delays[draw], damages[draw], judgements[draw] = levels.GetDelay(act), levels.GetDamageError(act), levels.GetJudgement(act)
+            damages[draw], judgements[draw] = levels.GetDamageError(act), levels.GetJudgement(act)
             sumX = sumX + distance.x
             sumY = sumY + distance.y
             sumSquaredRadii = sumSquaredRadii + distance.x * distance.x + distance.y * distance.y
@@ -123,12 +148,10 @@ function checks.Errors_Fill_Their_Spread()
             ExpectNear('the mean ' .. name, sum / #draws, mean, width * 0.02)
         end
 
-        local maximumDelay = levels.spreads[level].timing
         local maximumDamage = levels.spreads[level].damage
         local maximumJudgement = levels.spreads[level].judgement
         local radius = levels.spreads[level].distance
 
-        Measure('delay', delays, 0, maximumDelay, maximumDelay / 2)
         Measure('error of the damage', damages, -maximumDamage, maximumDamage, 0)
         Measure('judgement', judgements, 1 - maximumJudgement, 1 + maximumJudgement, 1)
 
@@ -139,6 +162,34 @@ function checks.Errors_Fill_Their_Spread()
         ExpectNear('the mean sideways point' .. name, sumX / drawCount, 0, radius * 0.04)
         ExpectNear('the mean forward point' .. name, sumY / drawCount, 0, radius * 0.04)
         ExpectNear('the mean squared distance' .. name, sumSquaredRadii / drawCount, radius * radius / 2, radius * radius * 0.02)
+    end
+end
+
+function checks.Delay_Is_As_Long_On_Average_As_The_Level_Asks_For()
+    local levels, stepLength = object.levels, object.attack.stepLength
+
+    for level = lowestLevel, highestLevel - 1 do
+        levels.Set(level)
+
+        local timing = levels.spreads[level].timing
+        local lowest, highest, sum = math.huge, 0, 0
+
+        for _ = 1, drawCount do
+            local delay = levels.GetDelay(MakeAct())
+
+            Expect('how far a delay at level ' .. level .. ' is from a whole step', delay % stepLength, 0)
+
+            lowest, highest, sum = math.min(lowest, delay), math.max(highest, delay), sum + delay
+        end
+
+        Expect('the shortest delay at level ' .. level, lowest, 0)
+
+        if math.abs(highest - timing) > stepLength / 2 then
+            error('the longest delay at level ' .. level .. ': expected ' .. timing .. ' within half a step, got ' .. highest)
+        end
+
+        -- With 10,000 Draws, The Mean Is At Least 6 Times Its Standard Deviation Away From This Limit
+        ExpectNear('the mean delay at level ' .. level, sum / drawCount, timing / 2, timing * 0.03)
     end
 end
 
@@ -203,12 +254,12 @@ function checks.Forgotten_Acts_Take_No_Memory()
 
     -- One That Is Asked About Now And Then Is Kept, And The Others Are Gone Half A Minute After The Last Time Anybody Asked
     local kept = MakeAct()
-    local keptDelay = levels.GetDelay(kept)
+    local keptDamage = levels.GetDamageError(kept)
 
     for _ = 1, 4 do
         Advance(20)
         levels.Set(lowestLevel)
-        Expect('the delay of an act that is asked about every 20 seconds', levels.GetDelay(kept), keptDelay)
+        Expect('the error of the damage of an act that is asked about every 20 seconds', levels.GetDamageError(kept), keptDamage)
     end
 
     Expect('the acts that are asked about every 20 seconds', levels.GetActCount(), 1)
@@ -230,12 +281,12 @@ function checks.Each_Bot_Gets_The_Level_Of_Its_Line_Up()
     for index, bot in ipairs(GetBots(object:GetTeam())) do
         local levels = bot.levels
         local act = MakeAct()
-        local delay = levels.GetDelay(act)
+        local damage = levels.GetDamageError(act)
 
-        -- An Act Keeps Its Share Of The Spread When The Level Changes, So Only The Level That The Bot Really Has Gives The Same Delay Again
+        -- An Act Keeps Its Share Of The Spread When The Level Changes, So Only The Level That The Bot Really Has Gives The Same Error Again
         for level = lowestLevel, highestLevel do
             levels.Set(level)
-            Expect('whether ' .. bot:GetName() .. ' plays at level ' .. level, levels.GetDelay(act) == delay, level == lineUp[index])
+            Expect('whether ' .. bot:GetName() .. ' plays at level ' .. level, levels.GetDamageError(act) == damage, level == lineUp[index])
         end
     end
 end
@@ -244,23 +295,24 @@ function checks.A_Level_That_Does_Not_Exist_Leaves_The_Level_As_It_Was()
     local levels = object.levels
     local act = MakeAct()
 
+    -- A Delay Can Be Equal At Two Levels, Since It Is A Whole Number Of Steps, But The Error Of The Damage Cannot
     levels.Set(highestLevel)
-    Expect('the delay at the highest level', levels.GetDelay(act), 0)
+    Expect('the error of the damage at the highest level', levels.GetDamageError(act), 0)
 
     for _, unusable in ipairs { 0, 6, -1, 2.5, 'Easy', 0 / 0, math.huge, {}, true } do
         levels.Set(unusable)
-        Expect('the delay after a level of ' .. tostring(unusable), levels.GetDelay(act), 0)
+        Expect('the error of the damage after a level of ' .. tostring(unusable), levels.GetDamageError(act), 0)
     end
 
     levels.Set(nil)
-    Expect('the delay after no level', levels.GetDelay(act), 0)
+    Expect('the error of the damage after no level', levels.GetDamageError(act), 0)
     levels.Set()
-    Expect('the delay after nothing at all', levels.GetDelay(act), 0)
+    Expect('the error of the damage after nothing at all', levels.GetDamageError(act), 0)
 
     levels.Set(lowestLevel)
 
-    local delay = levels.GetDelay(act)
+    local damage = levels.GetDamageError(act)
 
     levels.Set(0)
-    Expect('the delay at the lowest level, after a level of 0', levels.GetDelay(act), delay)
+    Expect('the error of the damage at the lowest level, after a level of 0', levels.GetDamageError(act), damage)
 end
