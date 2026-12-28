@@ -134,7 +134,7 @@ Some checks read files instead of playing a match. They run before all other che
 
 - **`No_Other_File_Knows_A_Level`** fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means.
 - **`No_Other_File_Reads_The_Journal`** fails when a file of the brain does more with the journal than to tell it something, so that no bot goes by what is written down about it.
-- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a part of a match otherwise than `tests/bots/explanations/` says. The sentences there are written by hand, from what the brain weighs. When you change what the journal writes or what the tool says, work out from the code of the brain what is true, and write that there. Never copy what the tool prints, or the check proves nothing.
+- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a part of a match otherwise than `tests/bots/explanations/` says. The sentences there are written by hand, from what the brain weighs. The files named `match` come from a real match, and the log named `written` is written by hand as well, for the sentences that this match does not need. When you change what the journal writes or what the tool says, work out from the code of the brain what is true, and write that there. Never copy what the tool prints, or the check proves nothing.
 
 ## Finding Out Why A Bot Did Something
 
@@ -156,6 +156,10 @@ pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -From 3:20 -To
 Each decision stands at the time at which the bot made it, with what it weighed at that time. A bot that changes its mind again and again writes only once it has settled, and the tool then says how often it had changed its mind before. Between two such lines, a bot can have wanted something for a moment that no line tells.
 
 A bot plans several hits at once, and takes the order that brings the most in all. So the first creep of a plan is not always the one that is worth the most, and the tool names those that come after it, and those that the bot leaves out.
+
+A bot often gives up a creep before somebody else takes it. The tool then tells what the bot had found against the creep at that moment: that its own hit would come too late, that the creep would not get weak enough, that it would cost more than it brings, that the hero could not attack, or that another creep was the better choice.
+
+The tool also tells when a hero was stunned, silenced, disarmed, or immobilised, and for how long, and repeats this at a death that comes soon afterwards. When a log lacks a reason, as an older one can, the tool says that the log does not tell it.
 
 The bots compare everything they could do by its worth in gold. A creep is worth the gold and the experience that it gives, and health, a walk, and a death cost what the bot could have earned otherwise. So these figures say what a bot expected, and not what it got.
 
