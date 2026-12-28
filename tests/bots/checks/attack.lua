@@ -244,8 +244,6 @@ function checks.Swing_Lands_When_Worked_Out()
     for swing = 1, 60 do
         local place = arena + east * distances[swing % #distances + 1]
 
-        Testing.KillNeutrals()
-
         -- Walks Another Way Each Time, So That The Hero Looks Away From The Creep By Another Angle, And Another While, So That More Or Less Of The Time Until The Next Swing Is Left
         object:OrderPosition(hero, 'Move', hero:GetPosition() + Vector3.Create(math.cos(swing * 2.4), math.sin(swing * 2.4)) * 1000)
 
@@ -285,7 +283,6 @@ function checks.Swing_In_Progress_Goes_On_Only_For_The_Same_Target()
     for swing = 1, 20 do
         local target = swing % 2 == 0 and first or second
 
-        Testing.KillNeutrals()
         object:OrderEntity(hero, 'Attack', first)
         WaitFor('the swing', 5, function() return hero:GetAttackTiming().impactTime ~= nil end)
 
@@ -343,8 +340,6 @@ function checks.Hits_Of_Creeps_Are_Worked_Out()
     for kind, distance in pairs { Melee = 100, Ranged = 400, Siege = 600 } do
         for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
             local attacker, attackerID, target, targetID
-
-            Testing.KillNeutrals()
 
             -- The Own Creep Comes First, Since The Bot Sees The Other One Through It
             if team == object:GetTeam() then
