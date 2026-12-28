@@ -233,7 +233,7 @@ $chosenChecks = @($Check ? ($checks | Where-Object Name -eq $Check) : $checks)
 if ($ScenePath) {
     $scene = Get-Content -LiteralPath $ScenePath -Raw
     $Check = $sceneCheckName
-    $chosenChecks = @([pscustomobject] @{ Name = $sceneCheckName; Settings = Get-SceneSettings -Text $scene -DefinitionsPath (Join-Path $PSScriptRoot '..' 'tests' 'bots' 'definitions') })
+    $chosenChecks = @([pscustomobject] @{ Name = $sceneCheckName; Settings = Get-SceneSettings -Text $scene -DefinitionsPath (Join-Path $PSScriptRoot '..' 'tests' 'bots' 'definitions'); Part = '' })
 }
 
 # These Checks Read Files Instead Of Playing A Match, Since A Script In A Match Cannot List A Folder
@@ -265,7 +265,7 @@ if ($Shuffle) {
 # The Checks That Need The Same Match Run In It One After Another, But A Match Has Only One Beginning, And What Spoils It For Others Comes Last
 $groups = @(foreach ($group in $chosenChecks | Group-Object Settings) {
     $openers = @($group.Group | Where-Object Part -eq 'From Its Beginning')
-    $others = @($group.Group | Where-Object Part -eq '') + @($group.Group | Where-Object Part -eq 'At Its End')
+    $others = @($group.Group | Where-Object Part -ne 'From Its Beginning' | Sort-Object { $_.Part -eq 'At Its End' } -Stable)
 
     while ($openers.Count + $others.Count -gt 0) {
         $matchChecks = @($openers | Select-Object -First 1)
