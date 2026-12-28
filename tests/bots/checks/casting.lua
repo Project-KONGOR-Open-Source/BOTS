@@ -1368,7 +1368,7 @@ function checks.What_Is_Wound_Up_Instead_Is_Not_Waited_For()
     end)
 
     Expect('how a use ends when the hero winds up something else', ending .. ' ' .. tostring(reason), 'failed otherOrder')
-    Expect('whether the hero still winds that up', own.hero:GetBehavior():GetCastingActionState():IsActive(), true)
+    Expect('whether the effect of that is still to come', other:CanActivate(), true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
