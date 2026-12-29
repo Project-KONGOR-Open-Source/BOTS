@@ -1944,7 +1944,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainLegionnaireBot@5|BrainSwiftbladeBot@5|BrainMoonQueenBot@5|BrainParasiteBot@5|BrainOpheliaBot@5 bots2:BrainFlintBeastwoodBot@5|BrainGlaciusBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.Clearing_Goes_As_Told_In_Camps_That_Are_Twice_As_Strong()
-    ExpectAsTold(ClearCampsOfBothTeams(deflectingItems, { 11, 16 }, 2, { Change = DoubleCreeps }))
+    ExpectAsTold(ClearCampsOfBothTeams(deflectingItems, { 11, 16, 21 }, 3, { Change = DoubleCreeps }))
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainLegionnaireBot@5|BrainSwiftbladeBot@5|BrainMoonQueenBot@5|BrainParasiteBot@5|BrainOpheliaBot@5 bots2:BrainFlintBeastwoodBot@5|BrainGlaciusBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
