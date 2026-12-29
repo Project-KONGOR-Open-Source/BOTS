@@ -994,6 +994,72 @@ function checks.Creep_That_Nobody_Has_Seen_Keeps_Its_Camp_From_Being_Filled()
     Expect('whether that is what stands there', GetTrueKinds(camp), guesses)
 end
 
+function checks.Creep_That_Nobody_Has_Seen_For_A_Moment_Is_No_New_Group()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp, income, CanSeePosition = found.camp, GetIncome(), HoN.CanSeePosition
+    local hiddenSpot = camp.spots[#camp.spots]
+
+    Testing.LevelMax(heroID)
+    Testing.Refresh(heroID)
+
+    -- As If A Tree Stood Before A Place In The Camp Where Nobody Is, So That Others Could Be There
+    local function HideSpot()
+        HoN.CanSeePosition = function(position) return position ~= hiddenSpot and CanSeePosition(position) end
+    end
+
+    -- Has A Creep Vanish From A Place That The Team Sees, As Behind Trees, And Come Back
+    local function LoseCreep(isGuessed)
+        local kinds, count, creep = GetKinds(camp.creeps), #camp.creeps, camp.creeps[1]
+        local creepID, homeX, homeY = FindCreepID(creep), creep.homeX, creep.homeY
+
+        Testing.SetPosition(creepID, arena.x, arena.y)
+        WaitFor('the creep to be out of sight', 5, function() return creep.unit:GetHealth() == nil end)
+        WaitForLooks()
+        Expect('how many creeps the team knows while one is gone', #camp.creeps, count - 1)
+        Testing.SetPosition(creepID, homeX, homeY)
+        WaitForLooks()
+        Expect('which creeps the team knows once it is back', GetKinds(camp.creeps), kinds)
+        Expect('how many groups there are', camp.stacks, 1)
+        Expect('whether the team guesses', camp.isGuessed, isGuessed)
+        WaitFor('the fight to be played through', 10, function() return not select(2, income.GetClearing(hero, camp)) end)
+
+        local told = income.GetClearing(hero, camp)
+
+        Expect('how many fights the hero can have to win', told ~= nil and #told.endings, 1)
+        Expect('against whom', GetKinds(told.endings[1].creeps), kinds)
+    end
+
+    Replace(HoN, 'CanSeePosition', CanSeePosition)
+
+    -- A Group That The Team Has Seen All Of Before
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+    HideSpot()
+    LoseCreep(false)
+    HoN.CanSeePosition = CanSeePosition
+    WaitForLooks()
+    Expect('how many groups there are once the team sees all', camp.stacks, 1)
+    Expect('which group the team takes for the last one', camp.shares[FindGroup(camp, GetKinds(camp.creeps))], 1)
+
+    -- And One Of Which It Cannot Know That There Is Nobody Else
+    EmptyCamps()
+    WaitForLooks()
+    PutAt(object, arena)
+    WaitForSight()
+    FillCamps()
+    HideSpot()
+    PutAt(object, found.place)
+    WaitForLooks()
+    LoseCreep(true)
+end
+
 function checks.Creeps_From_Before_Stay_Beside_Whoever_Is_Guessed()
     local function MakeCamp(former, arrivals)
         local creeps, new = {}, {}
@@ -1003,7 +1069,7 @@ function checks.Creeps_From_Before_Stay_Beside_Whoever_Is_Guessed()
         end
 
         for _, kind in ipairs(arrivals) do
-            table.insert(creeps, { kind = kind, states = {}, talents = { auras = {} }, isNew = true })
+            table.insert(creeps, { kind = kind, states = {}, talents = { auras = {} } })
             table.insert(new, kind)
         end
 

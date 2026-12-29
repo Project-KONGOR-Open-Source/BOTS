@@ -27,7 +27,7 @@ local list
 -- How Many Heroes The Team Has, Among Whom They Can Share Experience
 local heroCount = 0
 
--- The "unit" And The "camp" Of Each Creep Of The Jungle, By Its Unique ID
+-- The "unit" And The "camp" Of Each Creep Of The Jungle, By Its Unique ID, With The "arrivals" Of The Camp Among Which It Came, And The "creep" As The Team Has Seen It Last
 local homes = {}
 
 -- What Each Group Is Like When It Has Just Come, By Its Kinds And By How Far It Follows Somebody, Since Many Camps Can Hold The Same Ones
@@ -180,7 +180,7 @@ local function CountStacks(camp)
     for _, creep in ipairs(camp.creeps) do
         table.insert(kinds, creep.kind)
 
-        if not creep.isNew then
+        if creep.home.arrivals ~= camp.arrivals then
             table.insert(formerKinds, creep.kind)
         end
     end
@@ -250,11 +250,8 @@ local function NoteArrivals(camp)
         end
     end
 
+    -- Whoever Came Among The Others Is Not New Any More
     camp.arrivals = {}
-
-    for _, creep in ipairs(camp.creeps) do
-        creep.isNew = nil
-    end
 end
 
 -- Returns Whether The Team Sees Everybody Who Can Be In A Camp
@@ -394,8 +391,8 @@ function camps.FindHero()
 end
 
 -- Returns The Description Of A Creep In Sight, With What The Team Remembers Of It
-local function Describe(unit, former, hero, time)
-    local creep = clearing.DescribeCreep(unit, hero, heroCount)
+local function Describe(unit, home, hero, time)
+    local creep, former = clearing.DescribeCreep(unit, hero, heroCount), home.creep
 
     -- What A Creep Gets Back Once Nobody Sees It Any More Is Counted From Here
     creep.seenTime, creep.seenHealth = time, creep.health
@@ -407,7 +404,7 @@ local function Describe(unit, former, hero, time)
         creep.homeX, creep.homeY = former.homeX, former.homeY
     end
 
-    creep.isNew = former == nil or former.isNew
+    creep.home, home.creep = home, creep
 
     return creep
 end
@@ -449,7 +446,7 @@ local function LookAtCamp(camp, hero)
         local unit = creep.unit
 
         if unit:IsValid() and unit:GetHealth() ~= nil and unit:IsAlive() and unit:GetOwnerPlayerID() == nil then
-            local present = Describe(unit, creep, hero, time)
+            local present = Describe(unit, creep.home, hero, time)
 
             -- A Difference Counts From The Health For Which The Last Fight Was Played Through
             present.notedHealth = creep.notedHealth
@@ -474,15 +471,22 @@ local function LookAtCamp(camp, hero)
         if not known[unit] and unit:GetTeam() == HoN.GetNeutralTeam() and unit:GetOwnerPlayerID() == nil and unit:GetCanAttack() and unit:GetHealth() ~= nil then
             homes[uniqueID] = homes[uniqueID] or { unit = unit, camp = FindCamp(unit:GetPosition()) }
 
-            if homes[uniqueID].camp == camp then
-                local creep = Describe(unit, nil, hero, time)
+            local home = homes[uniqueID]
 
-                creep.notedHealth = creep.health
+            if home.camp == camp then
+                local isKnown = home.creep ~= nil
+                local creep = Describe(unit, home, hero, time)
+
+                creep.notedHealth, hasChanged = creep.health, true
                 table.insert(creeps, creep)
-                table.insert(camp.arrivals, creep.kind)
 
-                -- Who Sees Only Some Of The New Creeps Still Has To Guess The Others
-                camp.isGuessed, hasChanged = not isInSight, true
+                -- A Creep Of Which The Team Has Only Lost Sight For A While Has Not Come Anew
+                if not isKnown then
+                    table.insert(camp.arrivals, creep.kind)
+
+                    -- Who Sees Only Some Of The New Creeps Still Has To Guess The Others
+                    home.arrivals, camp.isGuessed = camp.arrivals, not isInSight
+                end
             end
         end
     end
