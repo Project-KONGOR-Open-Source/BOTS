@@ -1,9 +1,14 @@
-Deaths: 8
+Deaths: 11
     3: while the bot waited for creeps
         Killed By: heroes (3 times)
         Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 3
         What They Had Decided Before: not to go home (3 times)
         When: Glacius (Legion) At 0:45, 1:16; Magmus (Hellbourne) At 0:50
+    2: after the bot had decided too late to go home
+        Killed By: heroes (twice)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 2
+        What They Had Decided Before: going home with less than a quarter of their health left (once), running home with less than a quarter of their health left (once)
+        When: Glacius (Legion) At 1:26, 1:38
     1: after a decision about "dance", which this tool does not know
         Killed By: heroes (once)
         Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
@@ -14,6 +19,11 @@ Deaths: 8
         Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
         What They Had Decided Before: going home with less than a quarter of their health left (once)
         When: Glacius (Legion) At 1:04
+    1: after the bot had decided to go home, while it was hindered by something that this tool does not know: "frozen"
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: going home with less than a quarter of their health left (once)
+        When: Glacius (Legion) At 1:46
     1: after the decision "flank" about "place", which this tool does not know
         Killed By: heroes (once)
         Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
@@ -29,11 +39,19 @@ Deaths: 8
         Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
         What They Had Decided Before: not to go home (once)
         When: Glacius (Legion) At 0:24
-Creeps That The Bots Had Planned For And Did Not Get: 5
+Creeps That The Bots Had Planned For And Did Not Get: 7
     2: after the bot had given the creep up, for a reason that this tool does not know: "dance"
         Taken By: other creeps (twice)
         What They Had Decided Before: something that this tool does not know: "dance" (twice)
         When: Glacius (Legion) At 0:11, 0:22
+    1: after the bot had given the creep up, for a reason that this tool does not know: "late"
+        Taken By: other creeps (once)
+        What They Had Decided Before: something that this tool does not know: "late" (once)
+        When: Glacius (Legion) At 1:21
+    1: after the bot had given the creep up, for a reason that this tool does not know: "walking"
+        Taken By: other creeps (once)
+        What They Had Decided Before: taking no creep (once)
+        When: Glacius (Legion) At 1:20
     1: after the bot had seen that its own hit would come too late
         Taken By: other creeps (once)
         What They Had Decided Before: something that this tool does not know: "dance" (once)

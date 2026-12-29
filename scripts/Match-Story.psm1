@@ -49,8 +49,11 @@ $lossReasons = @{
     waiting     = @{ Sentence = 'It had not begun its swing yet, {1}.'; Cause = 'before the bot began its swing' }
     untoldHit   = @{ Sentence = 'Its own hit {0}, and this log does not tell how far it had come.'; Cause = 'before the bot''s own hit landed, and the log does not tell how far it had come' }
     unplanned   = @{ Sentence = 'It had not begun a swing at it, and this log does not tell whether it still meant to.'; Cause = 'before the bot began a swing at the creep, and the log does not tell whether it still meant to' }
+    untold      = @{ Sentence = 'It had given this one up, but this log does not tell why.'; Cause = 'after the bot had given the creep up, for a reason that the log does not tell' }
+}
 
-    # What The Brain Had Found Against The Creep When The Bot Gave It Up
+# Why A Bot Has Given A Creep Up, By The Words That The Brain Writes Into The Field "dropped", Apart From The Reasons Above, Whose Names Are No Such Words
+$obstacleReasons = @{
     late        = @{ Sentence = 'It had given this one up, because it expected the creep to be dead before its own hit could land.'; Cause = 'after the bot had seen that its own hit would come too late' }
     strong      = @{ Sentence = 'It had given this one up, because it no longer expected the creep to get weak enough soon.'; Cause = 'after the bot had seen that the creep would not get weak enough soon' }
     danger      = @{ Sentence = 'It had given this one up, because the creep would have cost more than it brings.'; Cause = 'after the bot had found that the creep cost more than it brought' }
@@ -62,14 +65,17 @@ $lossReasons = @{
     unable      = @{ Sentence = 'It had given this one up, because it could not attack.'; Cause = 'after the bot had become unable to attack' }
     away        = @{ Sentence = 'It had given this one up, because the creep was too far away, or out of its sight.'; Cause = 'after the creep had got out of the reach or the sight of the bot' }
     unknown     = @{ Sentence = 'It had given this one up, because it could not tell how the health of the creep would go on.'; Cause = 'after the bot could no longer tell how the health of the creep would go on' }
-    untold      = @{ Sentence = 'It had given this one up, but this log does not tell why.'; Cause = 'after the bot had given the creep up, for a reason that the log does not tell' }
 }
 
-# Why A Hero That Had Decided To Go Home Did Not Get Away, As A Part Of A Sentence About Many Deaths
+# What Can Hinder A Hero, In The Order In Which A Sentence Names It
+$hindranceNames = 'stunned', 'silenced', 'disarmed', 'immobilised'
+
+# Why A Hero That Had Decided To Go Home Did Not Get Away, As A Part Of A Sentence About Many Deaths, Which Takes The Names Of What Hindered The Hero And The Tools Do Not Know
 $retreatReasons = @{
-    held   = 'after the bot had decided to go home, but could not move for most or all of the time left'
-    late   = 'after the bot had decided too late to go home'
-    caught = 'after the bot had decided to go home, but before it got there'
+    held    = 'after the bot had decided to go home, but could not move for most or all of the time left'
+    unknown = 'after the bot had decided to go home, while it was hindered by something that this tool does not know: "{0}"'
+    late    = 'after the bot had decided too late to go home'
+    caught  = 'after the bot had decided to go home, but before it got there'
 }
 
 # What A Bot Meant To Do With The Creeps When It Lost One
@@ -127,7 +133,7 @@ $subjects = [ordered] @{
         # That A Hero Has Nearly All Of Its Health Gives No Reason For Anything
         Unrepeated = 'healthy'
         Choices    = 'healthy', 'stay', 'use', 'home', 'flee'
-        Blame      = { param($Match, $Player, $Time) $retreatReasons["$((Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $Time).Reason)"] }
+        Blame      = { param($Match, $Player, $Time) $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $Time; $retreatReasons["$($retreat.Reason)"] -f ($retreat.UnknownNames -join '", "') }
         BlameRank  = 1
         Instead    = @{ Word = 'home'; Intention = 'going home'; Sentence = 'It wanted to go home, and left the creeps alone.'; Cause = 'after the bot had decided to go home' }
         Scene      = 'Told'
@@ -589,6 +595,8 @@ function Get-Hindrance {
         Start           = $Decision.Time
         End             = $Decision.Time + [long] (Get-Field -Text $Decision.Text -Name 'held')
         PreventsWalking = 'stunned' -in $names -or 'immobilised' -in $names
+        # Nobody Knows Whether These Do
+        UnknownNames    = @($names | Where-Object { $_ -notin $hindranceNames })
     }
 }
 
@@ -599,11 +607,11 @@ function Find-Hindrance {
     return $Match.DecisionsBySubject["$PlayerNumber hindered"] | Where-Object { $_ } | ForEach-Object { Get-Hindrance -Decision $_ } | Where-Object { $_.Start -lt $To -and $_.End -gt $From }
 }
 
-# Returns For How Long A Hero Was Stunned Or Immobilised Between Two Times
+# Returns For How Long A Hero Was Stunned Or Immobilised Between Two Times; With "WithUnknown" Also For How Long It Was Hindered By Something That The Tools Do Not Know
 function Get-HeldTime {
-    param([object] $Match, [int] $PlayerNumber, [long] $From, [long] $To)
+    param([object] $Match, [int] $PlayerNumber, [long] $From, [long] $To, [switch] $WithUnknown)
 
-    return [long] (Find-Hindrance -Match $Match -PlayerNumber $PlayerNumber -From $From -To $To | Where-Object PreventsWalking | ForEach-Object { [Math]::Min($_.End, $To) - [Math]::Max($_.Start, $From) } | Measure-Object -Sum).Sum
+    return [long] (Find-Hindrance -Match $Match -PlayerNumber $PlayerNumber -From $From -To $To | Where-Object { $_.PreventsWalking -or ($WithUnknown -and $_.UnknownNames) } | ForEach-Object { [Math]::Min($_.End, $To) - [Math]::Max($_.Start, $From) } | Measure-Object -Sum).Sum
 }
 
 # Returns When A Hero That Died Had Decided To Go Home, As That Decision, For How Much Of The Time Until Its Death It Could Move, And What Kept It From Getting Away, Or Nothing If It Had Not Decided So
@@ -612,9 +620,11 @@ function Get-Retreat {
 
     $start = $null
     $decision = Find-Decision -Match $Match -PlayerNumber $PlayerNumber -Subject 'health' -Time $DeathTime
+    $lastDeath = Find-LastDeath -Match $Match -Player $Match.Players[$PlayerNumber] -Time $DeathTime
+    $lastDeathTime = $lastDeath ? $lastDeath.Time : -1
 
     # A Hero That Runs Home Because Every Place Is Deadly Goes On Home Afterwards, Which Is The Same Way
-    while ($decision -and $decision.Choice -in 'home', 'flee') {
+    while ($decision -and $decision.Time -gt $lastDeathTime -and $decision.Choice -in 'home', 'flee') {
         $start = $decision
         # Of What Was Only Counted, Nobody Knows How Long Each Choice Held
         $decision = (Get-Field -Text $start.Text -Name 'changes') ? $null : (Find-Decision -Match $Match -PlayerNumber $PlayerNumber -Subject 'health' -Time ($start.Time - 1))
@@ -629,15 +639,18 @@ function Get-Retreat {
     $isDeadly = $way -and (Get-Field -Text $way.Text -Name 'cost') -eq 'death'
 
     # A Hero That Decides At The Very Moment Of Its Death Has No Time Left, But Can Have Been Unable To Move Before
-    $isHeld = (Get-HeldTime -Match $Match -PlayerNumber $PlayerNumber -From ($duration -gt 0 ? $start.Time : $DeathTime - 1) -To $DeathTime) -gt 0
+    $period = @{ Match = $Match; PlayerNumber = $PlayerNumber; From = $duration -gt 0 ? $start.Time : $DeathTime - 1; To = $DeathTime }
+    $isHeld = (Get-HeldTime @period) -gt 0
     $freeTime = $duration - (Get-HeldTime -Match $Match -PlayerNumber $PlayerNumber -From $start.Time -To $DeathTime)
+    $unknownNames = @((Find-Hindrance @period).UnknownNames | Select-Object -Unique)
 
     # The First Of These That Holds Is What Somebody Would Have To Change
     $reason = $isHeld -and ($duration -eq 0 -or $freeTime -lt $duration * $leastFreeShare) ? 'held'
+        : $unknownNames -and ($duration -eq 0 -or $duration - (Get-HeldTime @period -WithUnknown) -lt $duration * $leastFreeShare) ? 'unknown'
         : $isDeadly -or $duration -le $latestRetreat ? 'late'
         : 'caught'
 
-    return [pscustomobject] @{ Start = $start; Duration = $duration; IsDeadly = $isDeadly; IsHeld = $isHeld; FreeTime = $freeTime; Reason = $reason }
+    return [pscustomobject] @{ Start = $start; Duration = $duration; IsDeadly = $isDeadly; IsHeld = $isHeld; FreeTime = $freeTime; Reason = $reason; UnknownNames = $unknownNames }
 }
 
 # Returns What Has Kept A Hero From Acting As It Likes, And For How Long, Or Nothing If It Has Died Of The Same Blow
@@ -666,14 +679,13 @@ function Get-LastHindrancePhrase {
     }
 
     $periods = [System.Collections.Generic.List[object]]::new()
-    $knownNames = 'stunned', 'silenced', 'disarmed', 'immobilised'
 
     foreach ($hindrance in $hindrances) {
         # The Log Tells Each Change, And The Reader Wants To Know From When To When The Hero Was Not Free
         if ($periods.Count -gt 0 -and $periods[-1].End -eq $hindrance.Start) {
             $periods[-1].End = $hindrance.End
             $names = @($periods[-1].Names) + $hindrance.Names | Select-Object -Unique
-            $periods[-1].Names = @($knownNames | Where-Object { $_ -in $names }) + @($names | Where-Object { $_ -notin $knownNames })
+            $periods[-1].Names = @($hindranceNames | Where-Object { $_ -in $names }) + @($names | Where-Object { $_ -notin $hindranceNames })
             $periods[-1].Conjunction = 'or'
         }
 
@@ -717,9 +729,15 @@ function Get-LossReason {
         }
     }
 
-    return $lossReasons[$Loss.Reason] ?? (Find-Instead $Loss.Reason) ?? @{
-        Sentence = "It had given this one up, for a reason that this tool does not know: ""$($Loss.Reason)""."
-        Cause    = "after the bot had given the creep up, for a reason that this tool does not know: ""$($Loss.Reason)"""
+    if ($Loss.Reason -ne 'givenUp') {
+        return $lossReasons[$Loss.Reason]
+    }
+
+    $word = $Loss.Obstacle ?? $Loss.Plan
+
+    return $obstacleReasons["$($Loss.Obstacle)"] ?? (Find-Instead $word) ?? @{
+        Sentence = "It had given this one up, for a reason that this tool does not know: ""$word""."
+        Cause    = "after the bot had given the creep up, for a reason that this tool does not know: ""$word"""
     }
 }
 
@@ -743,12 +761,12 @@ function Get-Loss {
 
     # Whoever Has A Hit On The Way Has Not Given The Creep Up, Whatever It Plans Next
     $isGivenUp = $hit -eq 'none' -and $plan -and $plan -notin 'take', 'prepare', 'later'
-    $obstacle = (Get-Field -Text $text -Name 'dropped') ?? ($plan -in 'other', 'none' ? 'untold' : $plan)
+    $obstacle = Get-Field -Text $text -Name 'dropped'
 
     $taker = -not $kill ? 'unknown' : $null -ne $kill.Player ? ($Match.Players[$kill.Player].Team -eq $Player.Team ? 'teammate' : $kill.IsDeny ? 'denier' : 'enemy') : $kill.Attacker -match '^Building_' ? 'tower' : 'creeps'
 
     # The First Of These That Holds Is What Somebody Would Have To Change
-    $reason = $isGivenUp ? $obstacle
+    $reason = $isGivenUp ? (-not $obstacle -and $plan -in 'other', 'none' ? 'untold' : 'givenUp')
         : $hit -eq 'none' -and -not $plan ? 'unplanned'
         : $delay -gt 0 -and $late -gt 0 -and $late -le $delay ? 'level'
         : $hit -in 'flying', 'begun' ? $hit
@@ -758,7 +776,7 @@ function Get-Loss {
         : $hit ? 'unknownHit'
         : 'untoldHit'
 
-    return [pscustomobject] @{ Kill = $kill; Taker = $taker; Plan = $plan; Hit = $hit; Reason = $reason; IsGivenUp = $isGivenUp; Late = $late; Delay = $delay; Missing = $missing; Hits = [int] (Get-Field -Text $text -Name 'hits') }
+    return [pscustomobject] @{ Kill = $kill; Taker = $taker; Plan = $plan; Hit = $hit; Obstacle = $obstacle; Reason = $reason; IsGivenUp = $isGivenUp; Late = $late; Delay = $delay; Missing = $missing; Hits = [int] (Get-Field -Text $text -Name 'hits') }
 }
 
 # Returns What Is Wrong When A Bot Has Lost A Creep, In A Sentence

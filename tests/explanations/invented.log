@@ -16,4 +16,9 @@ KILL time:72000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacke
 KILL time:76000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
 KILL time:78000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
 KILL time:79000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
-GAME_END time:90000 winner:"2"
+KILL time:80000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:81000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:86000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+KILL time:98000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+KILL time:106000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+GAME_END time:120000 winner:"2"

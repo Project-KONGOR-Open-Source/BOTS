@@ -38,3 +38,13 @@ DECISION time:75000 player:0 hero:"Hero_Frosty" hindered frozen,silenced held:10
 DECISION time:76100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
 DECISION time:78100 player:0 hero:"Hero_Frosty" mistake creep#5 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:take hit:charging late:400
 DECISION time:79100 player:0 hero:"Hero_Frosty" mistake creep#6 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:take late:400
+DECISION time:80100 player:0 hero:"Hero_Frosty" mistake creep#7 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:none hit:none dropped:walking late:400
+DECISION time:81100 player:0 hero:"Hero_Frosty" mistake creep#8 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:late hit:none late:400
+DECISION time:85000 player:0 hero:"Hero_Frosty" health flee weighed:no health:100/600
+DECISION time:86100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
+DECISION time:97500 player:0 hero:"Hero_Frosty" health home expected:100 worth:200 health:100/600
+DECISION time:98100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
+DECISION time:100000 player:0 hero:"Hero_Frosty" health healthy weighed:no health:600/600
+DECISION time:105200 player:0 hero:"Hero_Frosty" health home expected:100 worth:200 health:100/600
+DECISION time:106100 player:0 hero:"Hero_Frosty" hindered frozen held:900
+DECISION time:106100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
