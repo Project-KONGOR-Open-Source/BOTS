@@ -29,7 +29,7 @@ Deaths: 8
         Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
         What They Had Decided Before: not to go home (once)
         When: Glacius (Legion) At 0:24
-Creeps That The Bots Had Planned For And Did Not Get: 3
+Creeps That The Bots Had Planned For And Did Not Get: 5
     2: after the bot had given the creep up, for a reason that this tool does not know: "dance"
         Taken By: other creeps (twice)
         What They Had Decided Before: something that this tool does not know: "dance" (twice)
@@ -38,6 +38,14 @@ Creeps That The Bots Had Planned For And Did Not Get: 3
         Taken By: other creeps (once)
         What They Had Decided Before: something that this tool does not know: "dance" (once)
         When: Glacius (Legion) At 0:23
+    1: before the bot's own hit landed, and the log does not tell how far it had come (half of the bots' own hits would have landed at least 0.50 seconds after the creep died)
+        Taken By: other creeps (once)
+        What They Had Decided Before: taking this creep next (once)
+        When: Glacius (Legion) At 1:19
+    1: while the bot's own hit had come as far as "charging", which this tool does not know (half of the bots' own hits would have landed at least 0.50 seconds after the creep died)
+        Taken By: other creeps (once)
+        What They Had Decided Before: taking this creep next (once)
+        When: Glacius (Legion) At 1:18
 Other Mistakes: 1
     1: stumble
         What They Had Decided Before: something that this tool does not know (once)

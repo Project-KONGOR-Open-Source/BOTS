@@ -47,6 +47,7 @@ $lossReasons = @{
     prepare     = @{ Sentence = 'It meant to wound the creep first, and the hit that was to take it {0}.'; Cause = 'while the bot still had to wound the creep' }
     walking     = @{ Sentence = 'It still had to come {2} units closer, {1}.'; Cause = 'while the bot still had to walk to the creep' }
     waiting     = @{ Sentence = 'It had not begun its swing yet, {1}.'; Cause = 'before the bot began its swing' }
+    untoldHit   = @{ Sentence = 'Its own hit {0}, and this log does not tell how far it had come.'; Cause = 'before the bot''s own hit landed, and the log does not tell how far it had come' }
     unplanned   = @{ Sentence = 'It had not begun a swing at it, and this log does not tell whether it still meant to.'; Cause = 'before the bot began a swing at the creep, and the log does not tell whether it still meant to' }
 
     # What The Brain Had Found Against The Creep When The Bot Gave It Up
@@ -703,13 +704,20 @@ function Find-Instead {
     return $subjects.Values.Instead | Where-Object Word -EQ $Word
 }
 
-# Returns The Words For Why A Bot Has Lost A Creep, Which Name The Reason In The Log If The Tools Do Not Know It
+# Returns The Words For Why A Bot Has Lost A Creep, Which Name What Stands In The Log If The Tools Do Not Know It
 function Get-LossReason {
-    param([string] $Reason)
+    param([object] $Loss)
 
-    return $lossReasons[$Reason] ?? (Find-Instead $Reason) ?? @{
-        Sentence = "It had given this one up, for a reason that this tool does not know: ""$Reason""."
-        Cause    = "after the bot had given the creep up, for a reason that this tool does not know: ""$Reason"""
+    if ($Loss.Reason -eq 'unknownHit') {
+        return @{
+            Sentence = "Its own hit {0}, and had come as far as ""$($Loss.Hit)"", which this tool does not know."
+            Cause    = "while the bot's own hit had come as far as ""$($Loss.Hit)"", which this tool does not know"
+        }
+    }
+
+    return $lossReasons[$Loss.Reason] ?? (Find-Instead $Loss.Reason) ?? @{
+        Sentence = "It had given this one up, for a reason that this tool does not know: ""$($Loss.Reason)""."
+        Cause    = "after the bot had given the creep up, for a reason that this tool does not know: ""$($Loss.Reason)"""
     }
 }
 
@@ -744,9 +752,11 @@ function Get-Loss {
         : $hit -in 'flying', 'begun' ? $hit
         : $plan -eq 'prepare' ? $plan
         : $missing ? 'walking'
-        : 'waiting'
+        : $hit -eq 'none' ? 'waiting'
+        : $hit ? 'unknownHit'
+        : 'untoldHit'
 
-    return [pscustomobject] @{ Kill = $kill; Taker = $taker; Plan = $plan; Reason = $reason; IsGivenUp = $isGivenUp; Late = $late; Delay = $delay; Missing = $missing; Hits = [int] (Get-Field -Text $text -Name 'hits') }
+    return [pscustomobject] @{ Kill = $kill; Taker = $taker; Plan = $plan; Hit = $hit; Reason = $reason; IsGivenUp = $isGivenUp; Late = $late; Delay = $delay; Missing = $missing; Hits = [int] (Get-Field -Text $text -Name 'hits') }
 }
 
 # Returns What Is Wrong When A Bot Has Lost A Creep, In A Sentence
@@ -764,7 +774,7 @@ function Get-LossSentence {
     $taker = $null -ne $loss.Kill.Player ? $Match.Players[$loss.Kill.Player].Label : $loss.Kill ? (Get-UnitPhrase -Match $Match -Type $loss.Kill.Attacker) : $null
     $landing = $loss.Late -gt 0 ? "would have landed $(Format-Seconds $loss.Late -Exact) later" : $loss.Late -lt 0 ? "had been due $(Format-Seconds (-$loss.Late) -Exact) earlier" : 'was due at that moment'
     $hit = "$($loss.Late -gt 0 ? 'and' : 'although') its own hit $landing"
-    $reason = (Get-LossReason $loss.Reason).Sentence -f $landing, $hit, $loss.Missing, (Format-Seconds $loss.Delay -Exact)
+    $reason = (Get-LossReason $loss).Sentence -f $landing, $hit, $loss.Missing, (Format-Seconds $loss.Delay -Exact)
     $order = $loss.Plan -eq 'later' ? " It meant to hit another creep before this one." : ''
     $hits = $loss.Hits -gt 0 ? " It had hit the creep $(Format-Count $loss.Hits) before." : ''
 
@@ -1017,7 +1027,7 @@ function Get-CountedLoss {
 
     return @{
         Heading = $loss.Taker -eq 'teammate' ? $teammateHeading : $null
-        Cause   = (Get-LossReason $loss.Reason).Cause
+        Cause   = (Get-LossReason $loss).Cause
         # A Hit That Was Given Up, Or May Have Been, Would Not Have Come At All
         Late    = $loss.IsGivenUp -or $loss.Reason -eq 'unplanned' ? $null : [Math]::Max(0, $loss.Late)
         Details = [ordered] @{
