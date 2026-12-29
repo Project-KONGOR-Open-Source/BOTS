@@ -4,7 +4,7 @@ local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
 local Expect, WaitFor, Replace, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.ResetHeroes
-local GetBots, GetEnemyTeam, GetHeroID, ReloadScripts, ThinkAs = checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.ReloadScripts, checking.ThinkAs
+local GetBots, GetEnemyTeam, GetHeroID, ReloadScripts, SpawnCreep, ThinkAs = checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.ReloadScripts, checking.SpawnCreep, checking.ThinkAs
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local creeps, buildings, alive = 0x01, 0x02, 0x20
@@ -464,6 +464,35 @@ function checks.Ward_Is_Told_Once_All_Items_Are_Read()
     for _, kind in ipairs { 'sight', 'revelation' } do
         Expect('the first answer for ' .. kind, WaitFor('a ward of ' .. kind, surveyDuration, function() return GetVision().GetWard(kind) end).itemName, itemNames[kind])
     end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.First_List_Leaves_Out_What_The_Team_Sees()
+    local rune = HoN.GetRuneSpots()[1]
+
+    -- Returns How Many Places There Are In The First List Of A Brain That Knows Nothing Yet
+    local function CountFirstSpots()
+        ReloadScripts()
+
+        for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+            for _, bot in ipairs(GetBots(team)) do
+                Replace(bot.brain, 'Act', function() end)
+            end
+        end
+
+        local formerSpots = GetVision().GetSpots('sight')
+
+        WaitFor('the first list', surveyDuration, function() return GetVision().GetSpots('sight') ~= formerSpots end)
+
+        return #GetVision().GetSpots('sight')
+    end
+
+    BeginAnew()
+    LeaveOnly { runes = { rune } }
+    Expect('whether a rune in the dark is worth a ward', CountFirstSpots() > 0, true)
+
+    SpawnCreep(object:GetTeam(), 'Melee', rune.position)
+    Expect('how many places are worth a ward for a rune that a creep sees', CountFirstSpots(), 0)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5

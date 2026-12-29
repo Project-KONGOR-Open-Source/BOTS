@@ -182,7 +182,8 @@ local function Survey()
         end
     end
 
-    survey, isChoosingDue = newSurvey, true
+    -- On A Small Map, Nobody Has Looked Yet Whether The Team Sees What Is Worth Seeing
+    survey, isChoosingDue, nextLookingTime = newSurvey, true, 0
 end
 
 -- Returns What A Ward Would Bring That Sees These Points, Beyond What Is Seen Already
@@ -378,7 +379,7 @@ function vision.Update()
         end
 
         -- What The Team Sees Is Only Noted Once It Knows Its Wards
-        subjects.Update(survey)
+        subjects.Update()
 
         return
     end

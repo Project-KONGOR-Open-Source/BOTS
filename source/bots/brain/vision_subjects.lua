@@ -86,7 +86,7 @@ local meetings = {}
 -- How Much Longer The Way To A Camp Has To Be For One Team Than For The Other Before The Camp Belongs To The Other
 local clearlyFarther = 1.2
 
--- How Often The Team Sees A Square Of The Map Without A Ward
+-- The Squares Of The Newest Survey, Each With How Often The Team Sees It Without A Ward
 local cells = {}
 
 -- The Lane On Which The Team Has Last Seen Each Enemy, By The Name Of The Hero
@@ -166,12 +166,8 @@ end
 local function AddPoint(survey, position, share)
     local key = floor(position.x / cellSize) .. ' ' .. floor(position.y / cellSize)
 
-    if cells[key] == nil then
-        cells[key] = { position = position, share = 0, count = 0 }
-    end
-
-    table.insert(survey.points, { position = position, x = position.x, y = position.y, subject = #survey.subjects, share = share, cell = cells[key] })
-    survey.cells[key] = cells[key]
+    survey.cells[key] = survey.cells[key] or cells[key] or { position = position, share = 0, count = 0 }
+    table.insert(survey.points, { position = position, x = position.x, y = position.y, subject = #survey.subjects, share = share, cell = survey.cells[key] })
 end
 
 -- Returns How Much It Helps To See Somebody Who Has Still So Far To Walk
@@ -337,6 +333,9 @@ function subjects.Collect(Work)
 
     LookFromEnemyTowers(survey, Work)
 
+    -- From Now On The Team Looks At These Squares, While The Places Are Still Being Compared
+    cells = survey.cells
+
     return survey
 end
 
@@ -487,7 +486,7 @@ local function IsNearWard(position)
 end
 
 -- Notes What The Team Sees At The Moment Of What Is Worth Seeing, Where The Creeps Meet, And On Which Lanes The Enemies Are
-function subjects.Update(survey)
+function subjects.Update()
     for _, laneName in ipairs(map.GetLanes()) do
         local distance = map.GetLaneDistance(laneName, map.GetCreepMeeting(laneName))
 
@@ -507,7 +506,7 @@ function subjects.Update(survey)
     end
 
     -- What Only A Ward Sees Is Dark Again When The Ward Is Gone
-    for _, cell in pairs(survey ~= nil and survey.cells or {}) do
+    for _, cell in pairs(cells) do
         if not IsNearWard(cell.position) then
             cell.count = min(cell.count + 1, rememberedLooks)
             cell.share = cell.share + ((HoN.CanSeePosition(cell.position) and 1 or 0) - cell.share) / cell.count
