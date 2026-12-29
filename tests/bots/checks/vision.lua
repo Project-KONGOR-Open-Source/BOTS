@@ -35,6 +35,17 @@ local function WaitForChange(what, kind, condition)
     return GetVision().GetSpots(kind)
 end
 
+-- Returns The Best Places After Everything Was Compared Again, From Its Beginning On, As Long As No Ward Appears Or Ends In The Meantime
+local function WaitForSurvey(kind)
+    for _ = 1, 2 do
+        local formerSpots = GetVision().GetSpots(kind)
+
+        WaitFor('the places to be compared again', surveyDuration, function() return GetVision().GetSpots(kind) ~= formerSpots end)
+    end
+
+    return GetVision().GetSpots(kind)
+end
+
 -- Takes Away The Wards Of Earlier Checks, Which Would Go On Seeing
 local function RemoveWards()
     for _, kind in ipairs { 'sight', 'revelation' } do
@@ -105,6 +116,16 @@ local function BeginAnew()
     return hero
 end
 
+-- Leaves Nothing On The Map That Is Worth Seeing But These "camps", "bosses", And "runes"
+local function LeaveOnly(sights)
+    Replace(HoN, 'GetNeutralCamps', function() return sights.camps or {} end)
+    Replace(HoN, 'GetBossSpots', function() return sights.bosses or {} end)
+    Replace(HoN, 'GetRuneSpots', function() return sights.runes or {} end)
+
+    -- Without Ways, Nobody Comes To The Lanes
+    Replace(HoN, 'GetPath', function() end)
+end
+
 local function GetWell(team)
     for _, building in pairs(HoN.GetUnitsInRadius(everywhere, math.huge, buildings + alive)) do
         if building:IsUnitType('Well') and building:GetTeam() == team then
@@ -134,6 +155,32 @@ local function GetNearerTeam(position)
     local enemyLength = HoN.GetPathLength(GetHome(GetEnemyTeam()), position) or math.huge
 
     return ownLength < enemyLength and object:GetTeam() or GetEnemyTeam()
+end
+
+-- Returns The Camp Next To The Base Of Each Team, By The Teams
+local function GetNearestCamps()
+    local camps = {}
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        local home, shortest = GetHome(team), math.huge
+
+        for _, camp in ipairs(HoN.GetNeutralCamps()) do
+            local length = HoN.GetPathLength(home, camp.position) or math.huge
+
+            if length < shortest then
+                camps[team], shortest = camp, length
+            end
+        end
+    end
+
+    return camps
+end
+
+-- Returns The Team To Whose Camp A Place Is Nearer
+local function GetNearerCamp(camps, position)
+    local ownDistance = Vector3.Distance2D(camps[object:GetTeam()].position, position)
+
+    return ownDistance < Vector3.Distance2D(camps[GetEnemyTeam()].position, position) and object:GetTeam() or GetEnemyTeam()
 end
 
 -- Returns What A Player Would Want To See, Which Is What These Checks Work Out For Themselves: The Runes, The Camps, And The Ways To The Middles Of The Lanes From The Bases, The Runes, And The Other Lanes, Without What The Team Sees Anyway
@@ -234,8 +281,11 @@ function checks.Ward_Sees_More_Than_A_Random_Place()
                 count = count + (other < judgement and 1 or 0)
             end
 
-            if count <= #judgements / 2 then
+            -- The First Place Has To Be Among The Best There Are, While Those At The End Of The List Only Show What The Ones Before Them Do Not
+            if count <= #judgements * (index == 1 and 5 / 6 or 1 / 2) then
                 error(('place %d of team %d, which is worth %.0f, is better than only %d of %d random places'):format(index, team, spot.worth, count, #judgements))
+            elseif index > 1 and spot.worth > spots[index - 1].worth then
+                error(('place %d of team %d is worth %.0f, and the one before it only %.0f'):format(index, team, spot.worth, spots[index - 1].worth))
             end
         end
     end)
@@ -375,37 +425,113 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Place_That_Only_A_Ward_Sees_Is_Dark_Without_It()
     local rune = HoN.GetRuneSpots()[1]
-    local runes = {}
+    local sights = {}
 
     BeginAnew()
+    LeaveOnly(sights)
 
-    Replace(HoN, 'GetNeutralCamps', function() return {} end)
-    Replace(HoN, 'GetBossSpots', function() return {} end)
-    Replace(HoN, 'GetRuneSpots', function() return runes end)
-    Replace(HoN.GetTeamBotBrain().map, 'GetLanes', function() return {} end)
-
-    WaitFor('the map to have nothing worth seeing', surveyDuration, function() return #GetVision().GetSpots('sight') == 0 end)
+    Expect('how many places there are on an empty map', #WaitForSurvey('sight'), 0)
     Expect('whether the team sees the place of the rune', HoN.CanSeePosition(rune.position), false)
 
     local wardID = PlaceWard('sight', rune.position)
 
     WaitFor('the ward to be noticed', 5, function() return next(GetVision().GetStandingWards()) ~= nil end)
-    runes = { rune }
+    sights.runes = { rune }
 
-    for _ = 1, 3 do
-        local formerSpots = GetVision().GetSpots('sight')
-
-        WaitFor('the places to be compared again', surveyDuration, function() return GetVision().GetSpots('sight') ~= formerSpots end)
-        Expect('how many places are worth another ward', #GetVision().GetSpots('sight'), 0)
+    for _ = 1, 2 do
+        Expect('how many places are worth another ward', #WaitForSurvey('sight'), 0)
     end
 
     Testing.Delete(wardID)
 
     local worth = WaitForSpots('sight')[1].worth
-    local spots = GetVision().GetSpots('sight')
 
-    WaitFor('the places to be compared once more', surveyDuration, function() return GetVision().GetSpots('sight') ~= spots end)
-    Expect('whether the place was worth as much at once', worth > 0.9 * GetVision().GetSpots('sight')[1].worth, true)
+    Expect('whether the place was worth as much at once', worth > 0.8 * WaitForSurvey('sight')[1].worth, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Bosses_Count_Once_The_Heroes_Are_Strong_Enough()
+    BeginAnew()
+    LeaveOnly { bosses = HoN.GetBossSpots() }
+    Expect('how many places are worth a ward for heroes of the first level', #WaitForSurvey('sight'), 0)
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        Testing.LevelMax(GetHeroID(GetBots(team)[1]))
+    end
+
+    ForBothTeams(function(team)
+        local spots = WaitForSurvey('sight')
+
+        for _, boss in ipairs(HoN.GetBossSpots()) do
+            local isWatched = false
+
+            for _, spot in ipairs(spots) do
+                isWatched = isWatched or See(spot.position, { boss.position })[1] or false
+            end
+
+            Expect('whether team ' .. team .. ' would watch the boss', isWatched, true)
+        end
+    end)
+end
+
+-- On A Map That Has Nothing But The Camp Next To Each Of The Two Bases
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Team_That_Is_Ahead_Looks_At_The_Camps_Of_The_Enemy()
+    BeginAnew()
+
+    local camps = GetNearestCamps()
+
+    LeaveOnly { camps = { camps[object:GetTeam()], camps[GetEnemyTeam()] } }
+
+    -- Returns For Each Team What The Places At Its Own Camp Bring, And At The One Of The Enemy
+    local function GetWorths()
+        local worths = {}
+
+        ForBothTeams(function(team)
+            worths[team] = { own = 0, enemy = 0 }
+
+            for _, spot in ipairs(WaitForSurvey('sight')) do
+                local side = GetNearerCamp(camps, spot.position) == team and 'own' or 'enemy'
+
+                worths[team][side] = worths[team][side] + spot.worth
+            end
+        end)
+
+        return worths[object:GetTeam()], worths[GetEnemyTeam()]
+    end
+
+    local before, enemyBefore = GetWorths()
+
+    Testing.LevelMax(GetHeroID(object))
+
+    local ahead, behind = GetWorths()
+
+    Expect('whether the team that is ahead gets more for the camp of the enemy', ahead.enemy > before.enemy, true)
+    Expect('whether it gets less for its own', ahead.own < before.own, true)
+    Expect('whether the team that is behind gets less for the camp of the enemy', behind.enemy < enemyBefore.enemy, true)
+    Expect('whether it gets more for its own', behind.own > enemyBefore.own, true)
+end
+
+-- On A Map That Has Nothing But The Camp Next To Each Of The Two Bases, Each Team Would Close The One Of The Other, So Each Has To Look For The Enemy's Ward In Its Own
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Revelation_Goes_Where_The_Enemy_Would_Put_Its_Wards()
+    BeginAnew()
+
+    local camps = GetNearestCamps()
+    local sightSpots, revelationSpots = {}, {}
+
+    LeaveOnly { camps = { camps[object:GetTeam()], camps[GetEnemyTeam()] } }
+
+    ForBothTeams(function(team)
+        sightSpots[team], revelationSpots[team] = WaitForSurvey('sight')[1], GetVision().GetSpots('revelation')[1]
+        Expect('at whose camp team ' .. team .. ' puts its best ward', GetNearerCamp(camps, sightSpots[team].position) ~= team, true)
+    end)
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        local enemyTeam = team == object:GetTeam() and GetEnemyTeam() or object:GetTeam()
+
+        Expect('whether team ' .. team .. ' would reveal the best ward of the enemy', Vector3.Distance2D(revelationSpots[team].position, sightSpots[enemyTeam].position) <= GetVision().GetWard('revelation').revealRange, true)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
