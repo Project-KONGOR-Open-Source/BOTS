@@ -27,6 +27,9 @@ local strongItems = { 'Item_Lifetube', 'Item_Lifetube', 'Item_Punchdagger', 'Ite
 -- With These, Much Of A Fight Is A Matter Of Luck, Which Evens Out Only In A Long One
 local deflectingItems = { 'Item_IronBuckler', 'Item_Lifetube', 'Item_Punchdagger', 'Item_Punchdagger' }
 
+-- With One Of These, A Hero Hits Harder After It Has Hidden, Which No Bot Does Yet
+local sneakingItems = { 'Item_Stealth', 'Item_Lifetube', 'Item_Lifetube', 'Item_Punchdagger' }
+
 -- A Check With Fewer Fights Shows Nothing
 local leastFights = 10
 
@@ -477,7 +480,7 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
     local found = FindCamps(object, 1)[1]
     local clearing, income = HoN.GetTeamBotBrain().clearing, GetIncome()
     local DescribeHero, Play = clearing.DescribeHero, clearing.Play
-    local strike, playCount = { amount = 10, share = 0, isPure = true }, 0
+    local strike, playCount = { source = 'Strike', amount = 10, share = 0, chance = 1, isPure = true }, 0
 
     -- As If An Ability Added This To Each Hit, Which Shows In None Of The Hero's Values
     Replace(clearing, 'DescribeHero', function(who)
@@ -514,7 +517,7 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
 
     local former, askedCount = income.GetClearing(hero, found.camp).duration, 0
 
-    strike = { amount = 100, share = 0, isPure = true }
+    strike = { source = 'Strike', amount = 100, share = 0, chance = 1, isPure = true }
 
     WaitFor('the hero to need less time', 30, function()
         askedCount = askedCount + CountPlays()
@@ -603,7 +606,65 @@ local function MakeFighter(changes)
         fighter[name] = value
     end
 
+    fighter.baseDamage = changes.baseDamage or fighter.damage
+
     return fighter
+end
+
+function checks.Strike_With_A_Cooldown_Comes_Only_When_It_Is_Ready()
+    local clearing = HoN.GetTeamBotBrain().clearing
+
+    -- Returns How Long A Hero With This Strike Takes To Kill A Creep With So Much Health
+    local function GetDuration(health, strike)
+        local hero = MakeFighter { y = -900, health = 5000, maximumHealth = 5000, damage = 100, strikes = { strike } }
+
+        return clearing.Play(hero, { MakeFighter { health = health, maximumHealth = health } }, {}).duration
+    end
+
+    -- Swings Come Every One And A Half Seconds, So The First, The Fourth, And The Seventh Hit Have It
+    Expect('how long six hits take of which two are stronger', GetDuration(1000, { source = 'Strike', amount = 200, share = 0, chance = 1, cooldown = 4000 }), GetDuration(600))
+
+    -- With This Luck, It Comes With The Second Hit At First, And With Every Fourth One From Then On
+    Expect('how long six hits take of which two are stronger by luck', GetDuration(1000, { source = 'Strike', amount = 200, share = 0, chance = 0.5, cooldown = 4000 }), GetDuration(600))
+    Expect('how long hits take which are all stronger', GetDuration(900, { source = 'Strike', amount = 200, share = 0, chance = 1 }), GetDuration(300))
+end
+
+function checks.Hit_That_Burns_Renews_The_Fire_And_Does_Not_Add_To_It()
+    local clearing = HoN.GetTeamBotBrain().clearing
+    local fire = { source = 'Fire', amount = 240, share = 0, chance = 1, duration = 8000 }
+
+    local function Play(creeps, strike, damage)
+        return clearing.Play(MakeFighter { y = -900, health = 5000, maximumHealth = 5000, damage = damage or 100, strikes = { strike } }, creeps, { order = { 1, 2 } })
+    end
+
+    local function GetDuration(health, strike)
+        return Play({ MakeFighter { health = health, maximumHealth = health } }, strike).duration
+    end
+
+    -- Thirty A Second, Of Which Six Whole Swings Have Seen Two Hundred And Seventy When The Seventh Hit Comes, And The Rest Of The Creep Burns For A Second
+    Expect('how long a creep lives that burns', GetDuration(1000, fire), GetDuration(700) + 1000)
+
+    -- The Creep That Burns Dies In The Middle Of A Swing, And The Other One Is Too Far Away For That Swing, And Stays There
+    local burning, other = MakeFighter { health = 142, maximumHealth = 142, speed = 1 }, MakeFighter { x = 400, health = 100, maximumHealth = 100, speed = 1 }
+    local ending = Play({ burning, other }, fire)
+
+    Expect('whether the hero walks to the next creep first', ending.deathTimes[2] - ending.deathTimes[1] > 500, true)
+end
+
+function checks.Shot_Uphill_Misses_More_Often()
+    local clearing = HoN.GetTeamBotBrain().clearing
+
+    -- Returns How Long A Hero Takes To Kill A Creep That Stands So Much Higher
+    local function GetDuration(height, damage, projectileSpeed)
+        local hero = MakeFighter { y = -900, health = 5000, maximumHealth = 5000, damage = damage, attackRange = projectileSpeed ~= nil and 600 or 130, projectileSpeed = projectileSpeed }
+
+        return clearing.Play(hero, { MakeFighter { health = 1200, maximumHealth = 1200, speed = 1 } }, { GetHeight = function(_, y) return y < -100 and 0 or height end }).duration
+    end
+
+    Expect('how long it takes to kill a creep on a hill', GetDuration(100, 100, 900), GetDuration(0, 75, 900))
+    Expect('how long it takes to kill a creep on a little step', GetDuration(20, 100, 900), GetDuration(0, 100, 900))
+    Expect('how long it takes to kill a creep in a valley', GetDuration(-100, 100, 900), GetDuration(0, 100, 900))
+    Expect('how long it takes to kill a creep on a hill without a shot', GetDuration(100, 100), GetDuration(0, 100))
 end
 
 function checks.Creep_That_Hurts_The_Most_For_Its_Health_Comes_First()
@@ -622,13 +683,13 @@ function checks.Aura_Counts_Only_For_The_Creeps_That_Have_It()
     -- Returns The Fight With One That Gives An Aura To Its Friend, Or That Has An Aura Which Does Not Reach The Friend
     local function Play(strengths, isReached, order)
         local hero = MakeFighter { y = -900, health = 2000, maximumHealth = 2000, damage = 60 }
-        local giver = MakeFighter { talents = { criticalFactor = 1, auras = { { state = 'Aura', radius = 900, strengths = strengths } } } }
-        local friend = MakeFighter { x = 50, states = { Aura = isReached or nil } }
+        local giver = MakeFighter { talents = { criticalFactor = 1, auras = { { state = 'Aura', strengths = strengths } } } }
+        local friend = MakeFighter { x = 50, baseDamage = 20, states = { Aura = isReached or nil } }
 
         return clearing.Play(hero, { giver, friend }, { order = order })
     end
 
-    local harder, healing = { basedamagemultiplier = { 0.5 } }, { lifesteal = { 0.5 } }
+    local harder, healing = { basedamagemultiplier = 0.5 }, { lifesteal = 0.5 }
 
     Expect('whether only a friend with the aura hits more softly without it', Play(harder, true, { 1, 2 }).healthCost < Play(harder, false, { 1, 2 }).healthCost, true)
     Expect('whether only a friend with the aura gets health back from its hits', Play(healing, true, { 2, 1 }).duration > Play(healing, false, { 2, 1 }).duration, true)
@@ -775,8 +836,78 @@ local function SetLevel(bot, level)
     end)
 end
 
--- Has Every Hero Of A Team Clear Camps That It Is Said To Survive, With "Change" Called Once The Camps Are Full If It Is Given, And Returns What Was Told And What Came
-local function ClearCamps(bots, places, level, roundCount, done, Change)
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainKrakenBot@5|BrainGauntletBot@5|BrainEbulusBot@5|BrainPestilenceBot@5|BrainGladiatorBot@5 bots2:BrainKrakenBot@5
+function checks.Strikes_Of_A_Hero_Come_As_Often_As_The_Definitions_Say()
+    ClearMap()
+    ResetHeroes { position = arena }
+
+    local clearing = HoN.GetTeamBotBrain().clearing
+    local itemName = 'Item_Stealth'
+
+    -- What Comes Only After A Use Is Not There, And Everything Else Has The Cooldown, The Chance, And The Time That Its Definition Has
+    local expected = {
+        Hero_Kraken = { Ability_Kraken3 = 'cooldown' },
+        Hero_Gauntlet = {},
+        Hero_Ebulus = { Ability_Ebulus3 = 'duration' },
+        Hero_Pestilence = { Ability_Pestilence3 = 'cooldown' },
+        Hero_Gladiator = { Ability_Gladiator3 = 'cooldown' }
+    }
+
+    for _, bot in ipairs(GetBots(object:GetTeam())) do
+        SetLevel(bot, 25)
+        Testing.GiveItem(GetHeroID(bot), itemName)
+    end
+
+    for _, bot in ipairs(GetBots(object:GetTeam())) do
+        local hero = bot:GetHeroUnit()
+        local kind, strikes = hero:GetTypeName(), {}
+        local wanted = expected[kind]
+
+        WaitFor('the item and the abilities of ' .. kind, 30, function()
+            local item = hero:FindItemInInventory(itemName)[1]
+            local isRead = item ~= nil and object.knowledge.HasEffects(item)
+
+            strikes = {}
+
+            for _, strike in ipairs(clearing.DescribeHero(hero).strikes) do
+                strikes[strike.source] = strike
+            end
+
+            for name in pairs(wanted) do
+                isRead = isRead and strikes[name] ~= nil
+            end
+
+            for slot = 0, 3 do
+                local ability = hero:GetAbility(slot)
+
+                isRead = isRead and (not IsTold(ability) or ability:GetLevel() > 0 and not ability:CanLevelUp() and object.knowledge.HasEffects(ability))
+            end
+
+            return isRead
+        end)
+
+        for name, strike in pairs(strikes) do
+            Expect('whether ' .. name .. ' can come with a hit of ' .. kind, wanted[name] ~= nil, true)
+
+            local reading = object.knowledge.Read(name)
+            local level = #reading.effects[1].delay
+
+            for _, effect in ipairs(reading.effects) do
+                if effect.kind == 'damage' and effect.on == 'target' and effect.trigger == 'attack' then
+                    ExpectNear('the amount of ' .. name, strike.amount, effect.amount[level], 0.01)
+                    Expect('the chance of ' .. name, strike.chance, effect.chance ~= nil and effect.chance[level] or 1)
+                    Expect('the duration of ' .. name, strike.duration, effect.duration ~= nil and effect.duration[level] or nil)
+                end
+            end
+
+            Expect('the cooldown of ' .. name, strike.cooldown, wanted[name] == 'cooldown' and reading.cooldown[level] or nil)
+        end
+    end
+end
+
+-- Has Every Hero Of A Team Clear Camps That It Is Said To Survive, And Returns What Was Told And What Came
+-- What "options" Can Have: "Change" Is Called Once The Camps Are Full; And "spareHealth" Is Which Share Of The Health That A Hero Is Said To Need It Has On Top When The Fight Begins, Instead Of All Its Health
+local function ClearCamps(bots, places, level, roundCount, done, options)
     local fights = {}
 
     for round = 1, roundCount do
@@ -836,8 +967,8 @@ local function ClearCamps(bots, places, level, roundCount, done, Change)
             end
         end
 
-        if Change ~= nil then
-            Change()
+        if options.Change ~= nil then
+            options.Change()
         end
 
         WaitForLooks()
@@ -851,6 +982,13 @@ local function ClearCamps(bots, places, level, roundCount, done, Change)
             coroutine.yield()
 
             local clearing = GetIncome().GetClearing(hero, fighter.camp)
+
+            if clearing ~= nil and options.spareHealth ~= nil and not done[fighter.title] then
+                Testing.DamageEntity(GetHeroID(bot), math.max(0, hero:GetHealth() - (1 + options.spareHealth) * clearing.endings[1].neededHealth))
+                coroutine.yield()
+                clearing = GetIncome().GetClearing(hero, fighter.camp)
+                Expect('whether ' .. fighter.title .. ' is still said to live', clearing ~= nil, true)
+            end
 
             if done[fighter.title] then
                 fighter.isOver = true
@@ -867,7 +1005,7 @@ local function ClearCamps(bots, places, level, roundCount, done, Change)
 
                 fighter.told, fighter.targets, fighter.creeps = clearing, creeps, { unpack(creeps) }
                 fighter.startTime, fighter.startHealth, fighter.lowestHealth = HoN.GetGameTime(), hero:GetHealth(), hero:GetHealth()
-                fighter.startGold, fighter.deaths = bot:GetGold(), {}
+                fighter.startGold, fighter.deaths, fighter.maximumHealth = bot:GetGold(), {}, hero:GetMaxHealth()
                 PutAt(bot, { x = ending.startX, y = ending.startY })
                 AttackInOrder(bot, creeps)
                 table.insert(fights, fighter)
@@ -915,13 +1053,19 @@ local function IsNear(told, came, always)
     return math.abs(told - came) <= math.max(tolerance * math.abs(came), always)
 end
 
--- Expects That Nobody Has Died Who Was Said To Live, And That Nearly All Went As Told; The Log Has Every Fight
-local function ExpectAsTold(fights)
+-- Returns The Same, But Lets The Hero Do Better Than It Was Told
+local function IsNoWorse(told, came, always)
+    return came <= told or IsNear(told, came, always)
+end
+
+-- Expects That Nobody Has Died Who Was Said To Live, And That Nearly All Went As Told, Or Better If That Is Allowed; The Log Has Every Fight
+local function ExpectAsTold(fights, canBeBetter)
+    local IsRight = canBeBetter and IsNoWorse or IsNear
     local worse, failures = 0, {}
 
     for _, fight in ipairs(fights) do
-        local maximumHealth = fight.startHealth
-        local isNear = fight.hasWon and IsNear(fight.told.duration, fight.duration, 0) and IsNear(fight.told.healthCost, fight.healthCost, healthTolerance * maximumHealth)
+        local maximumHealth = fight.maximumHealth
+        local isNear = fight.hasWon and IsRight(fight.told.duration, fight.duration, 0) and IsRight(fight.told.healthCost, fight.healthCost, healthTolerance * maximumHealth)
 
         Echo(string.format('CLEARING %s: %s, told %.1f s and %.0f health, came %.1f s and %.0f health of %.0f, at least %.0f left where %.0f were told, gold %.0f and %.0f%s%s', fight.title, isNear and 'as told' or fight.hasWon and 'not as told' or 'LOST',
             fight.told.duration / 1000, fight.told.healthCost, fight.duration / 1000, fight.healthCost, maximumHealth, fight.lowestHealth, fight.told.endings[1].lowestHealth, fight.told.gold, fight.gold, fight.hasRisen and ', with another level' or '', fight.told.endings[1].hasTurnedBack and ', with creeps that turn back' or ''))
@@ -944,8 +1088,8 @@ local function ExpectAsTold(fights)
     Expect('whether at most a tenth of ' .. #fights .. ' fights went worse than told, and not ' .. worse, worse <= worseShare * #fights, true)
 end
 
--- Returns The Fights Of The Heroes Of Both Teams With These Items At These Levels, With As Many Rounds At Each As Are Wanted, And With "Change" Called Once The Camps Are Full If It Is Given
-local function ClearCampsOfBothTeams(items, levels, roundCount, Change)
+-- Returns The Fights Of The Heroes Of Both Teams With These Items At These Levels, With As Many Rounds At Each As Are Wanted, And With The Options Of "ClearCamps"
+local function ClearCampsOfBothTeams(items, levels, roundCount, options)
     local fights = {}
 
     ClearMap()
@@ -964,7 +1108,7 @@ local function ClearCampsOfBothTeams(items, levels, roundCount, Change)
         local places = FindCamps(bots[1], math.huge)
 
         for _, level in ipairs(levels) do
-            for _, fight in ipairs(ClearCamps(bots, places, level, roundCount, done, Change)) do
+            for _, fight in ipairs(ClearCamps(bots, places, level, roundCount, done, options or {})) do
                 table.insert(fights, fight)
             end
         end
@@ -980,12 +1124,12 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainLegionnaireBot@5|BrainSwiftbladeBot@5|BrainMoonQueenBot@5|BrainParasiteBot@5|BrainOpheliaBot@5 bots2:BrainFlintBeastwoodBot@5|BrainGlaciusBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.Clearing_Goes_As_Told_In_Camps_That_Are_Twice_As_Strong()
-    ExpectAsTold(ClearCampsOfBothTeams(deflectingItems, { 11, 16 }, 2, DoubleCreeps))
+    ExpectAsTold(ClearCampsOfBothTeams(deflectingItems, { 11, 16 }, 2, { Change = DoubleCreeps }))
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainLegionnaireBot@5|BrainSwiftbladeBot@5|BrainMoonQueenBot@5|BrainParasiteBot@5|BrainOpheliaBot@5 bots2:BrainFlintBeastwoodBot@5|BrainGlaciusBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.Clearing_Goes_As_Told_At_Night()
-    ExpectAsTold(ClearCampsOfBothTeams(strongItems, { 6, 11 }, 2, function()
+    local function BringNight()
         -- By Day, The Heroes See More
         WaitForLooks()
 
@@ -996,5 +1140,13 @@ function checks.Clearing_Goes_As_Told_At_Night()
         end
 
         Expect('whether it is night', HoN.IsNight(), true)
-    end))
+    end
+
+    ExpectAsTold(ClearCampsOfBothTeams(strongItems, { 6, 11 }, 2, { Change = BringNight }))
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainKrakenBot@5|BrainGauntletBot@5|BrainEbulusBot@5|BrainPestilenceBot@5|BrainGladiatorBot@5 bots2:BrainEbulusBot@5|BrainGladiatorBot@5|BrainKrakenBot@5|BrainPestilenceBot@5|BrainGauntletBot@5
+function checks.Clearing_Goes_As_Told_By_Heroes_That_Strike_Harder_Now_And_Then()
+    -- Some Of These Strikes Hit Several Creeps Or Stun Them, Which No Forecast Tells, And Which Always Helps The Hero
+    ExpectAsTold(ClearCampsOfBothTeams(sneakingItems, { 1, 6, 11 }, 3), true)
 end

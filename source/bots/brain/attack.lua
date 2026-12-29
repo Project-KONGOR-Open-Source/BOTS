@@ -135,9 +135,9 @@ local function ReadUnitAttack(definition)
     }
 end
 
--- Returns What The Definition Of A Unit Says About Its Attacks, Or Nothing If It Cannot Be Read
-local function GetUnitAttack(unit)
-    local readings, typeName = GetReadings(), unit:GetTypeName()
+-- Returns What The Definition Of A Kind Of Unit Says About Its Attacks, Or Nothing If It Cannot Be Read
+local function GetKindAttack(typeName)
+    local readings = GetReadings()
 
     if readings[typeName] == nil then
         local definition = HoN.GetDefinition(typeName)
@@ -146,6 +146,10 @@ local function GetUnitAttack(unit)
     end
 
     return readings[typeName] or nil
+end
+
+local function GetUnitAttack(unit)
+    return GetKindAttack(unit:GetTypeName())
 end
 
 -- Works Out An Action Of A Unit's Script, Or Returns Nothing If It Has An Operation Or A Variable That Is Not Known Here
@@ -410,9 +414,9 @@ function attack.GetProjectile(unit)
     return projectile, GetForLevel(unitAttack.forwardOffsets, unit) or 0
 end
 
--- Returns The Names Of The Abilities That A Unit Has From The Beginning, Which Are None If The Bot Cannot Know Them
-function attack.GetAbilityNames(unit)
-    local unitAttack = GetUnitAttack(unit)
+-- Returns The Names Of The Abilities That Units Of A Kind Have From The Beginning, Which Are None If The Bot Cannot Know Them
+function attack.GetAbilityNames(typeName)
+    local unitAttack = GetKindAttack(typeName)
 
     return unitAttack ~= nil and unitAttack.abilityNames or {}
 end

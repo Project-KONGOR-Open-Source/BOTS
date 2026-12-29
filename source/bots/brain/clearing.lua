@@ -1,14 +1,16 @@
 -- Plays Through How A Hero Clears A Camp Of The Jungle Before It Does So: Who Hits Whom, When Each Of The Creeps Dies, And How Much Health That Costs
 
 -- This File Remembers Nothing About A Match, So That Whoever Looks For The Best Order Of The Creeps Can Play As Many Fights As It Likes
--- "DescribeCreep" And "DescribeHero" Note Everything That Counts Of Somebody In Sight, Since Nobody Can Ask A Creep Any More Once It Is Out Of Sight; All Times Are In Milliseconds
+-- "DescribeCreep" And "DescribeHero" In "clearing_descriptions.lua" Note Everything That Counts Of Somebody In Sight, Since Nobody Can Ask A Creep Any More Once It Is Out Of Sight; All Times Are In Milliseconds
 -- "Play" Goes By These Descriptions Alone, So Whoever Changes One Can Ask What Would Be If
 
 local object = getfenv(0).object
 
 object.clearing = {}
 
-local attack, knowledge, clearing = object.attack, object.knowledge, object.clearing
+runfile '/bots/brain/clearing_descriptions.lua'
+
+local attack, clearing = object.attack, object.clearing
 
 local huge, ceil, max, min, sqrt = math.huge, math.ceil, math.max, math.min, math.sqrt
 
@@ -20,14 +22,11 @@ local helpingRange, returningRange, returningChaseTime = 500, 500, 3000
 -- Somebody Who Follows Somebody Else Goes Where The Other One Is Now, So Nobody Walks For Longer Than This At A Time
 local longestWalk = 200
 
+-- How Much Higher The Target Has To Stand For A Shot To Miss More Often, And How Likely It Misses Then, Which The Match Server Does Not Tell Either
+local uphillHeight, uphillMissChance = 65, 0.25
+
 -- No Fight With A Camp Takes As Long As This
 local longestFight = 240000
-
--- The Last Place Of An Ability Of A Hero
-local lastAbilitySlot = 8
-
--- What The Abilities Of Each Kind Of Creep Do To Its Attacks And To Its Friends
-local talents = {}
 
 -- Returns The First Step At Or After This Time
 local function RoundUp(time)
@@ -41,186 +40,41 @@ local function GetDistance(x, y, otherX, otherY)
 end
 
 -----------------------------------------------------------------------------
--- Who Fights
------------------------------------------------------------------------------
-
--- Returns What The Abilities Of A Kind Of Creep Do All The Time: How Much Harder It Hits On Average, And What It Gives To The Creeps Around It; Until They Have Been Read, They Do Nothing, And Each Answer Is Another Table
--- A Creep Uses None Of Its Other Abilities On A Single Hero, Unless A Player Controls It
-local function GetTalents(unit, kind)
-    if talents[kind] ~= nil then
-        return talents[kind]
-    end
-
-    local talent = { criticalFactor = 1, auras = {} }
-    local isComplete = true
-
-    for _, name in ipairs(attack.GetAbilityNames(unit)) do
-        if not knowledge.IsRead(name) then
-            knowledge.ReadAhead(name)
-            isComplete = false
-        else
-            for _, effect in ipairs((knowledge.Read(name) or { effects = {} }).effects) do
-                local strengths = effect.trigger == 'always' and effect.condition == nil and effect.strengthens or nil
-
-                if strengths ~= nil and effect.on == 'allies' then
-                    table.insert(talent.auras, { state = effect.state, radius = effect.radius[1], strengths = strengths })
-                elseif strengths ~= nil and strengths.criticalchance ~= nil and strengths.criticalmultiplier ~= nil then
-                    talent.criticalFactor = 1 + strengths.criticalchance[1] * (strengths.criticalmultiplier[1] - 1)
-                end
-            end
-        end
-    end
-
-    if isComplete then
-        talents[kind] = talent
-    end
-
-    return talent
-end
-
--- Returns What Counts Of A Creep In Sight For A Fight With One Of The Team's Heroes, All Of Whom Are Alike To It; "experience" Is What Each Of So Many Heroes Gets For Its Death
-function clearing.DescribeCreep(unit, hero, heroCount)
-    local kind, position = unit:GetTypeName(), unit:GetPosition()
-    local experience, states = {}, {}
-
-    for count = 1, heroCount do
-        experience[count] = unit:GetDeathExperience(hero, count).killed
-    end
-
-    -- An Aura Does Not Reach All Friends, And These Tell Whom It Reaches
-    for _, state in ipairs(unit:GetStates() or {}) do
-        states[state.name] = true
-    end
-
-    return {
-        unit = unit,
-        kind = kind,
-        x = position.x,
-        y = position.y,
-        health = unit:GetHealth(),
-        maximumHealth = unit:GetMaxHealth(),
-        healthRegen = unit:GetHealthRegen(),
-        boundsRadius = unit:GetBoundsRadius(),
-        speed = unit:GetMoveSpeed(),
-        damage = (unit:GetFinalAttackDamageMin() + unit:GetFinalAttackDamageMax()) / 2,
-        damageMultiplier = unit:GetAttackMultiplier(hero),
-        attackRange = attack.GetWakingRange(unit),
-        attackSpeed = unit:GetAttackSpeed(),
-        cooldown = unit:GetAdjustedAttackCooldown(),
-        duration = unit:GetAdjustedAttackDuration(),
-        actionTime = unit:GetAdjustedAttackActionTime(),
-        projectileSpeed = attack.GetProjectileSpeed(unit),
-        noticingRange = attack.GetNoticingRanges(unit) or 0,
-        armour = unit:GetArmor(),
-        resistance = unit:GetPhysicalResistance(),
-        magicResistance = unit:GetMagicResistance(),
-        vulnerability = hero:GetAttackMultiplier(unit),
-        gold = (attack.GetBounty(unit)),
-        experience = experience,
-        states = states,
-        talents = GetTalents(unit, kind)
-    }
-end
-
--- Returns How Likely Something Is That Comes With An Attack, Or Nothing If It Depends On What Only The Match Decides
-local function GetChance(effect)
-    return effect.condition == nil and 1 or effect.chance
-end
-
--- Adds What An Ability Or An Item Of The Hero Does To The Attacks Of The Hero And To Those Of The Creeps; What Stands In The Hero's Values Already, Such As More Damage, Is Not Counted Again
--- Reading It Can Take Longer Than A Frame Should, So Until It Has Been Read, It Does Nothing
-local function AddTalents(description, ability)
-    if not knowledge.HasEffects(ability) then
-        return
-    end
-
-    for _, effect in ipairs(knowledge.GetEffects(ability)) do
-        local chance, strengths = GetChance(effect), effect.strengthens or {}
-        local comesWithAttack = effect.trigger == 'attack' or effect.trigger == 'hitting'
-
-        if chance ~= nil and comesWithAttack and (effect.kind == 'damage' and effect.on == 'target' or effect.kind == 'heal' and effect.on == 'self') then
-            local shares = effect.unknown ~= nil and effect.unknown.amount or {}
-
-            table.insert(effect.kind == 'heal' and description.heals or description.strikes, {
-                amount = effect.amount * chance,
-                share = (shares.target_health or 0) * chance,
-                isMagic = effect.type ~= nil and effect.type:find('Magic') ~= nil,
-                isPure = effect.type == 'None'
-            })
-        elseif effect.trigger == 'always' and effect.condition == nil and effect.on ~= 'target' then
-            if strengths.criticalchance ~= nil and strengths.criticalmultiplier ~= nil then
-                description.criticalFactor = max(description.criticalFactor, 1 + strengths.criticalchance * (strengths.criticalmultiplier - 1))
-            end
-
-            if strengths.deflection ~= nil and strengths.deflection * (strengths.deflectionchance or 0) > description.deflection * description.deflectionChance then
-                description.deflection, description.deflectionChance = strengths.deflection, strengths.deflectionchance
-            end
-        end
-    end
-end
-
--- Returns What Counts Of A Hero Of The Team For A Fight With A Camp
--- What Its Abilities Do When It Uses Them Is Not In Here Yet: It Belongs Into "strikes", Each With The Mana That It Costs, Once The Bots Can Use Abilities
-function clearing.DescribeHero(hero)
-    local position = hero:GetPosition()
-    local lowest, highest = hero:GetFinalAttackDamageMin(), hero:GetFinalAttackDamageMax()
-    local turningAwayTime, turningBackTime = attack.GetTurningTimes(hero)
-
-    local description = {
-        x = position.x,
-        y = position.y,
-        health = hero:GetHealth(),
-        maximumHealth = hero:GetMaxHealth(),
-        healthRegen = hero:GetHealthRegen(),
-        boundsRadius = hero:GetBoundsRadius(),
-        speed = hero:GetMoveSpeed(),
-        turningAwayTime = turningAwayTime or huge,
-        turningBackTime = turningBackTime or huge,
-        damage = (lowest + highest) / 2,
-        attackRange = hero:GetAttackRange(),
-        cooldown = hero:GetAdjustedAttackCooldown(),
-        duration = hero:GetAdjustedAttackDuration(),
-        actionTime = hero:GetAdjustedAttackActionTime(),
-        projectileSpeed = attack.GetProjectileSpeed(hero),
-        resistance = hero:GetPhysicalResistance(),
-        evasionMelee = hero:GetEvasionMelee(),
-        evasionRanged = hero:GetEvasionRanged(),
-        lifeSteal = hero:GetLifeSteal(),
-        criticalFactor = 1,
-        deflection = 0,
-        deflectionChance = 0,
-        strikes = {},
-        heals = {}
-    }
-
-    for slot = 0, lastAbilitySlot do
-        local ability = hero:GetAbility(slot)
-
-        if ability ~= nil and ability:GetLevel() > 0 then
-            AddTalents(description, ability)
-        end
-    end
-
-    for _, item in pairs(hero:GetInventory()) do
-        AddTalents(description, item)
-    end
-
-    return description
-end
-
------------------------------------------------------------------------------
 -- The Fight
 -----------------------------------------------------------------------------
 
--- Returns What A Hit Of The Hero Takes From A Creep On Average, Apart From A Share Of The Health That The Creep Has Left, Which Comes Second
+-- Returns Which Part Of A Strike Gets Through The Armour Of A Creep
+local function GetPart(strike, creep)
+    return strike.isPure and 1 or 1 - (strike.isMagic and creep.magicResistance or creep.resistance)
+end
+
+-- Returns What Each Hit Of The Hero Takes From A Creep On Average, Apart From A Share Of The Health That The Creep Has Left, Which Comes Second, And From The Strikes That Do Not Come At Once With Every Hit
 local function GetHit(hero, creep)
     local amount = hero.damage * creep.vulnerability * hero.criticalFactor * (1 - creep.resistance)
     local share = 0
 
     for _, strike in ipairs(hero.strikes) do
-        local part = strike.isPure and 1 or 1 - (strike.isMagic and creep.magicResistance or creep.resistance)
+        if strike.cooldown == nil and strike.duration == nil then
+            local part = strike.chance * GetPart(strike, creep)
 
-        amount, share = amount + strike.amount * part, share + strike.share * part
+            amount, share = amount + strike.amount * part, share + strike.share * part
+        end
+    end
+
+    return amount, share
+end
+
+-- Returns The Same With Those Strikes, As If Each Hit Had Its Share Of Them
+local function GetAverageHit(hero, creep)
+    local amount, share = GetHit(hero, creep)
+
+    for _, strike in ipairs(hero.strikes) do
+        if strike.cooldown ~= nil or strike.duration ~= nil then
+            local hitCount = max((strike.cooldown or 0) / hero.cooldown + 1 / strike.chance - 1, (strike.duration or 0) / hero.cooldown, 1)
+            local part = GetPart(strike, creep) / hitCount
+
+            amount, share = amount + strike.amount * part, share + strike.share * part
+        end
     end
 
     return amount, share
@@ -248,14 +102,14 @@ function clearing.GetOrder(hero, creeps)
         for _, aura in ipairs(creep.talents.auras) do
             for _, friend in ipairs(creeps) do
                 if friend ~= creep and friend.states[aura.state] then
-                    local base, speed = aura.strengths.basedamagemultiplier or { 0 }, aura.strengths.attackspeed or aura.strengths.attackspeedmultiplier or { 0 }
+                    local base, speed = aura.strengths.basedamagemultiplier or 0, aura.strengths.attackspeed or aura.strengths.attackspeedmultiplier or 0
 
-                    strength = strength + GetHurt(hero, friend, friend.damage) / friend.cooldown * (base[1] / (1 + base[1]) + speed[1] / friend.attackSpeed)
+                    strength = strength + GetHurt(hero, friend, friend.damage) / friend.cooldown * (base / (1 + base) + speed / friend.attackSpeed)
                 end
             end
         end
 
-        local amount, share = GetHit(hero, creep)
+        local amount, share = GetAverageHit(hero, creep)
 
         order[index] = index
         worth[index] = strength / ceil(creep.health / (amount + share * creep.health / 2))
@@ -306,7 +160,7 @@ local function GetLifeSteal(creep, creeps)
     for _, friend in ipairs(creeps) do
         for _, aura in ipairs(friend.talents.auras) do
             if creep.states[aura.state] and not counted[aura.state] then
-                share, counted[aura.state] = share + (aura.strengths.lifesteal or { 0 })[1], true
+                share, counted[aura.state] = share + (aura.strengths.lifesteal or 0), true
             end
         end
     end
@@ -314,38 +168,9 @@ local function GetLifeSteal(creep, creeps)
     return share
 end
 
--- Has A Creep Lose What One That Died Has Given To It
-local function LoseAura(foe, aura)
-    local strengths = aura.strengths
-
-    local function Get(name)
-        return strengths[name] ~= nil and strengths[name][1] or 0
-    end
-
-    foe.damage = foe.damage / (1 + Get('basedamagemultiplier'))
-    foe.healthRegen = foe.healthRegen - Get('healthregen') / 1000
-    foe.lifeSteal = foe.lifeSteal - Get('lifesteal')
-
-    local lostSpeed = Get('attackspeed') + Get('attackspeedmultiplier')
-
-    if lostSpeed ~= 0 then
-        local factor = foe.attackSpeed / (foe.attackSpeed - lostSpeed)
-
-        foe.attackSpeed = foe.attackSpeed - lostSpeed
-        foe.cooldown, foe.duration, foe.actionTime = foe.cooldown * factor, foe.duration * factor, foe.actionTime * factor
-    end
-
-    -- The Resistance Tells How Much Each Point Of The Armour Is Worth
-    if Get('armor') ~= 0 and foe.armour > 0 and foe.resistance < 1 then
-        local pointWorth = foe.resistance / (1 - foe.resistance) / foe.armour
-
-        foe.armour = foe.armour - Get('armor')
-        foe.resistance = pointWorth * foe.armour / (1 + pointWorth * foe.armour)
-    end
-end
-
 -- Plays Through A Fight Of A Hero With The Creeps Of A Camp, Both As Described, And Returns How It Ends, Or Nothing If The Hero Dies
--- What "options" Can Have: "order" Is A List Of The Places Of The Creeps In Their List, In The Order In Which The Hero Takes Them; "isNight" Has The Creeps Sleep In Their Places Until One Of Them Is Hit; "harm" Is How Many Times As Hard As On Average The Creeps Hit; "stepsBack" Has The Hero Walk Away From Creeps Without A Projectile Between Its Swings, As Far As Its Target Stays In Reach, For Which There Has To Be Room Behind It; And "chaseTime" And "chaseDistance" Are Those Of The Camp
+-- What "options" Can Have: "order" Is A List Of The Places Of The Creeps In Their List, In The Order In Which The Hero Takes Them; "isNight" Has The Creeps Sleep In Their Places Until One Of Them Is Hit; "harm" Is How Many Times As Hard As On Average The Creeps Hit; "stepsBack" Has The Hero Walk Away From Creeps Without A Projectile Between Its Swings, As Far As Its Target Stays In Reach, For Which There Has To Be Room Behind It; "GetHeight" Returns How High The Ground Is At A Place, Given As Two Numbers, Without Which All Of It Is Level; And "chaseTime" And "chaseDistance" Are Those Of The Camp
+-- What Creeps Miss Because They Shoot Uphill Is Not Reckoned With, Which Can Only Help The Hero, And Neither Is What Any Friend Of The Hero Does
 -- The Answer Has The "duration", The "healthCost", Which Is Below Zero If The Hero Has More Health Afterwards, The "lowestHealth" On The Way, "startX" And "startY" Where The Fight Begins, The "order", "deathTimes", One For Each Creep, And Whether A Creep "hasTurnedBack" On The Way, After Which A Little Decides How Often Each Of Them Strikes
 function clearing.Play(hero, creeps, options)
     local order = options.order or clearing.GetOrder(hero, creeps)
@@ -356,9 +181,19 @@ function clearing.Play(hero, creeps, options)
     local heroActionTime, heroInterval = RoundUp(hero.actionTime), RoundUp(max(hero.cooldown, hero.duration))
     local health, lowestHealth = hero.health, hero.health
     local heroImpactTime, heroReadyTime, heroTurnedTime = nil, 0, 0
-    local foes, shots, deathTimes = {}, {}, {}
+    local foes, shots, deathTimes, extras = {}, {}, {}, {}
     local time, place, remaining = 0, 1, #creeps
     local hasTurnedBack = false
+    local swingTarget
+
+    -- The Strikes That Do Not Come At Once With Every Hit; Luck Lets One With A Chance Wait As Long As On Average
+    for _, strike in ipairs(hero.strikes) do
+        if strike.cooldown ~= nil or strike.duration ~= nil then
+            local wait = (1 / strike.chance - 1) * heroInterval
+
+            table.insert(extras, { strike = strike, interval = (strike.cooldown or 0) + wait, readyTime = wait })
+        end
+    end
 
     for index, creep in ipairs(creeps) do
         local corners = (hero.boundsRadius + creep.boundsRadius) * cornerDistance
@@ -375,13 +210,17 @@ function clearing.Play(hero, creeps, options)
             homeY = creep.homeY or creep.y,
             health = creep.health,
             maximumHealth = creep.maximumHealth,
-            healthRegen = creep.healthRegen / 1000,
-            regenTime = 0,
+            healthRegen = creep.healthRegen,
+            settledTime = 0,
+            burns = {},
             lifeSteal = GetLifeSteal(creep, creeps),
             speed = creep.speed / 1000,
             damage = creep.damage,
+            baseDamage = creep.baseDamage,
             armour = creep.armour,
             resistance = creep.resistance,
+            magicResistance = creep.magicResistance,
+            vulnerability = creep.vulnerability,
             attackSpeed = creep.attackSpeed,
             cooldown = creep.cooldown,
             duration = creep.duration,
@@ -436,28 +275,74 @@ function clearing.Play(hero, creeps, options)
                 end
 
                 if other.health > 0 and other.creep.states[aura.state] and not hasAnother then
-                    LoseAura(other, aura)
+                    clearing.Weaken(other, aura.strengths)
                     other.hurt = nil
-                    other.hitAmount, other.hitShare = GetHit(hero, { vulnerability = other.creep.vulnerability, resistance = other.resistance, magicResistance = other.creep.magicResistance })
+                    other.hitAmount, other.hitShare = GetHit(hero, other)
                 end
             end
         end
     end
 
-    local function Hit(foe)
+    -- Has A Creep Get And Lose What It Has Got And Lost By Itself Since The Last Time
+    local function Settle(foe)
+        local gain = (time - foe.settledTime) / 1000 * foe.healthRegen
+
+        for index = 1, #extras do
+            local burn = foe.burns[index]
+
+            if burn ~= nil then
+                gain = gain - burn.loss * max(0, min(time, burn.endTime) - foe.settledTime)
+            end
+        end
+
+        foe.health, foe.settledTime = min(foe.maximumHealth, foe.health + gain), time
+    end
+
+    -- Notes When A Creep Burns To Death If Nobody Hits It Again
+    local function NoteBurning(foe)
+        local loss, endTime = -foe.healthRegen / 1000, huge
+
+        for index = 1, #extras do
+            local burn = foe.burns[index]
+
+            if burn ~= nil and burn.endTime > time then
+                loss, endTime = loss + burn.loss, min(endTime, burn.endTime)
+            end
+        end
+
+        foe.burningTime = endTime < huge and time + max(stepLength, RoundUp(loss > 0 and min(foe.health / loss, endTime - time) or endTime - time)) or nil
+    end
+
+    -- Has The Hero Hit A Creep, With Which Part Of The Damage On Average
+    local function Hit(foe, part)
         if foe.health <= 0 then
             return
         end
 
-        foe.health = min(foe.maximumHealth, foe.health + (time - foe.regenTime) * foe.healthRegen)
-        foe.regenTime = time
+        Settle(foe)
 
-        local damage = min(foe.health, foe.hitAmount + foe.hitShare * foe.health)
+        local damage = foe.hitAmount + foe.hitShare * foe.health
 
+        for index, extra in ipairs(extras) do
+            if time >= extra.readyTime then
+                local strike = extra.strike
+                local amount = (strike.amount + strike.share * foe.health) * GetPart(strike, foe)
+
+                if strike.duration ~= nil then
+                    foe.burns[index] = { loss = amount * part / strike.duration, endTime = time + strike.duration }
+                else
+                    damage = damage + amount
+                end
+
+                extra.readyTime = time + extra.interval
+            end
+        end
+
+        damage = min(foe.health, damage * part)
         health = health + damage * hero.lifeSteal
 
         for _, heal in ipairs(hero.heals) do
-            health = health + heal.amount + heal.share * foe.health
+            health = health + (heal.amount + heal.share * foe.health) * heal.chance * part
         end
 
         health = min(health, hero.maximumHealth)
@@ -466,7 +351,16 @@ function clearing.Play(hero, creeps, options)
 
         if foe.health <= 0 then
             Die(foe)
+        else
+            NoteBurning(foe)
         end
+    end
+
+    -- Returns Which Part Of The Shots Of The Hero Hits A Creep From Where The Hero Stands
+    local function GetAim(foe)
+        local isUphill = options.GetHeight ~= nil and options.GetHeight(foe.x, foe.y) - options.GetHeight(heroX, heroY) >= uphillHeight
+
+        return isUphill and 1 - uphillMissChance or 1
     end
 
     -- Has What A Creep Hits With Arrive At The Hero
@@ -507,6 +401,11 @@ function clearing.Play(hero, creeps, options)
             target = foes[order[place]]
         end
 
+        -- Whoever Swings At Somebody Who Dies Meanwhile Can Begin Again At Once
+        if heroImpactTime ~= nil and swingTarget ~= target then
+            heroImpactTime, heroReadyTime = nil, time
+        end
+
         local nextTime = time + longestWalk
         local isHeroWalking, pursuer, pursuerDistance, room = false, nil, nil, 0
 
@@ -527,7 +426,7 @@ function clearing.Play(hero, creeps, options)
                 isHeroWalking = true
                 nextTime = min(nextTime, time + RoundUp(missing / heroSpeed))
             elseif time >= heroReadyTime then
-                heroImpactTime, heroReadyTime = time + heroActionTime, time + heroInterval
+                heroImpactTime, heroReadyTime, swingTarget = time + heroActionTime, time + heroInterval, target
             else
                 nextTime = min(nextTime, heroReadyTime)
             end
@@ -591,6 +490,10 @@ function clearing.Play(hero, creeps, options)
                 end
             end
 
+            if foe.health > 0 and foe.burningTime ~= nil then
+                nextTime = min(nextTime, foe.burningTime)
+            end
+
             -- What Is In The Air Lands, Even If Whoever Has Launched It Is Dead
             if foe.landingTime ~= nil then
                 nextTime = min(nextTime, foe.landingTime)
@@ -638,17 +541,29 @@ function clearing.Play(hero, creeps, options)
             heroImpactTime, heroTurnedTime = nil, time + hero.turningAwayTime
 
             if hero.projectileSpeed == nil then
-                Hit(target)
+                Hit(target, 1)
             else
-                table.insert(shots, { foe = target, time = time + max(stepLength, RoundUp(GetDistance(heroX, heroY, target.x, target.y) / hero.projectileSpeed * 1000)) })
+                table.insert(shots, { foe = target, part = GetAim(target), time = time + max(stepLength, RoundUp(GetDistance(heroX, heroY, target.x, target.y) / hero.projectileSpeed * 1000)) })
             end
         end
 
         while #shots > 0 and shots[1].time <= time do
-            Hit(table.remove(shots, 1).foe)
+            local shot = table.remove(shots, 1)
+
+            Hit(shot.foe, shot.part)
         end
 
         for _, foe in ipairs(foes) do
+            if foe.health > 0 and foe.burningTime ~= nil and foe.burningTime <= time then
+                Settle(foe)
+
+                if foe.health < 0.01 then
+                    Die(foe)
+                else
+                    NoteBurning(foe)
+                end
+            end
+
             if foe.landingTime ~= nil and foe.landingTime <= time then
                 foe.landingTime = nil
                 Hurt(foe, foe.landingHurt)

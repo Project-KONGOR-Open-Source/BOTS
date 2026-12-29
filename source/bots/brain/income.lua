@@ -74,10 +74,17 @@ local function GetSignature(description)
         for _, effect in ipairs(list) do
             table.insert(values, effect.amount)
             table.insert(values, effect.share)
+            table.insert(values, effect.chance)
+            table.insert(values, effect.cooldown or 0)
+            table.insert(values, effect.duration or 0)
         end
     end
 
     return table.concat(values, ' ')
+end
+
+local function GetHeight(x, y)
+    return HoN.GetGroundHeight(Vector3.Create(x, y)) or 0
 end
 
 -- Returns The Hero As It Was Described Last, With All Its Health, Since What It Has Now Counts Only When Somebody Asks
@@ -109,14 +116,14 @@ end
 -- Returns How The Fight Of A Hero With Some Creeps Of A Camp Ends, And What It Brings, Or Nothing If The Hero Cannot Win It
 local function PlayGroup(fighter, creeps, camp)
     local description, isNight = fighter.description, HoN.IsNight()
-    local ending = clearing.Play(description, creeps, { chaseTime = camp.chaseTime, chaseDistance = camp.chaseDistance, isNight = isNight })
+    local ending = clearing.Play(description, creeps, { chaseTime = camp.chaseTime, chaseDistance = camp.chaseDistance, isNight = isNight, GetHeight = GetHeight })
 
     if ending == nil then
         return nil
     end
 
     -- The Damage Of Each Hit Is A Matter Of Luck, And Nobody Can Tell Exactly When A Creep Turns Back, So The Hero Has To Win Even If The Creeps Hit Harder And None Of Them Turns Back
-    local worstEnding = clearing.Play(description, creeps, { order = ending.order, isNight = isNight, harm = safetyFactor })
+    local worstEnding = clearing.Play(description, creeps, { order = ending.order, isNight = isNight, harm = safetyFactor, GetHeight = GetHeight })
 
     if worstEnding == nil then
         return nil

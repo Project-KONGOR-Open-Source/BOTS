@@ -1,0 +1,264 @@
+-- What Counts Of Somebody Who Fights In A Camp Of The Jungle, Noted While The Bots Can Ask For It
+
+-- "clearing.lua" Runs This File And Plays Through The Fights Of Those Who Are Described Here
+-- "strikes" And "heals" Are What Comes With The Hits Of The Hero, Each With These Fields:
+--     source          The Name Of The Ability Or The Item, By Which The Same One Is Found Again
+--     amount, share   What It Takes Or Gives, And Which Share Of The Health That The Creep Has Left Comes On Top
+--     chance          How Likely It Comes With A Hit
+--     cooldown        How Long It Does Not Come Again After That, Or Nothing If Every Hit Can Have It
+--     duration        The Time Over Which The Amount Is Spread, Which A New Hit Begins Again Instead Of Adding To It, Or Nothing If It Comes At Once
+--     isMagic, isPure Which Armour Counts Against It, If Any Does
+
+local object = getfenv(0).object
+
+local attack, clearing, knowledge = object.attack, object.clearing, object.knowledge
+
+local huge, max = math.huge, math.max
+
+-- The Last Place Of An Ability Of A Hero
+local lastAbilitySlot = 8
+
+-- What The Abilities Of Each Kind Of Creep Do To Its Attacks And To Its Friends
+local talents = {}
+
+-- Takes Away From Somebody What A State Has Given To It, By The Names That The Game's Definitions Have
+function clearing.Weaken(fighter, strengths)
+    local function Get(name)
+        return strengths[name] or 0
+    end
+
+    fighter.damage = fighter.damage - Get('damage') - Get('basedamagemultiplier') * fighter.baseDamage
+    fighter.healthRegen = fighter.healthRegen - Get('healthregen') - Get('healthregenpercent') * fighter.maximumHealth
+    fighter.lifeSteal = fighter.lifeSteal - Get('lifesteal')
+
+    local lostSpeed = Get('attackspeed') + Get('attackspeedmultiplier')
+
+    if lostSpeed ~= 0 and fighter.attackSpeed > lostSpeed then
+        local factor = fighter.attackSpeed / (fighter.attackSpeed - lostSpeed)
+
+        fighter.attackSpeed = fighter.attackSpeed - lostSpeed
+        fighter.cooldown, fighter.duration, fighter.actionTime = fighter.cooldown * factor, fighter.duration * factor, fighter.actionTime * factor
+    end
+
+    -- The Resistance Tells How Much Each Point Of The Armour Is Worth
+    if Get('armor') ~= 0 and fighter.armour > 0 and fighter.resistance < 1 then
+        local pointWorth = fighter.resistance / (1 - fighter.resistance) / fighter.armour
+
+        local armour = fighter.armour - Get('armor')
+
+        fighter.armour, fighter.resistance = armour, armour >= 0 and pointWorth * armour / (1 + pointWorth * armour) or (1 - pointWorth) ^ -armour - 1
+    end
+end
+
+-----------------------------------------------------------------------------
+-- Creeps
+-----------------------------------------------------------------------------
+
+-- Returns The Strengths Of An Effect Of A Creep, Whose Abilities Have Only One Level
+local function GetStrengths(effect)
+    local strengths = {}
+
+    for name, values in pairs(effect.strengthens) do
+        strengths[name] = type(values) == 'table' and values[1] or values
+    end
+
+    return strengths
+end
+
+-- Returns What The Abilities Of A Kind Of Creep Do All The Time: How Much Harder It Hits On Average, And What It Gives To The Creeps Around It
+-- Until All Of Them Have Been Read, They Do Nothing, And Then The Answer Is Another Table
+-- A Creep Uses None Of Its Other Abilities On A Single Hero, Unless A Player Controls It
+function clearing.GetTalents(kind)
+    if talents[kind] ~= nil and talents[kind].isComplete then
+        return talents[kind]
+    end
+
+    local names, talent = attack.GetAbilityNames(kind), { criticalFactor = 1, auras = {}, isComplete = true }
+
+    for _, name in ipairs(names) do
+        if not knowledge.IsRead(name) then
+            knowledge.ReadAhead(name)
+            talent.isComplete = false
+        end
+    end
+
+    if not talent.isComplete then
+        talents[kind] = talents[kind] or talent
+
+        return talents[kind]
+    end
+
+    for _, name in ipairs(names) do
+        for _, effect in ipairs((knowledge.Read(name) or { effects = {} }).effects) do
+            local strengths = effect.trigger == 'always' and effect.condition == nil and effect.strengthens ~= nil and GetStrengths(effect) or nil
+
+            if strengths ~= nil and effect.on == 'allies' then
+                table.insert(talent.auras, { state = effect.state, strengths = strengths })
+            elseif strengths ~= nil and strengths.criticalchance ~= nil and strengths.criticalmultiplier ~= nil then
+                talent.criticalFactor = 1 + strengths.criticalchance * (strengths.criticalmultiplier - 1)
+            end
+        end
+    end
+
+    talents[kind] = talent
+
+    return talent
+end
+
+-- Returns What Counts Of A Creep In Sight For A Fight With One Of The Team's Heroes, All Of Whom Are Alike To It; "experience" Is What Each Of So Many Heroes Gets For Its Death
+function clearing.DescribeCreep(unit, hero, heroCount)
+    local kind, position = unit:GetTypeName(), unit:GetPosition()
+    local experience, states = {}, {}
+
+    for count = 1, heroCount do
+        experience[count] = unit:GetDeathExperience(hero, count).killed
+    end
+
+    -- An Aura Does Not Reach All Friends, And These Tell Whom It Reaches
+    for _, state in ipairs(unit:GetStates() or {}) do
+        states[state.name] = true
+    end
+
+    return {
+        unit = unit,
+        kind = kind,
+        x = position.x,
+        y = position.y,
+        health = unit:GetHealth(),
+        maximumHealth = unit:GetMaxHealth(),
+        healthRegen = unit:GetHealthRegen(),
+        boundsRadius = unit:GetBoundsRadius(),
+        speed = unit:GetMoveSpeed(),
+        damage = (unit:GetFinalAttackDamageMin() + unit:GetFinalAttackDamageMax()) / 2,
+        baseDamage = (unit:GetAttackDamageMin() + unit:GetAttackDamageMax()) / 2,
+        damageMultiplier = unit:GetAttackMultiplier(hero),
+        attackRange = attack.GetWakingRange(unit),
+        attackSpeed = unit:GetAttackSpeed(),
+        cooldown = unit:GetAdjustedAttackCooldown(),
+        duration = unit:GetAdjustedAttackDuration(),
+        actionTime = unit:GetAdjustedAttackActionTime(),
+        projectileSpeed = attack.GetProjectileSpeed(unit),
+        noticingRange = attack.GetNoticingRanges(unit) or 0,
+        armour = unit:GetArmor(),
+        resistance = unit:GetPhysicalResistance(),
+        magicResistance = unit:GetMagicResistance(),
+        vulnerability = hero:GetAttackMultiplier(unit),
+        gold = (attack.GetBounty(unit)),
+        experience = experience,
+        states = states,
+        talents = clearing.GetTalents(kind)
+    }
+end
+
+-----------------------------------------------------------------------------
+-- Heroes
+-----------------------------------------------------------------------------
+
+-- Returns How Likely Something Is That Comes With An Attack, Or Nothing If It Depends On What Only The Match Decides
+local function GetChance(effect)
+    return effect.condition == nil and 1 or effect.chance
+end
+
+local function ComesWithAttack(effect)
+    return effect.trigger == 'attack' or effect.trigger == 'hitting'
+end
+
+-- Adds What An Ability Or An Item Of The Hero Does To The Attacks Of The Hero And To Those Of The Creeps; What Stands In The Hero's Values Already, Such As More Damage, Is Not Counted Again
+-- Reading It Can Take Longer Than A Frame Should, So Until It Has Been Read, It Does Nothing
+local function AddTalents(description, ability)
+    if not knowledge.HasEffects(ability) then
+        return
+    end
+
+    local effects = knowledge.GetEffects(ability)
+    local takesMana = false
+
+    -- The Cooldown Of What Is Used Counts For Its Use, And Not For What It Does All The Time
+    local cooldown = knowledge.GetUse(ability) == 'passive' and ability:GetCooldownTime() or 0
+
+    for _, effect in ipairs(effects) do
+        takesMana = takesMana or effect.kind == 'mana' and effect.on == 'target' and ComesWithAttack(effect)
+    end
+
+    for _, effect in ipairs(effects) do
+        local chance, strengths = GetChance(effect), effect.strengthens or {}
+
+        if ComesWithAttack(effect) then
+            local isStrike = effect.kind == 'damage' and effect.on == 'target'
+            -- What Comes Only After A Use Is Left Out, Since The Bots Cannot Use Abilities Yet, And So Is What Comes With Burnt Mana, Of Which Many Creeps Have None
+            local counts = chance ~= nil and effect.within == nil and not effect.isPerSecond and not takesMana
+
+            if counts and (isStrike or effect.kind == 'heal' and effect.on == 'self' and effect.duration == nil and cooldown == 0) then
+                table.insert(isStrike and description.strikes or description.heals, {
+                    source = ability:GetTypeName(),
+                    amount = effect.amount,
+                    share = effect.unknown ~= nil and effect.unknown.amount ~= nil and effect.unknown.amount.target_health or 0,
+                    chance = chance,
+                    cooldown = cooldown > 0 and cooldown or nil,
+                    duration = effect.duration ~= nil and effect.duration > 0 and effect.duration or nil,
+                    isMagic = effect.type ~= nil and effect.type:find('Magic') ~= nil,
+                    isPure = effect.type == 'None'
+                })
+            end
+        elseif effect.trigger == 'always' and effect.condition == nil and effect.on ~= 'target' then
+            if strengths.criticalchance ~= nil and strengths.criticalmultiplier ~= nil then
+                description.criticalFactor = max(description.criticalFactor, 1 + strengths.criticalchance * (strengths.criticalmultiplier - 1))
+            end
+
+            if strengths.deflection ~= nil and strengths.deflection * (strengths.deflectionchance or 0) > description.deflection * description.deflectionChance then
+                description.deflection, description.deflectionChance = strengths.deflection, strengths.deflectionchance
+            end
+        end
+    end
+end
+
+-- Returns What Counts Of A Hero Of The Team For A Fight With A Camp
+-- What Its Abilities Do When It Uses Them Is Not In Here Yet: It Belongs Into "strikes", Each With The Mana That It Costs, Once The Bots Can Use Abilities
+function clearing.DescribeHero(hero)
+    local position = hero:GetPosition()
+    local turningAwayTime, turningBackTime = attack.GetTurningTimes(hero)
+
+    local description = {
+        x = position.x,
+        y = position.y,
+        health = hero:GetHealth(),
+        maximumHealth = hero:GetMaxHealth(),
+        healthRegen = hero:GetHealthRegen(),
+        boundsRadius = hero:GetBoundsRadius(),
+        speed = hero:GetMoveSpeed(),
+        turningAwayTime = turningAwayTime or huge,
+        turningBackTime = turningBackTime or huge,
+        damage = (hero:GetFinalAttackDamageMin() + hero:GetFinalAttackDamageMax()) / 2,
+        baseDamage = (hero:GetAttackDamageMin() + hero:GetAttackDamageMax()) / 2,
+        attackRange = hero:GetAttackRange(),
+        attackSpeed = hero:GetAttackSpeed(),
+        cooldown = hero:GetAdjustedAttackCooldown(),
+        duration = hero:GetAdjustedAttackDuration(),
+        actionTime = hero:GetAdjustedAttackActionTime(),
+        projectileSpeed = attack.GetProjectileSpeed(hero),
+        armour = hero:GetArmor(),
+        resistance = hero:GetPhysicalResistance(),
+        evasionMelee = hero:GetEvasionMelee(),
+        evasionRanged = hero:GetEvasionRanged(),
+        lifeSteal = hero:GetLifeSteal(),
+        criticalFactor = 1,
+        deflection = 0,
+        deflectionChance = 0,
+        strikes = {},
+        heals = {}
+    }
+
+    for slot = 0, lastAbilitySlot do
+        local ability = hero:GetAbility(slot)
+
+        if ability ~= nil and ability:GetLevel() > 0 then
+            AddTalents(description, ability)
+        end
+    end
+
+    for _, item in pairs(hero:GetInventory()) do
+        AddTalents(description, item)
+    end
+
+    return description
+end
