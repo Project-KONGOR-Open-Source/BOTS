@@ -948,6 +948,9 @@ function checks.Creep_That_Comes_Back_To_The_Lane_Is_Not_Looked_For_In_The_Base(
 
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), own.x, own.y)
     Testing.SetPosition(creepID, enemy.x, enemy.y)
+
+    -- It Would Go On To Where It Was Sent, And Out Of Sight Again
+    Testing.OrderHold(creepID)
     WaitFor('the creep to come back into sight', 5, function() return creep:GetPosition() ~= nil end)
     WaitForNextLook()
     ExpectWithin('how far the meeting is from the creep on the lane', Vector3.Distance2D(map.GetCreepMeeting(lane), creep:GetPosition()), tolerance)
