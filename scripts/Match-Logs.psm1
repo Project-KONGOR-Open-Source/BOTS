@@ -161,6 +161,11 @@ function Get-Field {
 function ConvertTo-Row {
     param([string] $Text, [string] $Name)
 
+    # Whoever Adds A Field Has To Say What Its Values Are Called
+    if (-not $valueNames.ContainsKey($Name)) {
+        throw "The Values Of The Field ""$Name"" Have No Names In ""`$valueNames"""
+    }
+
     $values, $index = ($Text -split '[,/]'), 0
     $row = [ordered] @{}
 
@@ -555,4 +560,4 @@ function Find-Decision {
 }
 
 # Whoever Loads This Module Also Gets What It Loads Itself
-Export-ModuleMember -Function * -Variable teamNames
+Export-ModuleMember -Function * -Variable teamNames, valueNames

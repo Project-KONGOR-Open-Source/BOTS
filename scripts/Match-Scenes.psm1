@@ -267,4 +267,4 @@ function Get-SceneComparison {
 }
 
 # Whoever Loads This Module Also Gets What It Loads Itself
-Export-ModuleMember -Function * -Variable subjects
+Export-ModuleMember -Function * -Variable subjects, valueNames

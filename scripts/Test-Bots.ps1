@@ -258,26 +258,30 @@ function Get-LineProblem {
 }
 
 # Returns Where The Readme Describes The Log Of The Bots Otherwise Than The Brain Writes It, Or Than The Tools Read It
+# What Goes Unnoticed Here Is A Field That Is Written Into The Wrong Line, And A Value That Is Read From The Wrong Field
 function Get-LogProblem {
     $described = @($logDescription.Values | ForEach-Object { $_ })
     $texts = [System.Collections.Generic.List[string]]::new()
+
+    # The Brain Puts The Names Of These Fields Together, Or Writes Them Into Several Lines With The Same Text, So These Texts Have To Be There
+    $textsByField = @{ 'here' = 'here'; 'here-damage' = 'here', '-damage:'; 'there' = 'there'; 'there-damage' = 'there', '-damage:'; 'errors' = ' errors:' }
 
     # A Scene Is The Only Thing That A Check Writes Down For The Tools
     foreach ($file in @(Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua') + (Get-Item -LiteralPath (Join-Path $checksFolder 'scene.lua'))) {
         $script = Get-Content -LiteralPath $file.FullName -Raw
 
         # An Apostrophe In A Comment Begins No Text
-        foreach ($text in [regex]::Matches($script, '--[^\n]*|''((?:[^''\\\n]|\\.)*)''') | ForEach-Object { $_.Groups[1].Value }) {
+        foreach ($text in [regex]::Matches($script, '--[^\n]*|(["''])((?:(?!\1)[^\\\n]|\\.)*)\1') | ForEach-Object { $_.Groups[2].Value }) {
             $texts.Add($text)
 
-            foreach ($name in [regex]::Matches($text, '(?:^| )(-?[a-z][a-z-]*):(?! )') | ForEach-Object { $_.Groups[1].Value }) {
+            foreach ($name in [regex]::Matches($text, '(?:^| )(-?[A-Za-z][\w-]*):(?! )') | ForEach-Object { $_.Groups[1].Value }) {
                 if (-not ($described.Name -clike ($name.StartsWith('-') ? "*$name" : $name))) {
                     "$($file.Name): the readme does not describe the field ""$name"", which is written there"
                 }
             }
         }
 
-        foreach ($call in [regex]::Matches($script, '\b(Note|Tell|LogDecision)\(''([a-z]+)')) {
+        foreach ($call in [regex]::Matches($script, '\b(Note|Tell|LogDecision)\(["'']([A-Za-z]+)')) {
             $subject = "$($call.Groups[1].Value -eq 'Tell' ? 'mistake ' : '')$($call.Groups[2].Value)"
 
             if (-not ($logDescription.Keys -cmatch "^$subject( |$)")) {
@@ -293,29 +297,39 @@ function Get-LogProblem {
         }
     }
 
-    # The Match Server Writes Some Lines Itself
-    foreach ($name in $logDescription.Keys -cnotlike 'DECISION*' | ForEach-Object { $logDescription[$_].Name } | Where-Object { $_ -ne '<type>' } | Select-Object -Unique) {
-        # Some Names Are Put Together From Two Parts
-        if ($name -split '-' | Where-Object { -not ($texts -cmatch "\b$_\b") }) {
-            "readme.md: nobody writes the field ""$name"""
+    # The Match Server Writes Some Lines Itself; A Field Of The Same Name In Another Line Has A Text Of Its Own
+    foreach ($field in $logDescription.Keys -cnotlike 'DECISION*' | ForEach-Object { $logDescription[$_].Name } | Where-Object { $_ -ne '<type>' } | Group-Object -CaseSensitive) {
+        $parts = $textsByField[$field.Name]
+        $count = $parts ? (($parts | Where-Object { $_ -cnotin $texts }) ? 0 : $field.Count) : @($texts -cmatch "(?:^| )$($field.Name):").Count
+
+        if ($count -lt $field.Count) {
+            "readme.md: the field ""$($field.Name)"" is described $(Format-Count $field.Count), but written $(Format-Count $count)"
         }
     }
 
-    foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter 'Match-*.psm1') {
-        foreach ($line in Get-Content -LiteralPath $file.FullName) {
-            # A Function That Reads A Field For Another One Is Given Its Name
-            foreach ($name in [regex]::Matches($line, '-Text (?:(?!-Text ).)*? -Name (?!\$Name\b)([^\s)]+)') | ForEach-Object { $_.Groups[1].Value.Trim("'") }) {
-                if ($name -cnotin $described.Name) {
-                    "$($file.Name): the readme does not describe the field ""$name"", which is read there"
-                }
-            }
+    foreach ($name in @($valueNames.Keys) + @($described | Where-Object { $_.Values.Count -gt 1 } | ForEach-Object Name) | Select-Object -Unique) {
+        $names = @($described | Where-Object { $_.Name -ceq $name -and $_.Values.Count -gt 1 } | ForEach-Object { $_.Values -join ', ' } | Select-Object -Unique) -join '; '
 
-            if ($line -match '^    ''(?<name>[a-z-]+)''\s*= (?<values>''.*'')$') {
-                $names = $Matches.values -replace '[ '']', ''
+        if ($names -ne ($valueNames[$name] -join ', ')) {
+            "Match-Logs.psm1: the values of the field ""$name"" are ""$($valueNames[$name] -join ', ')"" there, and ""$names"" in the readme"
+        }
+    }
 
-                if (-not ($described | Where-Object { $_.Name -ceq $Matches.name -and $_.Values -join ',' -eq $names })) {
-                    "$($file.Name): the readme describes no field ""$($Matches.name)"" with the values ""$names"", as they are read there"
-                }
+    $scripts = Get-Item -Path (Join-Path $PSScriptRoot 'Match-*.psm1') -Exclude 'Match-Server.psm1' | ForEach-Object { [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref] $null, [ref] $null) }
+    # What These Files Read From Anything Is The Value Of A Field, Something That Stands In One Of Their Own Tables, Or One Of The Following
+    $known = @($valueNames.Values | ForEach-Object { $_ }) + $scripts.FindAll({ $args[0] -is [System.Management.Automation.Language.HashtableAst] }, $true).KeyValuePairs.Item1.Value + 'Count', 'FullName', 'Group', 'Groups', 'Keys', 'ProviderPath', 'Success', 'Sum', 'Value', 'Values'
+
+    foreach ($script in $scripts) {
+        $name = Split-Path $script.Extent.File -Leaf
+
+        foreach ($member in $script.FindAll({ $args[0].GetType().Name -eq 'MemberExpressionAst' -and -not $args[0].Static -and $args[0].Member -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true).Member | Where-Object Value -NotIn $known) {
+            "${name}:$($member.Extent.StartLineNumber): nothing has a value named ""$($member.Value)"", which is read there"
+        }
+
+        # A Function That Reads A Field For Another One Is Given Its Name
+        foreach ($field in [regex]::Matches($script.Extent.Text, '-Text (?:(?!-Text )[^\n])*? -Name (?!\$Name\b)([^\s)]+)') | ForEach-Object { $_.Groups[1].Value.Trim("'") }) {
+            if ($field -cnotin $described.Name) {
+                "${name}: the readme does not describe the field ""$field"", which is read there"
             }
         }
     }

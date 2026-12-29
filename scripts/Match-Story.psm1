@@ -1130,4 +1130,4 @@ function Get-MistakeSummary {
 }
 
 # Whoever Loads This Module Also Gets What It Loads Itself
-Export-ModuleMember -Function * -Variable lastSeconds, subjects
+Export-ModuleMember -Function * -Variable lastSeconds, subjects, valueNames
