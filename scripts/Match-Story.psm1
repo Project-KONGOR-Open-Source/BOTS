@@ -90,7 +90,8 @@ $intentions = @{
 # Holds: Returns Whether The Last Decision Before A Time Still Tells Then What The Hero Does, Given The Last Ones About All Subjects; Without This, A Decision Is Over At Once
 # Unrepeated: The Choice That Is Not Worth Telling Again At A Later Time, Although It Holds
 # Ends: Returns When Something Is Over That Ends By Itself, Whatever The Hero Decides
-# Blame: Returns What A Death Is Blamed On When This Was The Last Decision Since The Hero's Death Before It, As A Part Of A Sentence About Many Deaths, Or Nothing; It Can Be Asked Long After The Decision, So One That Can Be Over By Then, Such As A Fight, Has To Compare Its Own Time With "$Time", When The Hero Died; Of Several, The One With The Lowest "BlameRank" Counts
+# Blame: Returns What A Death Is Blamed On When This Was The Last Decision Since The Hero's Death Before It, As A Part Of A Sentence About Many Deaths, Or Nothing; It Can Be Asked Long After The Decision, So One That Can Be Over By Then, Such As A Fight, Has To Compare Its Own Time With "$Time", When The Hero Died
+# BlameRank: Which Blame Counts If Several Speak, The Lowest First, And Those Without This Last
 # Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"
 # Scene: "Told" If A Scene Tells The Decision That Held Then, By "Holds", "Compared" If It Does So Only When The Picture Has The Same, And "Restored" If The Scene Puts It Back Without A Word
 $subjects = [ordered] @{
@@ -945,7 +946,7 @@ function Get-DeathCause {
     $lastDeathTime = $lastDeath ? $lastDeath.Time : -1
 
     $causes = @(
-        foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Blame } | Sort-Object { $subjects[$_].BlameRank }) {
+        foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Blame } | Sort-Object { $subjects[$_].BlameRank ?? [int]::MaxValue } -Stable) {
             $decision = Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $name -Time $Time
             $cause = $decision -and $decision.Time -gt $lastDeathTime ? (& $subjects[$name].Blame -Match $Match -Player $Player -Decision $decision -Time $Time) : $null
 
