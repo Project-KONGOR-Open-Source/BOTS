@@ -10,6 +10,7 @@ local abs, acos, asin, exp, huge, max, min, pi, sqrt = math.abs, math.acos, math
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, heroes, alive = 0x01, 0x04, 0x20
 
+local neutralTeam = HoN.GetNeutralTeam()
 local everywhere = Vector3.Create()
 
 -- After These Times, In Milliseconds, About A Third Of Those Who Walk Have Not Turned Yet, And Of Those Who Stand Have Not Left
@@ -212,7 +213,7 @@ local function GetSightRange(typeName, isNight)
     return tonumber((text:match('^[^,]+'))) or 0
 end
 
--- Returns Whether The Enemies Whom The Bot Sees Would See The Hero At Its Place, And So What It Does There; The Scene Can Be A Step Old, So Some Of Them Can Have Gone Out Of Sight Since
+-- Returns Whether The Enemies Whom The Bot Sees Would See The Hero At Its Place, And So What It Does There, Which The Creeps Of The Jungle Tell Nobody; The Scene Can Be A Step Old, So Some Of Them Can Have Gone Out Of Sight Since
 function shared.IsWatched(user)
     local current = GetPresent()
 
@@ -225,7 +226,7 @@ function shared.IsWatched(user)
     current.isWatched = false
 
     for _, actor in ipairs(not user:IsStealth() and scene ~= nil and scene.actors or {}) do
-        if actor.isInSight and not actor.isOwn then
+        if actor.isInSight and not actor.isOwn and actor.team ~= neutralTeam then
             local range = GetSightRange(actor.typeName, isNight)
             local isNear = (actor.startX - position.x) ^ 2 + (actor.startY - position.y) ^ 2 <= range * range
 

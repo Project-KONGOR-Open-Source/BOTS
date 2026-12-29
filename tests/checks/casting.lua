@@ -1075,6 +1075,34 @@ function checks.Nobody_Turns_Away_From_What_It_Does_Not_See()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Creep_Of_The_Jungle_Tells_No_Enemy_About_The_Hero()
+    local own, enemies = Begin('Hero_Defiler')
+    local creepID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), arena.x + 300, arena.y)
+
+    -- Such A Creep Is A Part Of The Scene Only While It Fights
+    Testing.OrderAttack(creepID, own.entityID)
+    WaitFor('the creep to be in the scene', 5, function()
+        local scene = object.forecast.GetScene()
+
+        for _, actor in ipairs(scene ~= nil and scene.actors or {}) do
+            if actor.team == HoN.GetNeutralTeam() and actor.isInSight then
+                return true
+            end
+        end
+    end)
+
+    -- Returns Whether The Enemy Would Notice What The Hero Uses Now
+    local function IsWatched()
+        return own.Run(function() return object.casting.shared.IsWatched(own.hero) end)
+    end
+
+    Expect('whether the enemy notices a hero that only a creep of the jungle sees', IsWatched(), false)
+    Meet(enemies, { At(500, 0) })
+    Expect('whether the enemy notices the hero once one of its own sees it too', IsWatched(), true)
+    Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.At_Night_Only_An_Enemy_That_Is_Near_Notices_The_Hero()
     local own, enemies = Begin('Hero_Devourer')
     local ability = FindAbility(own, 'Ability_Devourer1')
