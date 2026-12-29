@@ -159,9 +159,9 @@ local function FindFront(bot, team, lane)
     return front, position
 end
 
--- Waits For As Long As A Bot May Use An Older Look At The Creeps
+-- Waits Until A Bot Has Looked At The Creeps As They Are Now; The Game Works Out Only Now And Then What A Team Sees, And For As Long After That, A Bot May Use An Older Look
 local function WaitForNextLook()
-    local deadline = HoN.GetGameTime() + 500
+    local deadline = HoN.GetGameTime() + Cvar.GetCvar('g_fogofwarUpdateTime'):GetNumber() + 500
 
     WaitFor('the bot to look at the creeps again', 5, function() return HoN.GetGameTime() > deadline end)
 end
@@ -189,6 +189,9 @@ local function OpenOwnBase(lane)
             Testing.Kill(FindEntityID(position))
         end
     end
+
+    -- Until The Next Frame, The Towers Still Stand, And A Creep That The Bot Saw In The Base Now Would Have Come By Another Lane
+    coroutine.yield()
 
     return place
 end
@@ -708,6 +711,9 @@ function checks.Creep_In_A_Base_Counts_Only_For_Its_Own_Lane()
             Testing.Kill(FindEntityID(building:GetPosition()))
         end
     end
+
+    -- Until The Next Frame, The Towers Still Stand, And A Creep That A Bot Saw In A Base Now Would Have Come By Another Lane
+    coroutine.yield()
 
     -- Has A Creep Stand This Far From The End Of The Way That The Creeps Of Its Team Walk On A Lane, While Creeps Of Both Teams Stand Opposite Each Other On Every Other Lane
     local function CheckPlace(team, lane, back, beside, wasSeenBefore)
