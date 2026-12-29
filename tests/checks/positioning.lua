@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.ResetHeroes
+local Expect, WaitFor, Replace, ReplaceHealth, ReplaceHero, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ReplaceHero, checking.ClearMap, checking.ResetHeroes
 local WaitForLook, SpawnCreep, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.WaitForLook, checking.SpawnCreep, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
@@ -968,6 +968,31 @@ function checks.Does_Not_Run_After_A_Meeting_That_Jumps()
     -- Once It Stays Somewhere Else, The Hero Follows
     meeting = function() return second end
     WaitFor('the hero to follow', 15, function() return Vector3.Distance2D(hero:GetPosition(), second) < 900 end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.No_Look_At_A_Former_Hero_Is_Kept()
+    local staleCount, frameCount = 0, 0
+
+    ResetHeroes()
+
+    Replace(object.brain, 'Act', function()
+        local look = object.danger.GetLook()
+
+        frameCount = frameCount + 1
+        staleCount = staleCount + (look ~= nil and look.hero ~= object.brain.heroUnit and 1 or 0)
+    end)
+
+    -- The Hero Changes Sooner Or Later After A Look
+    for count = 1, 8 do
+        ReplaceHero(object, count % 2 == 0 and 'Hero_Frosty' or 'Hero_Magmar')
+
+        local lastFrame = frameCount + 10 + count
+
+        WaitFor('some frames with another hero', 5, function() return frameCount >= lastFrame end)
+    end
+
+    Expect('in how many frames the bot went by a look at a hero that it no longer had', staleCount, 0)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

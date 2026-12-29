@@ -524,8 +524,8 @@ function object.danger.Update()
         count = count + (actor.targetUnit == hero and not actor.isOwn and 1 or 0)
     end
 
-    -- Whoever Turns To The Hero Changes Everything At Once
-    if scene.time < nextLookingTime and count <= attackerCount then
+    -- Whoever Turns To The Hero Changes Everything At Once, And So Does Another Hero
+    if look ~= nil and look.hero == hero and scene.time < nextLookingTime and count <= attackerCount then
         return
     end
 
