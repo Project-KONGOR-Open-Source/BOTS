@@ -14,9 +14,6 @@ local everywhere = Vector3.Create()
 -- Everything Is Compared Anew About Once A Minute, Which Then Takes Some Seconds, And The First Time The Items Of The Shops Have To Be Read As Well
 local surveyDuration = 150
 
--- How Long The Team Remembers What It Has Usually Seen, And Where The Creeps Have Usually Met
-local settlingDuration = 400
-
 -- How Far Apart The Places On A Way Are By Which The Checks Judge What A Ward Sees
 local judgingInterval = 300
 
@@ -75,6 +72,37 @@ local function ForBothTeams(Look)
     end
 
     ThinkAs(object)
+end
+
+-- Has Both Teams Think Anew About A Map On Which Nothing Happens, So That The Places Are The Same Whatever Earlier Checks Did, And Returns The Hero Of This Bot
+local function BeginAnew()
+    ClearMap()
+    ReloadScripts()
+
+    ForBothTeams(function()
+        local map, meetings = HoN.GetTeamBotBrain().map, {}
+
+        for _, laneName in ipairs(map.GetLanes()) do
+            meetings[laneName] = map.GetCreepMeeting(laneName)
+        end
+
+        local function GetMeeting(laneName)
+            local meeting = meetings[laneName]
+
+            return meeting ~= nil and Vector3.Create(meeting.x, meeting.y) or nil
+        end
+
+        -- Without Creeps, The Place Where They Would Meet Next Goes To And Fro
+        Replace(map, 'GetCreepMeeting', GetMeeting)
+        Replace(map, 'FindCreepMeeting', GetMeeting)
+    end)
+
+    local hero = ResetHeroes()
+
+    RemoveWards()
+    WaitForSpots('sight')
+
+    return hero
 end
 
 local function GetWell(team)
@@ -162,7 +190,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 -- Match: map:midwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Ward_Sees_More_Than_A_Random_Place()
-    RemoveWards()
+    BeginAnew()
 
     ForBothTeams(function(team)
         local spots, home = WaitForSpots('sight'), GetHome(team)
@@ -218,7 +246,7 @@ end
 function checks.Own_Camp_Stays_Open()
     local GetNeutralCamps = HoN.GetNeutralCamps
 
-    RemoveWards()
+    BeginAnew()
 
     -- Returns The Place That Would Close An Own Camp, If There Is One
     local function FindClosing(kind)
@@ -277,9 +305,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Two_Wards_Do_Not_See_The_Same()
-    ResetHeroes()
-    ClearMap()
-    RemoveWards()
+    BeginAnew()
 
     local first = WaitForSpots('sight')[1]
     local wanted = GetWanted()
@@ -310,21 +336,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Ward_Is_Replaced_When_It_Runs_Out()
-    local hero = ResetHeroes()
-
-    ClearMap()
-    RemoveWards()
-
-    -- Without Creeps, Nobody Knows Where They Meet
-    local meetings, startTime = {}, HoN.GetGameTime()
-
-    for _, laneName in ipairs(object.map.GetLanes()) do
-        meetings[laneName] = object.map.GetCreepMeeting(laneName)
-    end
-
-    Replace(HoN.GetTeamBotBrain().map, 'GetCreepMeeting', function(laneName) return Vector3.Create(meetings[laneName].x, meetings[laneName].y) end)
-    WaitFor('the team to forget what was usual in earlier checks', settlingDuration + 5, function() return HoN.GetGameTime() > startTime + settlingDuration * 1000 end)
-
+    local hero = BeginAnew()
     local first = WaitForSpots('sight')[1]
     local ward = GetVision().GetWard('sight')
     local walkingTime = HoN.GetPathLength(GetHome(object:GetTeam()), first.position) / hero:GetMoveSpeed() * 1000
@@ -365,9 +377,7 @@ function checks.Place_That_Only_A_Ward_Sees_Is_Dark_Without_It()
     local rune = HoN.GetRuneSpots()[1]
     local runes = {}
 
-    ResetHeroes()
-    ClearMap()
-    RemoveWards()
+    BeginAnew()
 
     Replace(HoN, 'GetNeutralCamps', function() return {} end)
     Replace(HoN, 'GetBossSpots', function() return {} end)
@@ -400,11 +410,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
 function checks.Lane_Against_The_Invisible_Gets_Revelation()
-    local hero = ResetHeroes()
-
-    ClearMap()
-    RemoveWards()
-
+    local hero = BeginAnew()
     local enemyBot = GetBots(GetEnemyTeam())[1]
     local enemy = HoN.GetTeamBotBrain().memory.GetEnemy(enemyBot:GetHeroUnit():GetTypeName())
     local revealRange = GetVision().GetWard('revelation').revealRange
