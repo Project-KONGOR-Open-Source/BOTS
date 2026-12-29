@@ -479,6 +479,57 @@ function checks.Camp_Is_Full_Again_After_The_Minute()
     end
 end
 
+function checks.Camp_Is_Full_Again_Although_Corpses_Lie_In_It()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp = found.camp
+
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    local spawnTime, creepIDs = camp.nextSpawnTime, {}
+
+    for _, creep in ipairs(camp.creeps) do
+        table.insert(creepIDs, FindCreepID(creep))
+    end
+
+    -- Somebody Clears The Camp So Shortly Before The Minute Is Full That The Dead Still Lie There Then
+    if spawnTime - HoN.GetMatchTime() < 12000 then
+        WaitFor('the next minute', 20, function() return camp.nextSpawnTime ~= spawnTime end)
+        spawnTime = camp.nextSpawnTime
+    end
+
+    WaitFor('the end of the minute', 70, function() return spawnTime - HoN.GetMatchTime() <= 7000 end)
+
+    for _, creepID in ipairs(creepIDs) do
+        Testing.Kill(creepID)
+    end
+
+    WaitForLooks()
+    Expect('whether the team sees that the camp is empty', camp.isEmpty, true)
+    PutAt(object, arena)
+    ReplaceSetting('g_spawnNeutrals', 'true')
+    WaitFor('the camps to be filled', 20, function() return camp.nextSpawnTime ~= spawnTime end)
+
+    local corpseCount = 0
+
+    for _, creepID in ipairs(creepIDs) do
+        corpseCount = corpseCount + (Testing.GameEntityExists(creepID) and 1 or 0)
+    end
+
+    Expect('how many corpses lie in the camp', corpseCount, #creepIDs)
+    WaitForLooks()
+    Expect('whether the team takes the camp for full', camp.isGuessed, true)
+    PutAt(object, found.place)
+    WaitForLooks()
+    Expect('whether there are creeps in the camp', #FindCreeps(camp.position, camp.radius) > 0, true)
+    Expect('whether the team was right', camp.isEmpty, false)
+end
+
 function checks.Hero_That_Waits_For_A_Camp_To_Be_Filled_Walks_In_Afterwards()
     ClearMap()
 
