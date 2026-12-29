@@ -390,8 +390,6 @@ source/     What ships with the game, laid out as in the game's resources: the b
 tests/      The checks of the new brain, the bots they play with, and the gold standard; on a match server, they go into the same folder as "source/bots"
 ```
 
-`.pull-requests-backup/` keeps pull requests of the original repository, as saved web pages.
-
 ## Credits
 
 This repository continues the [Heroes Of Newerth Bots](https://github.com/honteam/Heroes-of-Newerth-Bots) repository, where the game's community and its developers wrote the first bots together. Many of the bots' descriptions in the game name their authors, and so do some of the scripts.
