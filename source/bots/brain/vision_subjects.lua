@@ -105,9 +105,16 @@ local sightRanges = {}
 local homes = {}
 
 -- Returns The Nearest Place Where A Hero Can Stand, Or Nothing; With "goal", It Is One From Which It Can Walk There, Since There Are Gaps Between Buildings That Nobody Can Leave
-local function FindGround(position, goal)
+local function FindGround(position, goal, Work)
     local function IsGround(place)
-        return HoN.IsWalkable(place) and (goal == nil or HoN.GetPathLength(place, goal) ~= nil)
+        local isGround = HoN.IsWalkable(place)
+
+        if isGround and goal ~= nil then
+            isGround = HoN.GetPathLength(place, goal) ~= nil
+            Work(400)
+        end
+
+        return isGround
     end
 
     if IsGround(position) then
@@ -125,19 +132,22 @@ local function FindGround(position, goal)
     end
 end
 
--- Returns Where The Heroes Of A Side Come From, Or Nothing On A Map Without Wells
-function subjects.GetHome(side)
-    if homes[side] == nil then
-        local laneName = map.GetLanes()[1]
-        local goal = laneName ~= nil and FindGround(map.GetLanePosition(laneName, meetings[laneName])) or nil
+-- Finds Out Where The Heroes Of Both Sides Come From
+function subjects.FindHomes(Work)
+    local laneName = map.GetLanes()[1]
+    local goal = laneName ~= nil and FindGround(map.GetLanePosition(laneName, meetings[laneName])) or nil
 
-        for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), huge, buildings + alive)) do
-            if building:IsUnitType('Well') then
-                homes[building:GetTeam() == object:GetTeam() and 'own' or 'enemy'] = FindGround(building:GetPosition(), goal)
-            end
+    for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), huge, buildings + alive)) do
+        local side = building:IsUnitType('Well') and sides[building:GetTeam()] or nil
+
+        if side ~= nil then
+            homes[side] = FindGround(building:GetPosition(), goal, Work)
         end
     end
+end
 
+-- Returns Where The Heroes Of A Side Come From, Or Nothing On A Map Without Wells
+function subjects.GetHome(side)
     return homes[side]
 end
 
@@ -275,7 +285,7 @@ local function GetSightRange(typeName, Work)
         local attributes = HoN.GetDefinition(typeName).attributes
 
         sightRanges[typeName] = { day = tonumber(attributes.sightrangeday) or 0, night = tonumber(attributes.sightrangenight) or 0 }
-        Work(400)
+        Work(800)
     end
 
     return sightRanges[typeName][HoN.IsNight() and 'night' or 'day']

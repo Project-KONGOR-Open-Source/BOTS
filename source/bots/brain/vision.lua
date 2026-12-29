@@ -34,7 +34,7 @@ local subjects, wards = vision.subjects, vision.wards
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 local GetUse = subjects.GetUse
 
--- How Long The Work Of One Frame May Take, In Microseconds; Each Step Of The Work Says How Long It Takes, As It Was Measured Once, And The Frame Is Over When That Is Used Up
+-- How Long The Work Of One Frame May Take, In Microseconds; Each Step Of The Work Says How Long It Takes, As It Was Measured Once, And The Frame Is Over When That Is Used Up; A Step That Takes Longer Is Made Up For In The Next Frames
 local frameDuration = 400
 
 -- How Far Apart The Places Are That Are Compared, And How Many Of Them Side By Side Share One Search For What Is Near Them
@@ -139,7 +139,15 @@ local function Survey()
 
     local ward = wards.GetKind('sight') or wards.GetKind('revelation')
 
-    if ward == nil or subjects.GetHome('own') == nil or subjects.GetHome('enemy') == nil then
+    if ward == nil then
+        return
+    end
+
+    if subjects.GetHome('own') == nil or subjects.GetHome('enemy') == nil then
+        subjects.FindHomes(Work)
+    end
+
+    if subjects.GetHome('own') == nil or subjects.GetHome('enemy') == nil then
         return
     end
 
@@ -359,7 +367,11 @@ end
 
 -- Goes On With A Coroutine, And Returns It Unless It Is Over
 local function GoOn(thread)
-    workDone = 0
+    workDone = max(0, workDone - frameDuration)
+
+    if workDone >= frameDuration then
+        return thread
+    end
 
     local succeeded, message = coroutine.resume(thread)
 

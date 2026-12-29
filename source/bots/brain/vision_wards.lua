@@ -110,7 +110,7 @@ function wards.ReadKinds(Work)
             end
         end
 
-        Work(400)
+        Work(800)
     end
 
     -- Nobody Shall Take One For The Best As Long As A Better One Could Follow

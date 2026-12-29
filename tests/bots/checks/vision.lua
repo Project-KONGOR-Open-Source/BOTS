@@ -679,9 +679,8 @@ end
 function checks.Dearest_Frames_Of_Vision_Are_Cheaper_Than_Those_Of_A_Bot()
     local GetGameTime = HoN.GetGameTime
     local stepLength = object.attack.stepLength
+    local Observe, Plan = object.brain.Observe, object.brain.Plan
     local time
-
-    WaitForSpots('sight')
 
     WaitFor('creeps of both teams to be at the hero', 240, function()
         local hero = object:GetHeroUnit()
@@ -695,42 +694,67 @@ function checks.Dearest_Frames_Of_Vision_Are_Cheaper_Than_Those_Of_A_Bot()
         return hasOwn and hasEnemy
     end)
 
-    local Observe, Plan = object.brain.Observe, object.brain.Plan
-
-    -- Back On The Clock Of The Match, The Bot Would Find What It Has Seen To Be Yet To Come
-    Replace(object.brain, 'Observe', function() end)
-    Replace(object.brain, 'Plan', function() end)
     Replace(HoN, 'GetGameTime', function() return time or GetGameTime() end)
 
-    -- Returns How Long The Dearest Of Several Spans Of Frames Takes; The Clock Of The Match Server Stands Still During A Frame, So Each Span Is Played Within One, With A Clock Of The Match That Goes On
-    local function Measure(Think, spanCount, frameCount)
-        local spanTime, longest = GetGameTime(), 0
+    -- Nobody Else Thinks While It Is Measured, And Back On The Clock Of The Match, A Bot Would Find What It Has Seen To Be Yet To Come
+    local function StopThinking()
+        ForBothTeams(function(team)
+            Replace(GetVision(), 'Update', function() end)
+
+            for _, bot in ipairs(GetBots(team)) do
+                Replace(bot.brain, 'Observe', function() end)
+                Replace(bot.brain, 'Plan', function() end)
+            end
+        end)
+    end
+
+    -- The Clock Of The Match Server Stands Still For Several Frames, And Then Jumps
+    local function WaitForClock()
+        local formerTime = GetTime()
+
+        while GetTime() == formerTime do
+            coroutine.yield()
+        end
+
+        return GetTime()
+    end
+
+    -- Returns How Long The Dearest Of Several Spans Of Frames Takes; Each Is Played Between Two Jumps, With A Clock Of The Match That Goes On, And Is So Long That It Counts For More Than What The Match Server Does Besides
+    local function Measure(Think, spanCount)
+        local spanTime, spanLength, longest = GetGameTime(), 40, 0
 
         for _ = 1, spanCount do
-            coroutine.yield()
+            local startTime = WaitForClock()
 
-            local startTime = GetTime()
-
-            for frame = 1, frameCount do
+            for frame = 1, spanLength do
                 time = spanTime + frame * stepLength
                 Think()
             end
 
-            time, spanTime = nil, spanTime + frameCount * stepLength
-            coroutine.yield()
-            longest = math.max(longest, GetTime() - startTime)
+            time, spanTime = nil, spanTime + spanLength * stepLength
+            longest = math.max(longest, WaitForClock() - startTime)
         end
 
         return longest
     end
 
-    -- Long Enough For All Places To Be Compared Anew
-    local visionDuration = Measure(GetVision().Update, 40, 40)
+    StopThinking()
 
     local botDuration = Measure(function()
         Observe()
         Plan()
-    end, 10, 40)
+    end, 20)
+
+    -- A Brain That Knows Nothing Yet Reads The Shops, Looks For The Bases, And Compares All Places For The First Time, And Then All Of Them Once More
+    ReloadScripts()
+
+    local vision, Update = GetVision(), GetVision().Update
+
+    StopThinking()
+
+    local visionDuration = Measure(Update, 50)
+
+    Expect('whether there are places for wards by then', #vision.GetSpots('sight') > 0, true)
 
     -- The Team's Brain Would Wait For The Time That Has Only Gone By On The Other Clock
     ReloadScripts()
