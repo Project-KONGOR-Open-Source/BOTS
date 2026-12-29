@@ -336,11 +336,14 @@ function checks.Health_Of_A_Creep_Out_Of_Sight_Is_What_It_Really_Has()
     Testing.DamageEntity(creepID, 0.5 * camp.creeps[1].maximumHealth)
     WaitForLooks()
 
-    local creep = camp.creeps[1]
-    local seenHealth, seenTime = creep.health, HoN.GetGameTime()
+    local seenHealth, seenTime = camp.creeps[1].health, HoN.GetGameTime()
 
     PutAt(object, arena)
     WaitFor('the creep to be out of sight', 5, function() return unit:GetHealth() == nil end)
+
+    -- Each Look At A Creep In Sight Describes It Anew
+    local creep = camp.creeps[1]
+
     WaitFor('some time to pass', 20, function() return HoN.GetGameTime() >= seenTime + 15000 end)
 
     local trueHealth = Testing.GetEntityInfo(creepID).health.health
