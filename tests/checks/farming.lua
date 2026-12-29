@@ -1256,6 +1256,39 @@ function checks.Hero_Plans_Anew_Once_An_Enemy_Hero_Has_Struck()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hero_Plans_Anew_In_The_Frame_In_Which_It_Can_Strike_Again()
+    local hero, heroID = SendToArena(object), GetHeroID(object)
+
+    -- A Creep Out Of Reach Can Be Struck Unless The Hero Cannot Walk Up To It
+    for _, hindrance in ipairs {
+        { name = 'a stun', distance = 350, Apply = function() Testing.Stun(heroID, 500) end },
+        { name = 'being disarmed', distance = 350, Apply = function() Testing.ApplyState(heroID, 'State_SpikedBola', 500) end },
+        { name = 'being held', distance = hero:GetAttackRange() + 300, Apply = function() Testing.ApplyState(heroID, 'State_Moraxus_Ability3_Immobilize', 500) end }
+    } do
+        local creeps, entityIDs = SpawnCreeps {
+            { team = GetEnemyTeam(), kind = 'Ranged', position = hero:GetPosition() + east * hindrance.distance }
+        }
+        local canStrike, isPlanned = nil, false
+
+        Testing.Stun(entityIDs[1], 60000)
+        LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.7)
+        Replace(object.brain, 'Act', function()
+            canStrike, isPlanned = object.attack.GetLandingTime(hero, creeps[1]) ~= nil, object.brain.plan[1] ~= nil
+        end)
+        Replace(object.farming, 'IsTurn', function() return true end)
+        WaitFor('the plan before ' .. hindrance.name, 5, function() return isPlanned end)
+        Replace(object.farming, 'IsTurn', function() return false end)
+        hindrance.Apply()
+        WaitFor('the beginning of ' .. hindrance.name, 5, function() return canStrike == false end)
+        Expect('whether the hero plans anything during ' .. hindrance.name, isPlanned, false)
+        WaitFor('the end of ' .. hindrance.name, 5, function() return canStrike end)
+        Expect('whether the hero has a plan in the first frame after ' .. hindrance.name, isPlanned, true)
+        Testing.Delete(entityIDs[1])
+        coroutine.yield()
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Hero_Plans_Anew_When_Somebody_Turns_To_Another_Target()
     SendToArena(object)
 

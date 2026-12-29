@@ -54,6 +54,9 @@ local now, hero, timing, readyStep, swungAtUnit
 local fighter
 local rivals = {}
 
+-- The First Weak Creep Of The Last Plan At Which The Hero Could Not Strike, If There Was One
+local unreachableUnit
+
 -- What Comes If No Hero Strikes Again; Nobody Can Rely On An Enemy Hero To Finish Its Swing And To Attack On, Which It Does Only As Long As It Likes
 local quietFuture
 
@@ -197,6 +200,8 @@ local function LookAtCreep(creep)
     creep.landingStep = landingTime ~= nil and floor((landingTime - now) / stepLength + 0.5) or nil
 
     if landingTime == nil then
+        unreachableUnit = unreachableUnit or unit
+
         return false
     end
 
@@ -528,7 +533,7 @@ local function FindCreeps()
     local seenUnits = HoN.GetUnitsInRadius(hero:GetPosition(), fighter.stride * stepCount + hero:GetAttackRange(), units + heroes + alive)
 
     LookAtRivals(seenUnits)
-    creeps, refused, quietFuture = {}, {}, forecast.LeaveOutPlayers()
+    creeps, refused, unreachableUnit, quietFuture = {}, {}, nil, forecast.LeaveOutPlayers()
 
     for _, unit in pairs(seenUnits) do
         local team = unit:GetTeam()
@@ -621,8 +626,9 @@ local function IsPlanKept()
         end
     end
 
+    -- That A Hero Wants Nothing Which Could Not Strike, Such As A Stunned One, Tells Nothing Any More Once It Can
     if plan[1] == nil then
-        return true
+        return unreachableUnit == nil or not unreachableUnit:IsValid() or attack.GetLandingTime(hero, unreachableUnit) == nil
     end
 
     local creep, landingTime = known[plan[1].target], attack.GetLandingTime(hero, plan[1].target)
