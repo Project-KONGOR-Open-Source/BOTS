@@ -1880,18 +1880,19 @@ end
 
 -- Expects That Nobody Has Died Who Was Said To Live, And That Nearly All Went As Told, Or Better If That Is Allowed; The Log Has Every Fight
 local function ExpectAsTold(fights, canBeBetter)
-    local IsRight = canBeBetter and IsNoWorse or IsNear
     local worse, failures = 0, {}
 
     for _, fight in ipairs(fights) do
-        local maximumHealth = fight.maximumHealth
+        local maximumHealth, ending = fight.maximumHealth, fight.told.endings[1]
+        -- Moments Decide How Often A Creep That Turns Back Strikes, So That A Hero Can Come Off Much Better
+        local IsRight = (canBeBetter or ending.hasTurnedBack) and IsNoWorse or IsNear
         local isNear = fight.hasWon and IsRight(fight.told.duration, fight.duration, 0) and IsRight(fight.told.healthCost, fight.healthCost, healthTolerance * maximumHealth)
 
         Echo(string.format('CLEARING %s: %s, told %.1f s and %.0f health, came %.1f s and %.0f health of %.0f, at least %.0f left where %.0f were told, gold %.0f and %.0f%s%s', fight.title, isNear and 'as told' or fight.hasWon and 'not as told' or 'LOST',
-            fight.told.duration / 1000, fight.told.healthCost, fight.duration / 1000, fight.healthCost, maximumHealth, fight.lowestHealth, fight.told.endings[1].lowestHealth, fight.told.gold, fight.gold, fight.hasRisen and ', with another level' or '', fight.told.endings[1].hasTurnedBack and ', with creeps that turn back' or ''))
+            fight.told.duration / 1000, fight.told.healthCost, fight.duration / 1000, fight.healthCost, maximumHealth, fight.lowestHealth, ending.lowestHealth, fight.told.gold, fight.gold, fight.hasRisen and ', with another level' or '', ending.hasTurnedBack and ', with creeps that turn back' or ''))
 
-        for place, index in ipairs(fight.told.endings[1].order) do
-            Echo(string.format('CLEARING     %s, told dead after %.1f s, came %.1f s', fight.told.endings[1].creeps[index].kind, fight.told.endings[1].deathTimes[index] / 1000, (fight.deaths[place] or 0) / 1000))
+        for place, index in ipairs(ending.order) do
+            Echo(string.format('CLEARING     %s, told dead after %.1f s, came %.1f s', ending.creeps[index].kind, ending.deathTimes[index] / 1000, (fight.deaths[place] or 0) / 1000))
         end
 
         if not isNear then
