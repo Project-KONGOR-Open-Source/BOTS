@@ -571,10 +571,13 @@ function checks.Wave_That_Is_Due_Leaves_The_Forecast_As_It_Is()
     local spawner = map.GetLanePosition('middle', 0)
     local untilNextWave
 
-    ResetHeroes()
-
     -- A Wave That Leaves Between Two Looks At The Creeps Moves The Meeting, So The Check Begins Just After One Has Left, With A Whole Interval In Hand
     WaitForWaveToLeave()
+
+    -- Creeps That The Team Remembers Would Walk On, And Move The Meeting When They Are Forgotten
+    Testing.KillCreeps()
+    ReloadScripts()
+    ResetHeroes()
 
     -- The Next Wave Counts Only Once The Team Has Seen How Fast Creeps Walk
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), spawner.x, spawner.y)
