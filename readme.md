@@ -262,7 +262,7 @@ A scene can become a check. Choose one that the brain decides in the same way ev
 
 The match server begins each line with `DECISION time:<time> player:<number> hero:"<type>"`, or with `DECISION time:<time> team:<number>` for the brain of a team. What follows is what the bot wrote: what the line is about, such as `creep`, what the bot has chosen, and its reasons as fields. The list below has all of them, with the fields of a line in the order in which they stand there. `Test-Bots.ps1` compares it with what the brain writes and with what the tools read, so describe here whatever you add.
 
-A field has a name, a colon, and its values, of which the list has the names in angle brackets. Where it has `;…`, any number of the same can follow. A field that has nothing to tell is left out, and so are its last values, while a value that is missing in the middle leaves its comma. Times are in milliseconds, places and distances in game units, and gains, losses, costs, and all that something is worth in gold, where `death` is more than any amount. A type is a name in the game's files, and a unit is the number by which the game, or a picture, knows it.
+A field has a name, a colon, and its values, of which the list has the names in angle brackets. Where it has `;…`, any number of the same can follow. A field that has nothing to tell is left out, and so are its last values, while a value that is missing in the middle leaves its comma. Times are in milliseconds, places and distances in game units, and gains, losses, costs, and all that something is worth in gold, where `death` is more than any amount, and `-death` less than any. A type is a name in the game's files, and a unit is the number by which the game, or a picture, knows it.
 
 - **Before the reasons of a decision**, if the bot had been changing its mind, and wrote only what came of it:
   - `held:<time>`: for how long it had held its choice by the time of the line
@@ -311,7 +311,7 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `errors:<delay>,<damage>,<worth>`: as for `creep`
 - **`mistake death`** is the death of the hero.
   - `hurt:<type>,<damage>;…`: who has hurt it how much since the last picture, if anybody has
-- **`pictures`** are the last seconds before a mistake, one picture for each second, with a slash in front of it. Those that do not fit into a line go on in the next one.
+- **`pictures`** are the last seconds before a mistake, one picture for each second, the newest first, with a slash in front of each. Those that do not fit into a line go on in the next one.
   - `names:<type>/<level>;…`: the units in all pictures of the line, with a plus in front of those of the own team, a minus in front of those of the enemy, and nothing in front of others. The level is missing if it is 1.
   - `at:<time>`: the time of the picture
   - `me:<x>,<y>,<health>,<maximum>,<level>`: where the hero is, and how it is
@@ -327,7 +327,7 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `distance:<distance>`: how far the two places are from each other, if the bot has chosen one both times
   - `health:<choice>;<choice>`: what it does for its health
   - `missing:<type>;…`: which units could not be put on the map, if any
-- **Behind the reasons of any line**, if it has some:
+- **Behind the reasons of a decision**, if it has any, and behind a mistake, except for most of the lost creeps. Lines about `hindered`, `pictures`, and `scene` have none of these:
   - `health:<current>/<maximum>`: the health of the hero
   - `enemies:<type>,<distance>,<health>,<age>;…`: the enemy heroes that the bot sees or remembers, if any, with how far away they are, their health, and how long ago each was seen, if it is not seen now
 - **`DECISION_CUT`** stands in front of a line instead of `DECISION` if the line was too long for the log, so that its end is missing.
