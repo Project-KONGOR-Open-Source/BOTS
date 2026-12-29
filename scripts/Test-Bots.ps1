@@ -418,6 +418,10 @@ function Get-SubjectProblem {
         # An Entry Needs Only What It Has Something To Say About
         $subjects.dance = @{ Scene = 'Told' }
         $places += @{ Name = 'a scene without anything else in it'; Told = Get-Scene -Match $match -Player $players[0] -Time 10000; Expected = '-- What It Had Decided:' }
+
+        # A Heading Can Also Come From "Counted" Alone
+        $subjects['mistake stumble'].Counted = { @{ Heading = 'Falls'; Cause = 'because the bot did not look' } }
+        $places += @{ Name = 'a heading that stands in no entry'; Told = Get-MistakeSummary -Mistakes @(Get-Mistakes @everything); Expected = 'Falls: 1' }
     }
 
     finally {
