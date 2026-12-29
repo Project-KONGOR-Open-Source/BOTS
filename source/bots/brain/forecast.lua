@@ -652,13 +652,13 @@ function forecast.GetFallTime(creep, health, isHighest, future)
     return fallStep <= stepCount and future.time + fallStep * stepLength or nil
 end
 
--- Returns When Others Kill A Creep At The Earliest And At The Latest In The Courses That Are Played, Without The Latter If They May Not Do So Within The Forecast, And Nothing If They Do Not At All, Or If The Bot Cannot Tell, As With A Future Of An Earlier Look
+-- Returns When Others Kill A Creep At The Earliest And At The Latest In The Courses That Are Played, Without The Latter If They May Not Do So Within The Forecast, Nothing If They Do Not At All, Or FALSE If The Bot Cannot Tell, As With A Future Of An Earlier Look
 -- What Happens Can Lie Outside Of Them, As With The Health
 function forecast.GetDeathTime(creep, future)
     future = future or present
 
     if not CanTell(future, creep) then
-        return nil
+        return false
     end
 
     local earliest, latest = stepCount, 0

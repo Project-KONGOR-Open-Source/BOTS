@@ -257,7 +257,9 @@ function checks.Place_Under_A_Tower_Is_Judged_For_The_Whole_Stay()
     local creep, creepID = SpawnCreep(object:GetTeam(), 'Melee', tower:GetPosition() + direction * 300)
 
     Replace(object.forecast, 'GetDeathTime', function(unit)
-        if unit == creep then
+        if unit == creep and deathTime == nil then
+            return false
+        elseif unit == creep then
             return deathTime, deathTime
         end
 
@@ -266,20 +268,22 @@ function checks.Place_Under_A_Tower_Is_Judged_For_The_Whole_Stay()
 
     WaitFor('the tower to attack the creep', 5, function() return tower:GetAttackTarget() == creep end)
 
-    -- The Tower Is Busy With The Creep, And Turns To The Hero Once The Creep Is Dead
-    for _, case in ipairs { { life = 5000, isHit = false }, { life = 1000, isHit = true } } do
+    -- The Tower Is Busy With The Creep, And Turns To The Hero Once The Creep Is Dead, Which It Can Be At Any Moment If The Forecast Cannot Tell About It
+    for _, case in ipairs { { life = 5000, isHit = false }, { life = 1000, isHit = true }, { isHit = true } } do
         local now = HoN.GetGameTime()
 
-        deathTime = now + case.life
+        local fate = case.life ~= nil and 'lives for ' .. case.life .. ' milliseconds' or 'dies at a time that nobody knows'
+
+        deathTime = case.life ~= nil and now + case.life or nil
         WaitUntil(now + 300)
         now = HoN.GetGameTime()
-        Expect('whether a stay of two seconds costs something, when the creep lives for ' .. case.life .. ' milliseconds', object.danger.GetLoss(place.x, place.y, now, now + 2000) > 0, case.isHit)
+        Expect('whether a stay of two seconds costs something, when the creep ' .. fate, object.danger.GetLoss(place.x, place.y, now, now + 2000) > 0, case.isHit)
 
         -- The Hero Gets To The Tower As Late When The Way Has A Corner
         local _, straight = object.danger.GetDamageOnWay({ start, tower:GetPosition() + direction * 500 }, now)
         local _, cornered = object.danger.GetDamageOnWay({ start, tower:GetPosition() + direction * 900, tower:GetPosition() + direction * 500 }, now)
 
-        Expect('whether a corner on a straight way changes the damage, when the creep lives for ' .. case.life .. ' milliseconds', math.abs(straight - cornered) < 1, true)
+        Expect('whether a corner on a straight way changes the damage, when the creep ' .. fate, math.abs(straight - cornered) < 1, true)
         Expect('whether the tower turns to the hero on its way', straight > 0, case.isHit)
 
         -- A Tower Does Not Go Along With The Hero

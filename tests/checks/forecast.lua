@@ -1846,6 +1846,7 @@ function checks.Nothing_Is_Forecast_That_A_Bot_Cannot_Know()
     end
 
     Expect('whether the health of the creep is known', GetHealthIn(creep, 1000) ~= nil, true)
+    Expect('when the creep dies that nobody attacks', forecast.GetDeathTime(creep), nil)
     Expect('the health of the creep after the forecast', GetHealthIn(creep, 6050), nil)
     Expect('the health of a tower', GetHealthIn(tower, 1000), nil)
 
@@ -1853,7 +1854,7 @@ function checks.Nothing_Is_Forecast_That_A_Bot_Cannot_Know()
     local impossible = forecast.TryHits { { target = tower, time = HoN.GetGameTime() + 1000, lowest = 10, highest = 10 } }
 
     Expect('the health of the creep after a hit on a tower', forecast.GetHealth(creep, HoN.GetGameTime() + 1000, impossible), nil)
-    Expect('when the creep dies after a hit on a tower', forecast.GetDeathTime(creep, impossible), nil)
+    Expect('when the creep dies after a hit on a tower', forecast.GetDeathTime(creep, impossible), false)
 
     local future = forecast.TryHits { { target = creep, time = HoN.GetGameTime() + 1000, lowest = 10, highest = 10 } }
 
@@ -1866,14 +1867,14 @@ function checks.Nothing_Is_Forecast_That_A_Bot_Cannot_Know()
     coroutine.yield()
     Expect('the health after no hit at all without another look', forecast.GetHealth(creep, HoN.GetGameTime() + 1000, forecast.TryHits {}), nil)
     Expect('the health after a hit that was tried in an earlier step', forecast.GetHealth(creep, HoN.GetGameTime() + 1000, future), nil)
-    Expect('the death after a hit that was tried in an earlier step', forecast.GetDeathTime(creep, future), nil)
+    Expect('the death after a hit that was tried in an earlier step', forecast.GetDeathTime(creep, future), false)
 
     -- The Forecast Remembers Whom An Attacker Attacked That Has Gone Out Of Sight
     StartAttack(creep, creepID, object:GetHeroUnit(), GetHeroID(object))
     PutHero(object, object.map.GetLanePosition('middle', 0))
     WaitFor('the creep to go out of sight', 5, function() return creep:GetPosition() == nil end)
     Expect('the health of a creep that nobody sees', GetHealthIn(creep, 1000), nil)
-    Expect('when a creep that nobody sees dies', forecast.GetDeathTime(creep), nil)
+    Expect('when a creep that nobody sees dies', forecast.GetDeathTime(creep), false)
 
     PutHero(object, arena)
     WaitFor('the creep to come into sight', 5, function() return creep:GetPosition() ~= nil end)

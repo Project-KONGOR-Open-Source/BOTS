@@ -77,6 +77,17 @@ local function GetRank(actor, ranks, gap, isTarget)
     return rank
 end
 
+-- Returns Until When Somebody Keeps Others Busy Who Would Attack The Hero Otherwise; Nobody Can Rely On A Creep Of Which The Forecast Cannot Tell When It Dies, Such As One That Has Gone Out Of Sight
+local function GetGuardDeath(guard, future)
+    local deathTime = guard.isCreep and forecast.GetDeathTime(guard.unit, future)
+
+    if guard.isCreep and deathTime == false then
+        return now
+    end
+
+    return deathTime or now + sight.horizon
+end
+
 -- Returns Whom A Unit Can Attack Instead Of The Hero, Each With Its "rank" And With When It Is Dead At The Earliest If No Player Strikes Again, As "deathTime", Which Nobody Knows Beyond The Forecast, And How The Unit Ranks The Hero
 local function FindGuards(scene, actor, heroActor, deathTimes, future)
     -- The Unit Itself Can Hold The Enemies That Another Bot Has Found In Its Own Scene Since
@@ -93,7 +104,10 @@ local function FindGuards(scene, actor, heroActor, deathTimes, future)
 
             if rank > -huge then
                 -- Many Units Can Have The Same Guard
-                deathTimes[other] = deathTimes[other] or other.isCreep and forecast.GetDeathTime(other.unit, future) or now + sight.horizon
+                if deathTimes[other] == nil then
+                    deathTimes[other] = GetGuardDeath(other, future)
+                end
+
                 table.insert(guards, { rank = rank, deathTime = deathTimes[other] })
             end
         end
@@ -190,6 +204,7 @@ local function LookAtDangers(scene, heroActor)
             end
 
             if actor.isCreep then
+                -- Whoever Can Outlive The Forecast, Or Of Whom It Cannot Tell, Is Dangerous For As Long As The Hero Is There
                 danger.deathTime = select(2, forecast.GetDeathTime(actor.unit, future)) or huge
             end
 
