@@ -159,9 +159,9 @@ local function FindFront(bot, team, lane)
     return front, position
 end
 
--- Waits For As Long As A Bot May Use An Older Look At The Creeps
+-- Waits Until A Bot Has Looked At The Creeps As They Are Now; The Game Works Out Only Now And Then What A Team Sees, And For As Long After That, A Bot May Use An Older Look
 local function WaitForNextLook()
-    local deadline = HoN.GetGameTime() + 500
+    local deadline = HoN.GetGameTime() + Cvar.GetCvar('g_fogofwarUpdateTime'):GetNumber() + 500
 
     WaitFor('the bot to look at the creeps again', 5, function() return HoN.GetGameTime() > deadline end)
 end
@@ -189,6 +189,9 @@ local function OpenOwnBase(lane)
             Testing.Kill(FindEntityID(position))
         end
     end
+
+    -- Until The Next Frame, The Towers Still Stand, And A Creep That The Bot Saw In The Base Now Would Have Come By Another Lane
+    coroutine.yield()
 
     return place
 end
@@ -568,10 +571,13 @@ function checks.Wave_That_Is_Due_Leaves_The_Forecast_As_It_Is()
     local spawner = map.GetLanePosition('middle', 0)
     local untilNextWave
 
-    ResetHeroes()
-
     -- A Wave That Leaves Between Two Looks At The Creeps Moves The Meeting, So The Check Begins Just After One Has Left, With A Whole Interval In Hand
     WaitForWaveToLeave()
+
+    -- Creeps That The Team Remembers Would Walk On, And Move The Meeting When They Are Forgotten
+    Testing.KillCreeps()
+    ReloadScripts()
+    ResetHeroes()
 
     -- The Next Wave Counts Only Once The Team Has Seen How Fast Creeps Walk
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), spawner.x, spawner.y)
@@ -708,6 +714,9 @@ function checks.Creep_In_A_Base_Counts_Only_For_Its_Own_Lane()
             Testing.Kill(FindEntityID(building:GetPosition()))
         end
     end
+
+    -- Until The Next Frame, The Towers Still Stand, And A Creep That A Bot Saw In A Base Now Would Have Come By Another Lane
+    coroutine.yield()
 
     -- Has A Creep Stand This Far From The End Of The Way That The Creeps Of Its Team Walk On A Lane, While Creeps Of Both Teams Stand Opposite Each Other On Every Other Lane
     local function CheckPlace(team, lane, back, beside, wasSeenBefore)
@@ -942,6 +951,9 @@ function checks.Creep_That_Comes_Back_To_The_Lane_Is_Not_Looked_For_In_The_Base(
 
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), own.x, own.y)
     Testing.SetPosition(creepID, enemy.x, enemy.y)
+
+    -- It Would Go On To Where It Was Sent, And Out Of Sight Again
+    Testing.OrderHold(creepID)
     WaitFor('the creep to come back into sight', 5, function() return creep:GetPosition() ~= nil end)
     WaitForNextLook()
     ExpectWithin('how far the meeting is from the creep on the lane', Vector3.Distance2D(map.GetCreepMeeting(lane), creep:GetPosition()), tolerance)

@@ -1,0 +1,55 @@
+0:01  Magmus (Hellbourne) writes: dance round#2 partner:Hero_Frosty,400 health:600/600
+0:12  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+0:12  Glacius (Legion) has died. In its last 10 seconds, it took 590 damage from Magmus.
+0:14  Glacius (Legion) writes: dance rest
+0:18  Glacius (Legion) tells that something went wrong: stumble over:Creep_HellbourneMelee health:600/600 [It has 600 of 600 health]
+0:20  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 2.0 seconds. [It has 600 of 600 health]
+0:21  Glacius (Legion) writes: dance jump partner:Hero_Magmar,200 health:600/600
+0:22  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, for a reason that this tool does not know: "dance".
+0:23  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, because it expected the creep to be dead before its own hit could land.
+0:24  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+0:24  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus.
+0:30  Glacius (Legion) takes no creep, because it sees none that gets weak enough soon. [It has 600 of 600 health]
+0:45  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+0:45  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus.
+0:50  Magmus (Hellbourne) IS KILLED by Glacius (Legion).
+0:50  Magmus (Hellbourne) has died. In its last 10 seconds, it took 600 damage from Glacius.
+0:55  Glacius (Legion) takes no creep, because the Hellbourne melee creep with 120 health (worth 107 gold) has something against it that this tool does not know ("bored") and the Hellbourne ranged creep with 90 health (worth 86 gold) will be dead before its own hit can land. [It has 600 of 600 health]
+0:56  Glacius (Legion) cannot attack any creep, for a reason that this tool does not know: "frozen". [It has 600 of 600 health]
+0:57  Glacius (Legion) wants to "flank" the Hellbourne melee creep with 120 health (worth 107 gold) in 1.0 seconds. [It has 600 of 600 health]
+0:57  Glacius (Legion) decides "wait" about the creeps.
+0:58  Glacius (Legion) wants to go home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
+0:58  Glacius (Legion) wants to go home by the way "zigzag", which can cost it up to 45 gold on the first part of the way. [It has 100 of 600 health]
+1:00  Magmus (Hellbourne) writes: scene begins
+1:00  Magmus (Hellbourne) writes: dance swing
+1:00  Magmus (Hellbourne) writes: scene ends creep:none;none distance:0 health:stay;stay
+1:04  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+1:04  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus. It decided to go home 6.00 seconds before its death.
+1:05  Glacius (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]
+1:06  Glacius (Legion) chooses the place "flank". [It has 600 of 600 health]
+1:08  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+1:08  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus.
+1:10  Glacius (Legion) decides "hide" about its health. [It has 100 of 600 health]
+1:11  Glacius (Legion) wants to "guard" the Legion melee creep with 300 health (worth 107 gold) in 1.0 seconds. [It has 100 of 600 health]
+1:12  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+1:12  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus.
+1:13  Glacius (Legion) is frozen for 1.00 seconds.
+1:14  Glacius (Legion) takes no creep, because it sees none that gets weak enough soon. [It has 600 of 600 health]
+1:14  Glacius (Legion) is frozen and silenced for 1.00 seconds.
+1:16  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+1:16  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus. It was silenced or frozen from 3.00 to 1.00 seconds before its death.
+1:18  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. Its own hit would have landed 0.50 seconds later, and had come as far as "charging", which this tool does not know.
+1:19  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. Its own hit would have landed 0.50 seconds later, and this log does not tell how far it had come.
+1:20  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, for a reason that this tool does not know: "walking".
+1:21  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, for a reason that this tool does not know: "late".
+1:25  Glacius (Legion) wants to run home, because it expects to die at every place that it has looked at. [It has 100 of 600 health]
+1:26  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+1:26  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus. It decided to go home 1.00 seconds before its death, which was too late.
+1:37  Glacius (Legion) wants to go home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
+1:38  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+1:38  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus. It decided to go home 0.50 seconds before its death, which was too late.
+1:40  Glacius (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]
+1:45  Glacius (Legion) wants to go home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
+1:45  Glacius (Legion) is frozen for 0.80 seconds, until it dies.
+1:46  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+1:46  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus. It decided to go home 0.80 seconds before its death. It was frozen for the last 0.80 seconds.

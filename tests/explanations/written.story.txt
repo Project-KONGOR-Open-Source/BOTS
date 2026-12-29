@@ -64,7 +64,7 @@
 2:12  Predator (Legion) IS KILLED by Magmus (Hellbourne).
 2:12  Predator (Legion) has died. In its last 10 seconds, it took 500 damage from Magmus. It was stunned from 3.40 to 2.75 seconds before its death, silenced from 2.00 to 1.00 seconds before its death, and immobilised for the last 0.20 seconds.
 2:13  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, but this log does not tell why.
-2:14  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it. It had given this one up, but this log does not tell why.
+2:14  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it. It had given this one up, for a reason that this tool does not know: "bored".
 2:15  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, because it expected the creep to be dead before its own hit could land.
 2:16  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It wanted to go home, and left the creeps alone.
 2:17  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It wanted to go home, and left the creeps alone.

@@ -260,7 +260,7 @@ local function FindNumber(scene, entityIDs, target)
 end
 
 -- Returns What The Bot Has Written About A Subject Since The Scene Began, Without Its Reasons, Such As "home" About "health"
-local function GetChoice(player, subject)
+function checking.GetSceneChoice(player, subject)
     local choice
 
     for _, line in ipairs(Testing.ReadDecisionLog() or {}) do
@@ -377,10 +377,8 @@ function checking.PlayScene(scene)
         coroutine.yield()
     end
 
-    -- Whatever The Bot Decides From Here On Is Another Choice Than This One, So That It Tells Its Reasons
-    for _, subject in ipairs { 'creep', 'place', 'health', 'way' } do
-        player.journal.Note(subject, 'before')
-    end
+    -- What The Bot Decides Again In The Scene Would Otherwise Not Be Told
+    player.journal.EndDecisions()
 
     -- A Bot Without A Lane Forgets Where It Has Stood On The Former One, Which Can Be The Lane Of The Scene
     player.brain.lane, player.brain.plan = 'none', {}
@@ -393,7 +391,7 @@ function checking.PlayScene(scene)
         coroutine.yield()
     end
 
-    decided.health = GetChoice(player, 'health')
+    decided.health = checking.GetSceneChoice(player, 'health')
 
     return decided, missing, player
 end

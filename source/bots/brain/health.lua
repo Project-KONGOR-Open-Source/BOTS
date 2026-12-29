@@ -276,7 +276,7 @@ local function IsUsingItem(now)
     end
 
     choice, trip = nil, nil
-    object:Order(hero, 'Hold')
+    object.orders.Give('Order', hero, 'Hold')
 
     return false
 end
@@ -298,7 +298,7 @@ function health.UseItem()
         return false
     end
 
-    object:OrderItemEntity(choice.item, choice.tree or hero)
+    object.orders.Give('OrderItemEntity', choice.item, choice.tree or hero)
 
     if place ~= nil then
         local walkingTime = Vector3.Distance2D(hero:GetPosition(), place) / hero:GetMoveSpeed() * 1000
