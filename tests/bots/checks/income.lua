@@ -411,21 +411,6 @@ local function FindGroup(camp, kinds)
     end
 end
 
--- Waits Until It Is Known How The Fights Of A Hero With All Groups Of A Camp End
-local function WaitForFights(hero, camp)
-    WaitFor('the fights with all groups to be played through', 60, function()
-        for _, creeps in ipairs(GetIncome().camps.GetFillings(camp)) do
-            local fight = creeps.fights[hero:GetUniqueID()]
-
-            if #creeps > 0 and (fight == nil or not fight.isPlayed) then
-                return false
-            end
-        end
-
-        return true
-    end)
-end
-
 function checks.Next_Group_Of_A_Camp_Comes_As_Often_As_Told()
     ClearMap()
 
@@ -661,7 +646,17 @@ function checks.Camp_Is_Full_Again_After_The_Minute()
 
     -- Returns What The Clearing Of A Camp Is Worth That Nobody Sees, Once All Fights Have Been Played Through
     local function GetGuess()
-        WaitForFights(hero, camp)
+        WaitFor('the fights with all groups to be played through', 30, function()
+            for _, creeps in ipairs(income.camps.GetFillings(camp)) do
+                local fight = creeps.fights[hero:GetUniqueID()]
+
+                if #creeps > 0 and (fight == nil or not fight.isPlayed) then
+                    return false
+                end
+            end
+
+            return true
+        end)
 
         return income.GetClearing(hero, camp)
     end
@@ -1091,11 +1086,7 @@ function checks.Group_That_Came_Last_Does_Not_Count_Among_Those_That_Can_Be_Ther
         return unknownCount
     end
 
-    for _, camp in ipairs(list) do
-        WaitForFights(hero, camp)
-    end
-
-    Expect('of how many camps it is not known what they cost once all fights have been played through', CountUnknown(), 0)
+    WaitFor('all fights to be known', 60, function() return CountUnknown() == 0 end)
 
     -- What A Hero Won Before, It Also Wins Once It Is Stronger, So That Only The Fights That It Lost Are Not Known Then
     strike = { source = 'Strike', amount = 20, share = 0, chance = 1, isPure = true }
