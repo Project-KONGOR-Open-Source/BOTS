@@ -290,7 +290,7 @@ end
 
 -- Returns Where The Hero Stands That Judges The Chosen Place As Badly As Its Level Does, Which Is Only Beside It If The Hero Loses Nothing More There
 local function Misjudge()
-    local offset = levels.GetDistanceError(act)
+    local offset = levels.GetDistanceError('place', act)
     local x, y = chosen.x + offset.x, chosen.y + offset.y
     local leavingTime = now + longestStay
 
@@ -335,8 +335,15 @@ function positioning.GetPlace()
 
         return place
     elseif chosen == nil or best.x ~= chosen.x or best.y ~= chosen.y then
+        local formerAct = act
+
         -- A Hero That Stays Knows Where It Is
         chosen, act = best, not best.isHere and (targets[1] ~= nil and targets[1].unit or positioning) or nil
+
+        -- As Long As There Is No Creep, The Hero Errs In The Same Way Wherever It Goes, But Not For The Whole Match
+        if formerAct == positioning and act ~= positioning then
+            levels.Forget('place', positioning)
+        end
     end
 
     -- What The Hero Loses Beside The Place Can Change While It Is On Its Way

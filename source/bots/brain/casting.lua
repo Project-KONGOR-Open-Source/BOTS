@@ -303,7 +303,7 @@ local function Complete(context, use)
 
     -- The Same Act Is Weighed In Many Frames, And Must Not Get Another Error Each Time
     local act = context.typeName .. ' ' .. (firstPerson ~= nil and firstPerson.typeName or use.way)
-    local hits = shared.DescribeHits(plan, shape, use.met, levels.GetDamageError(act), doubts)
+    local hits = shared.DescribeHits(plan, shape, use.met, levels.GetDamageError('use', act), doubts)
 
     -- A Use On A Unit Is Meant For That One, The Way Home For Nobody Else, And Any Other For All Whom It Meets, Besides The Hero Itself And Those Whom It Only Harms By The Way
     for _, one in ipairs((use.target ~= nil or use.isWayHome) and {} or use.met) do

@@ -123,7 +123,7 @@ end
 
 -- Returns The Place Beside The One That The Bot Aims At, At Which It Points Instead Because Of The Error Of Its Level
 local function Blur(context, act, x, y)
-    local distanceError = levels.GetDistanceError(act)
+    local distanceError = levels.GetDistanceError('use', act)
 
     -- Where The Match Server Would Refuse The Order, Half Of The Error Has To Do
     for _, part in ipairs({ 1, 0.5 }) do
@@ -163,7 +163,7 @@ local function Order(use)
             end
 
             use.direction = Vector3.Create(directionX, directionY)
-            Give(context, 'EntityVector', use.target, use.direction * max(length, shortestDelta) + levels.GetDistanceError(making.act))
+            Give(context, 'EntityVector', use.target, use.direction * max(length, shortestDelta) + levels.GetDistanceError('use', making.act))
         end
     else
         local x, y, directionX, directionY, length = making.Aim(context)
@@ -189,7 +189,7 @@ end
 -----------------------------------------------------------------------------
 
 local function Finish(use, state, reason)
-    levels.Forget(use.making.act)
+    levels.Forget('use', use.making.act)
     use.state, use.reason = state, reason
 
     return state, reason
@@ -386,7 +386,7 @@ function casting.Cast(use)
     elseif use.state == 'casting' then
         return Watch(use, now)
     elseif use.state == nil then
-        making.startTime = now + levels.GetDelay(making.act)
+        making.startTime = now + levels.GetDelay('use', making.act)
         use.state = 'waiting'
     end
 

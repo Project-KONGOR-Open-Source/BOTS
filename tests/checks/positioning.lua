@@ -971,6 +971,44 @@ function checks.Does_Not_Run_After_A_Meeting_That_Jumps()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Weaker_Bot_Errs_In_Another_Way_After_A_Creep()
+    local meeting = arena
+
+    PutHero(object, arena, function() return meeting end)
+
+    local levels = object.levels
+    local GetDistanceError, subject, offset = levels.GetDistanceError, nil, nil
+
+    Replace(object.brain, 'TakeLevel', function() levels.Set(1) end)
+    Replace(levels, 'GetDistanceError', function(word, asked)
+        subject, offset = asked, GetDistanceError(word, asked)
+
+        return offset
+    end)
+
+    -- Returns How The Hero Errs On Its Way To A Place Without A Creep
+    local function GoTo(place)
+        meeting, subject = place, nil
+        WaitFor('the hero to want to go where no creep is', 20, function()
+            return subject == object.positioning and Vector3.Distance2D(object.brain.destination, place) < 1400
+        end)
+
+        return offset.x .. ' ' .. offset.y
+    end
+
+    local first = GoTo(arena + east * 2000)
+
+    Expect('the error on the way to another place', GoTo(arena), first)
+
+    local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena + east * 400)
+
+    Testing.Stun(creepID, 60000)
+    LowerHealth(creep, creepID, 20)
+    WaitFor('the hero to take the creep', 10, function() return not creep:IsValid() or creep:IsAlive() == false end)
+    Expect('whether the hero errs in the same way after the creep', GoTo(arena + east * 2000) == first, false)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.No_Look_At_A_Former_Hero_Is_Kept()
     local staleCount, frameCount = 0, 0
 

@@ -1111,8 +1111,8 @@ function checks.Errors_Of_The_Level_Are_In_Every_Use()
     local acts, forgotten = {}, {}
 
     -- The Bot Also Asks For The Errors Of Its Swings At Creeps
-    local function Remember(kind, act)
-        if type(act) == 'string' and act:find(ability:GetTypeName(), 1, true) then
+    local function Remember(kind, word, act)
+        if word == 'use' and act:find(ability:GetTypeName(), 1, true) then
             acts[kind] = act
         end
     end
@@ -1121,22 +1121,22 @@ function checks.Errors_Of_The_Level_Are_In_Every_Use()
 
     local exact = Ask(own, ability)[1]
 
-    Replace(object.levels, 'GetDelay', function(act)
-        Remember('delay', act)
+    Replace(object.levels, 'GetDelay', function(word, act)
+        Remember('delay', word, act)
 
         return 300
     end)
-    Replace(object.levels, 'GetDistanceError', function(act)
-        Remember('distance', act)
+    Replace(object.levels, 'GetDistanceError', function(word, act)
+        Remember('distance', word, act)
 
         return Vector3.Create(0, 60)
     end)
-    Replace(object.levels, 'GetDamageError', function(act)
-        Remember('damage', act)
+    Replace(object.levels, 'GetDamageError', function(word, act)
+        Remember('damage', word, act)
 
         return -0.25
     end)
-    Replace(object.levels, 'Forget', function(act) forgotten[act] = true end)
+    Replace(object.levels, 'Forget', function(_, act) forgotten[act] = true end)
 
     local use = Ask(own, ability)[1]
 

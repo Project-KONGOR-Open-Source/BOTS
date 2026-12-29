@@ -207,7 +207,7 @@ end
 
 -- Returns Which Errors The Level Of The Bot Makes It Commit At A Creep, If Any: How Many Milliseconds Late Its Swing Begins, By How Many Percent Its Damage Is Higher Than It Takes It To Be, And By How Many Percent It Takes The Worth Of The Creep For Too High
 local function DescribeErrors(unit)
-    local delay, damageError, judgementError = object.levels.GetErrors(unit)
+    local delay, damageError, judgementError = object.levels.GetErrors('swing', unit)
 
     if delay == nil or delay == 0 and damageError == 0 and judgementError == 0 then
         return ''

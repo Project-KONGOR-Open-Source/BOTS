@@ -1661,7 +1661,7 @@ function checks.Journal_Changes_No_Decision()
         end
 
         WaitForSameMoment()
-        player.levels.Forget(player.positioning)
+        player.levels.Forget('place', player.positioning)
 
         local places = { east * 350, east * 350 + north * 100, east * 260 + north * 40, east * 440, east * 350 - north * 90 }
         local descriptions = {}

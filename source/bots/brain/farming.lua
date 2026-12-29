@@ -182,7 +182,7 @@ local function LookAtDamage(creep, isOwn)
     end
 
     -- Taking The Damage For Smaller Is The Same As Taking The Health For Higher, So The Hits Of Enemy Heroes Are Misjudged Like The Own Ones
-    creep.misjudgement = 1 + levels.GetDamageError(unit)
+    creep.misjudgement = 1 + levels.GetDamageError('swing', unit)
     creep.lowest, creep.highest = lowest / creep.misjudgement, highest / creep.misjudgement
     creep.deniableHealth = isOwn and unit:GetMaxHealth() * deniableShare or nil
 
@@ -227,7 +227,7 @@ local function JudgeWorth(creep)
         creep.worth = (creep.deniableHealth ~= nil and 0 or gold) + experience
     end
 
-    return creep.worth * levels.GetJudgement(creep.unit)
+    return creep.worth * levels.GetJudgement('swing', creep.unit)
 end
 
 -- Returns The First Step In Which The Lowest Health Of A Creep, Or Its Highest, Is No More Than This, Or "math.huge" If That Is After The Forecast
@@ -791,7 +791,7 @@ local formerSwungAtUnit
 -- Has The Hero Notice A Creep Anew, And Make A New Error With Its Next Swing At It, Once A Swing At It Has Struck
 local function EndSwing()
     if formerSwungAtUnit ~= nil and swungAtUnit == nil and readyStep > 0 then
-        levels.Forget(formerSwungAtUnit)
+        levels.Forget('swing', formerSwungAtUnit)
 
         if known[formerSwungAtUnit] ~= nil then
             known[formerSwungAtUnit].noticedTime = nil
@@ -818,7 +818,7 @@ local function IsDue(swing)
     -- The Hero Notices A Creep Only Once, Even If The Plan Wants Something Else In Between
     creep.noticedTime = creep.noticedTime or now
 
-    return now >= creep.noticedTime + levels.GetDelay(swing.target)
+    return now >= creep.noticedTime + levels.GetDelay('swing', swing.target)
 end
 
 -- Returns Whether The Hero Attacks A Creep, Or Can Attack Whatever It Likes, As One Without Orders Does
