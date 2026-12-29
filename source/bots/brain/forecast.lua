@@ -683,7 +683,8 @@ function forecast.IsForeseen(future, creep)
         return false
     end
 
-    local health = creep:GetHealth()
+    -- One That Has Died Is Gone After A While
+    local health = creep:IsValid() and creep:GetHealth() or nil
     local lowest, highest = GetHealthInCourses(future.courses, creep, (HoN.GetGameTime() - future.time) / stepLength)
 
     -- A Creep Is Shown With Whole Points Of Health

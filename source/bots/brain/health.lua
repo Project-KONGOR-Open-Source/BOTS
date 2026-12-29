@@ -664,7 +664,10 @@ function health.Update()
     remaining, isShotAt = math.max(1, current - comingDamage), isDealtByOthers
 
     for _, event in ipairs(object.brain.events) do
-        if event.Type == 'Damage' and (event.SourceUnit == nil or event.SourceUnit:IsHero() or event.SourceUnit:IsBuilding()) then
+        local source = event.SourceUnit
+
+        -- Whoever Is Gone By Now, Such As A Copy Of A Hero, Does Not Hit The Hero Again
+        if event.Type == 'Damage' and (source == nil or source:IsValid() and (source:IsHero() or source:IsBuilding())) then
             local now = HoN.GetGameTime()
 
             if lastHitTime == nil or now - lastHitTime > joiningTime then

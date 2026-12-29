@@ -590,10 +590,10 @@ function farming.IsTurn()
     return (floor(HoN.GetGameTime() / stepLength + 0.5) + object.sight.lookingInterval * lanePlace + object:GetTeam()) % turnCount == 0
 end
 
--- Returns Whether An Enemy Hero Has Struck Since The Last Plan, After Which It Cannot Take A Creep For A While
+-- Returns Whether An Enemy Hero Has Struck Since The Last Plan, After Which It Cannot Take A Creep For A While; A Copy Of One Can Be Gone By Now
 local function HasRivalStruck()
     for _, rival in ipairs(rivals) do
-        local rivalTiming = rival.readyStep == 0 and rival.unit:GetAttackTiming() or nil
+        local rivalTiming = rival.readyStep == 0 and rival.unit:IsValid() and rival.unit:GetAttackTiming() or nil
 
         if rivalTiming ~= nil and rivalTiming.impactTime == nil and rivalTiming.readyTime ~= nil then
             return true
@@ -621,7 +621,7 @@ local function IsPlanKept()
     end
 
     for _, swing in ipairs(plan) do
-        if swing.target:GetPosition() == nil then
+        if not swing.target:IsValid() or swing.target:GetPosition() == nil then
             return false
         end
     end

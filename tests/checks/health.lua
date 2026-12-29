@@ -529,6 +529,22 @@ function checks.Tree_Out_Of_Reach_Is_Given_Up()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hit_Can_Come_From_Somebody_Who_Is_Gone()
+    local hero = PutHero(arena, {})
+    local creeps, creepIDs = checking.SpawnCreeps { { team = GetEnemyTeam(), kind = 'Melee', position = Vector3.Create(arena.x + 300, arena.y) } }
+    local asked = checking.CatchLostQuestions(hero)
+
+    Testing.Delete(creepIDs[1])
+    coroutine.yield()
+    Expect('whether whoever has hit the hero is gone', creeps[1]:IsValid(), false)
+
+    -- As If Its Shot Had Landed Only Now
+    Replace(object.brain, 'events', { { Type = 'Damage', SourceUnit = creeps[1] } })
+    object.health.Update()
+    Expect('what is asked of it', table.concat(asked, ' '), '')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Goes_On_Once_Its_Place_Is_Not_Deadly_Any_More()
     -- Only The Second Hero Has So Little Health That It Goes Home In Any Case
     for _, case in ipairs { { share = 0.8, isGoingHome = false }, { share = 0.1, isGoingHome = true } } do

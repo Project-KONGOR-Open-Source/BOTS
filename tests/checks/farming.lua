@@ -1237,6 +1237,47 @@ function checks.Plan_Is_Kept_As_Long_As_Everything_Comes_As_Forecast()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Nobody_Asks_A_Unit_That_Is_Gone()
+    local hero = SendToArena(object)
+    local enemy = GetBots(GetEnemyTeam())[1]
+    local heroName = enemy:GetHeroUnit():GetTypeName()
+    local asked = checking.CatchLostQuestions(hero)
+
+    -- The Questions Come Only In Frames In Which The Hero Goes By Its Last Plan, Which Are Not All
+    for index = 1, 5 do
+        for _, case in ipairs { { name = 'a copy of a hero', typeName = heroName, playerID = enemy:GetPlayerID() }, { name = 'a creep', typeName = 'Creep_HellbourneMelee', playerID = -1 } } do
+            local place = arena + east * 350
+            local entityID = Testing.SpawnUnit(case.typeName, case.playerID, GetEnemyTeam(), place.x, place.y)
+
+            Testing.OrderHold(entityID)
+
+            local unit = WaitFor(case.name .. ' to come into sight', 5, function()
+                for unit, actor in pairs(object.forecast.GetScene().byUnit) do
+                    if actor.typeName == case.typeName and unit ~= hero and not actor.isOwn then
+                        return unit
+                    end
+                end
+            end)
+
+            -- Until The Hero Has Planned With It, On Its Turn Or Before
+            for _ = 1, 10 + index do
+                coroutine.yield()
+            end
+
+            Testing.Delete(entityID)
+
+            for _ = 1, 10 do
+                coroutine.yield()
+            end
+
+            Expect('whether ' .. case.name .. ' is gone', unit:IsValid(), false)
+        end
+    end
+
+    Expect('what is asked of copies of a hero and of creeps that are gone', table.concat(asked, ' '), '')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Hero_Plans_Anew_Once_An_Enemy_Hero_Has_Struck()
     local hero = SendToArena(object)
     local enemy, enemyID = BringEnemy(arena + east * 500)

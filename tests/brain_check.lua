@@ -105,6 +105,25 @@ local function CatchErrors()
     return logged
 end
 
+-- Notes Until The Check Is Over What Anybody Asks Of Units That Are Gone, About Which The Match Server Only Warns, And Returns The List Into Which The Names Of These Questions Go; Any Unit That Is Still There Will Do To Find Them
+local function CatchLostQuestions(unit)
+    local questions, asked = getmetatable(unit).__index, {}
+
+    for name, Ask in pairs(questions) do
+        if name ~= 'IsValid' and type(Ask) == 'function' then
+            Replace(questions, name, function(subject, ...)
+                if subject ~= nil and not subject:IsValid() then
+                    table.insert(asked, name)
+                end
+
+                return Ask(subject, ...)
+            end)
+        end
+    end
+
+    return asked
+end
+
 -- Gives A Setting Of The Match Server Another Value Until The Check Is Over, Whether Or Not It Passes
 local function ReplaceSetting(name, value)
     local setting = Cvar.GetCvar(name)
@@ -434,6 +453,7 @@ object.checking = {
     WaitForLook = WaitForLook,
     Replace = Replace,
     CatchErrors = CatchErrors,
+    CatchLostQuestions = CatchLostQuestions,
     ReplaceSetting = ReplaceSetting,
     ReplaceHealth = ReplaceHealth,
     ReplaceHero = ReplaceHero,
