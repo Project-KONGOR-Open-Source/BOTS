@@ -85,7 +85,7 @@ local function ForBothTeams(Look)
     ThinkAs(object)
 end
 
--- Has Both Teams Think Anew About A Map On Which Nothing Happens, So That The Places Are The Same Whatever Earlier Checks Did, And Returns The Hero Of This Bot
+-- Has Both Teams Think Anew About A Map On Which Nothing Happens, So That The Places Are The Same Whatever Earlier Checks Did, And Returns The Hero Of This Bot, And The Number By Which "Testing" Knows It
 local function BeginAnew()
     ClearMap()
     ReloadScripts()
@@ -108,12 +108,12 @@ local function BeginAnew()
         Replace(map, 'FindCreepMeeting', GetMeeting)
     end)
 
-    local hero = ResetHeroes()
+    local hero, heroID = ResetHeroes()
 
     RemoveWards()
     WaitForSpots('sight')
 
-    return hero
+    return hero, heroID
 end
 
 -- Leaves Nothing On The Map That Is Worth Seeing But These "camps", "bosses", And "runes"
@@ -389,7 +389,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Ward_Is_Replaced_When_It_Runs_Out()
-    local hero = BeginAnew()
+    local hero, heroID = BeginAnew()
     local first = WaitForSpots('sight')[1]
     local ward = GetVision().GetWard('sight')
     local walkingTime = HoN.GetPathLength(GetHome(object:GetTeam()), first.position) / hero:GetMoveSpeed() * 1000
@@ -406,6 +406,11 @@ function checks.Ward_Is_Replaced_When_It_Runs_Out()
     end
 
     local worth = GetWorth()
+
+    -- That The Hero Is Slow At The Moment Tells Nothing About The Time When The Ward Ends
+    Testing.ApplyState(heroID, 'State_Frosty_Ability1', 5000)
+    Testing.ApplyState(heroID, 'State_FrostfieldPlate', 5000)
+
     local wardID = PlaceWard('sight', first.position)
     local endTime = HoN.GetGameTime() + ward.lifetime
 

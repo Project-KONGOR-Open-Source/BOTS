@@ -122,16 +122,17 @@ function wards.GetKind(kind)
     return kinds[kind]
 end
 
--- Returns How Long Somebody Needs From The Base To A Place, With What There Is To Do Before
-local function GetWalkingTime(home, position)
-    local length = HoN.GetPathLength(home, position) or Vector3.Distance2D(home, position)
+-- Returns How Long The Slowest Hero That Can Walk At The Moment Needs For A Way, With What There Is To Do Before
+local function GetWalkingTime(length)
     local slowest = huge
 
     for _, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
-        slowest = min(slowest, hero:GetMoveSpeed() or huge)
+        local speed = hero:GetMoveSpeed() or 0
+
+        slowest = speed > 0 and min(slowest, speed) or slowest
     end
 
-    return preparingDuration + (slowest > 0 and slowest < huge and length / slowest * 1000 or 0)
+    return preparingDuration + length / slowest * 1000
 end
 
 -- Looks Which Wards Of The Team Stand, And Returns TRUE If Others Are Needed Than Before; "home" Is Where Somebody Would Set Out With The Next One
@@ -147,8 +148,14 @@ function wards.Update(home)
         if ward ~= nil and standing[uniqueID] == nil and unit:GetTeam() == object:GetTeam() then
             local position = unit:GetPosition()
 
-            standing[uniqueID] = { ward = ward, position = position, endTime = time + ward.lifetime, isNeeded = true }
-            standing[uniqueID].renewalTime = standing[uniqueID].endTime - min(ward.lifetime, GetWalkingTime(home, position))
+            standing[uniqueID] = {
+                ward = ward,
+                position = position,
+                endTime = time + ward.lifetime,
+                distance = HoN.GetPathLength(home, position) or Vector3.Distance2D(home, position),
+                isNeeded = true
+            }
+
             hasChanged = true
         end
     end
@@ -157,7 +164,7 @@ function wards.Update(home)
         if present[uniqueID] == nil then
             hasChanged = hasChanged or placed.isNeeded
             standing[uniqueID] = nil
-        elseif placed.isNeeded and time >= placed.renewalTime then
+        elseif placed.isNeeded and time >= placed.endTime - min(placed.ward.lifetime, GetWalkingTime(placed.distance)) then
             placed.isNeeded = false
             hasChanged = true
         end
