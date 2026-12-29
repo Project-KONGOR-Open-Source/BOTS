@@ -217,7 +217,7 @@ local function ReplaceHero(bot, heroName)
     ExchangeHero(bot, heroName)
 end
 
--- Takes Away Whatever Fights For A Hero, Such As A Copy, A Summoned Unit, Or A Ward, Which Would Go On Fighting When The Hero Has Died; Until The Check Is Over, No Bot Gives Its Hero An Order Any More
+-- Takes Away Whatever Fights For A Hero, Such As A Copy, A Summoned Unit, Or A Ward, And Every Hero That Nobody Plays, Which Would Go On Fighting When The Hero Has Died; Until The Check Is Over, No Bot Gives Its Hero An Order Any More
 local function DeleteFollowers(bots)
     local isHeroID, isTypeOfPlayers, lookCount = {}, {}, 0
 
@@ -233,7 +233,8 @@ local function DeleteFollowers(bots)
             end
 
             for _, unit in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, units + heroes + gadgets + alive)) do
-                if unit:GetOwnerPlayerID() ~= nil then
+                -- A Hero That Nobody Plays Belongs To Nobody
+                if unit:GetOwnerPlayerID() ~= nil or unit:IsHero() then
                     isTypeOfPlayers[unit:GetTypeName()] = true
                 end
             end

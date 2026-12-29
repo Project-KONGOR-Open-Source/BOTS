@@ -28,6 +28,10 @@ function checks.Whatever_Fights_For_A_Hero_Is_Gone_After_A_Reset()
         end
     end
 
+    -- A Hero That Nobody Plays, Of A Type That No Bot Has
+    table.insert(summoned, { typeName = 'Hero_Nitro', team = object:GetTeam(), entityID = Testing.SpawnUnit('Hero_Nitro', -1, object:GetTeam(), arena.x, arena.y) })
+    coroutine.yield()
+    Testing.RespawnHero(summoned[#summoned].entityID)
     coroutine.yield()
 
     for _, unit in ipairs(summoned) do
