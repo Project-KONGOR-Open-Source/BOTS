@@ -233,13 +233,16 @@ function checks.Camp_Is_Known_As_It_Was_Last_Seen()
     WaitForLooks()
     ExpectNear('the health of a creep in sight', GetKnownHealth(), wounded:GetHealth(), regainedHealth)
 
-    local knownHealth, creepCount = GetKnownHealth(), #camp.creeps
+    local knownHealth, knownTime, creepCount = GetKnownHealth(), HoN.GetGameTime(), #camp.creeps
+    local healthRegen = wounded:GetHealthRegen()
 
     PutAt(object, arena)
     WaitFor('the creep to be out of sight', 5, function() return wounded:GetHealth() == nil end)
     Testing.DamageEntity(woundedID, 100)
     WaitForLooks()
-    ExpectNear('the health of a creep out of sight', GetKnownHealth(), knownHealth, regainedHealth)
+
+    -- The Team Expects The Creep To Get Its Health Back, But Does Not Know That Somebody Has Hurt It
+    ExpectNear('the health of a creep out of sight', GetKnownHealth(), knownHealth, regainedHealth + (HoN.GetGameTime() - knownTime) / 1000 * healthRegen)
 
     local seenTime = camp.seenTime
 
