@@ -896,6 +896,9 @@ function checks.Map_Can_Change_The_Cooldowns_Of_Everybody()
 end
 
 function checks.Ability_That_The_Hero_Is_Too_Low_For_Is_Not_Ready()
+    -- Only While The Hero Is High Enough For All Its Abilities Can The Team Say Whether It Has Forgotten What Earlier Checks Did With Them
+    BeginDuel(6)
+
     local _, enemy = BeginDuel(5)
 
     Expect('whether the last ability is ready at the fifth level', Remember(enemy).IsReady('Ability_Frosty4'), false)
