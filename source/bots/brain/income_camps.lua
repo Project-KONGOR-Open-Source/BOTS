@@ -219,18 +219,23 @@ function camps.GetNextShares(camp, shares)
     return nextShares
 end
 
--- Notes Which Group Came Last, Once The Team Has Seen All Of The Camp, Or As Much As It Will Ever See
-local function NoteArrivals(camp)
+-- Returns The Places Of The Groups That Can Have Come Last, And Whether The Team Has Seen All Creeps Of That Group
+local function FindLastGroups(camp)
     local places = FindGroups(camp, camp.arrivals)
 
-    -- Somebody Can Have Killed Some Of Them Before, But Only If There Is No Group With Exactly These
+    -- Some Of Its Creeps Can Be Missing, But Only If There Is No Group With Exactly Those That The Team Has Seen
     for _, place in ipairs(places) do
-        if #camp.groups[place] == #camp.arrivals then
-            places = { place }
-
-            break
+        if #camp.arrivals > 0 and #camp.groups[place] == #camp.arrivals then
+            return { place }, true
         end
     end
+
+    return places, false
+end
+
+-- Notes Which Group Came Last, Once The Team Has Seen All Of The Camp, Or As Much As It Will Ever See
+local function NoteArrivals(camp)
+    local places = FindLastGroups(camp)
 
     -- A Stack That Nobody Has Seen Before Tells Nothing
     if #camp.arrivals > 0 and #places > 0 then
@@ -525,8 +530,9 @@ local function Refill()
         local camp = list[index]
 
         if camp.nextSpawnTime ~= nil and camp.nextSpawnTime ~= present.nextSpawnTime then
-            -- If Nobody Has Seen Who Came The Last Time, They Still Stand There
-            local isBlocked = camp.isGuessed and #camp.arrivals == 0 or camp.maximumStacks ~= nil and camp.stacks >= camp.maximumStacks
+            local places, isComplete = FindLastGroups(camp)
+            -- If Nobody Has Seen All Who Came The Last Time, The Others Still Stand There
+            local isBlocked = camp.isGuessed and #places > 0 and not isComplete or camp.maximumStacks ~= nil and camp.stacks >= camp.maximumStacks
 
             for _, creep in ipairs(camp.creeps) do
                 isBlocked = isBlocked or Vector3.Distance2D(Vector3.Create(creep.x, creep.y), camp.position) <= camp.radius

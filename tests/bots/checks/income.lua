@@ -876,22 +876,11 @@ function checks.Camp_Holds_Two_Groups_After_Its_Creeps_Were_Away_When_The_Minute
     Expect('how many groups there are at first sight', camp.stacks, 2)
 end
 
-function checks.Camp_Seen_In_Part_Holds_One_Group()
-    ClearMap()
-    ResetHeroes { position = arena }
-    EmptyCamps()
-
-    local found = FindCamps(object, 1)[1]
-    local camp, GetContents = found.camp, GetIncome().camps.GetContents
-
-    FillCamps()
-
-    local kinds, hidden = GetTrueKinds(camp), nil
+-- Has The Team See All Creeps Of A Camp But One, As If That Stood Behind A Tree, And Returns What Shows It Again
+local function HideCreep(camp)
     local GetUnitsInRadius, CanSeePosition = HoN.GetUnitsInRadius, HoN.CanSeePosition
+    local hidden
 
-    camp.shares = nil
-
-    -- As If One Of The Creeps Stood Behind A Tree
     Replace(HoN, 'GetUnitsInRadius', function(...)
         local others = {}
 
@@ -908,6 +897,23 @@ function checks.Camp_Seen_In_Part_Holds_One_Group()
         return others
     end)
     Replace(HoN, 'CanSeePosition', function() return false end)
+
+    return function() HoN.GetUnitsInRadius, HoN.CanSeePosition = GetUnitsInRadius, CanSeePosition end
+end
+
+function checks.Camp_Seen_In_Part_Holds_One_Group()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp, GetContents = found.camp, GetIncome().camps.GetContents
+
+    FillCamps()
+
+    camp.shares = nil
+
+    local kinds, ShowCreep = GetTrueKinds(camp), HideCreep(camp)
 
     PutAt(object, found.place)
     WaitForLooks()
@@ -934,12 +940,58 @@ function checks.Camp_Seen_In_Part_Holds_One_Group()
 
     WaitFor('the next minute', 70, function() return camp.nextSpawnTime ~= spawnTime end)
     WaitForLooks()
-    HoN.GetUnitsInRadius, HoN.CanSeePosition = GetUnitsInRadius, CanSeePosition
+    ShowCreep()
     WaitForLooks()
     Expect('which creeps the team knows once it sees all', GetKinds(camp.creeps), kinds)
     Expect('how many groups there are once the team sees all', camp.stacks, 1)
     Expect('whether the team still guesses', camp.isGuessed, false)
     Expect('which group the team takes for the last one', camp.shares[FindGroup(camp, kinds)], 1)
+end
+
+function checks.Creep_That_Nobody_Has_Seen_Keeps_Its_Camp_From_Being_Filled()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp = found.camp
+
+    FillCamps()
+    camp.shares = nil
+    HideCreep(camp)
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    -- Returns All That The Camp Can Hold As Far As The Team Knows
+    local function GetGuesses()
+        local titles = {}
+
+        for _, creeps in ipairs((GetIncome().camps.GetContents(camp))) do
+            table.insert(titles, GetKinds(creeps))
+        end
+
+        return table.concat(titles, ', ')
+    end
+
+    for _, creep in ipairs(camp.creeps) do
+        Testing.Kill(FindCreepID(creep))
+    end
+
+    WaitForLooks()
+    Expect('how many creeps the team knows', #camp.creeps, 0)
+    Expect('whether the team guesses that there is another one', camp.isGuessed, true)
+
+    local guesses, spawnTime = GetGuesses(), camp.nextSpawnTime
+
+    ReplaceSetting('g_spawnNeutrals', 'true')
+    WaitFor('the next minute', 70, function() return camp.nextSpawnTime ~= spawnTime end)
+    WaitForLooks()
+    Expect('what the camp can hold after the minute', GetGuesses(), guesses)
+    Expect('how many groups there are', camp.stacks, 1)
+
+    -- The Dead Lie There For A While
+    WaitFor('one creep to be left', 30, function() return not GetTrueKinds(camp):find(' ') end)
+    Expect('whether that is what stands there', GetTrueKinds(camp), guesses)
 end
 
 function checks.Creeps_From_Before_Stay_Beside_Whoever_Is_Guessed()
