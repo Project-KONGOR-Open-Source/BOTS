@@ -450,6 +450,23 @@ function checks.Place_That_Only_A_Ward_Sees_Is_Dark_Without_It()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Ward_Is_Told_Once_All_Items_Are_Read()
+    local itemNames = {}
+
+    WaitForSpots('sight')
+
+    for _, kind in ipairs { 'sight', 'revelation' } do
+        itemNames[kind] = GetVision().GetWard(kind).itemName
+    end
+
+    ReloadScripts()
+
+    for _, kind in ipairs { 'sight', 'revelation' } do
+        Expect('the first answer for ' .. kind, WaitFor('a ward of ' .. kind, surveyDuration, function() return GetVision().GetWard(kind) end).itemName, itemNames[kind])
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Bosses_Count_Once_The_Heroes_Are_Strong_Enough()
     BeginAnew()
     LeaveOnly { bosses = HoN.GetBossSpots() }

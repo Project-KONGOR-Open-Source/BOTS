@@ -82,7 +82,7 @@ end
 
 -- Reads What The Shops Sell, One Item After Another; "Work" Is Told How Many Microseconds Each Step Takes, And Lets The Match Go On In Between
 function wards.ReadKinds(Work)
-    local itemNames, isKnown = {}, {}
+    local itemNames, isKnown, found = {}, {}, {}
 
     for _, shop in ipairs(HoN.GetShops()) do
         for itemName in pairs(shop.items) do
@@ -105,13 +105,16 @@ function wards.ReadKinds(Work)
 
             kindsByUnit[ward.unitName] = ward
 
-            if kinds[kind] == nil or ward[range] > kinds[kind][range] then
-                kinds[kind] = ward
+            if found[kind] == nil or ward[range] > found[kind][range] then
+                found[kind] = ward
             end
         end
 
         Work(400)
     end
+
+    -- Nobody Shall Take One For The Best As Long As A Better One Could Follow
+    kinds = found
 end
 
 -- Returns The Best Ward For "sight" Or For "revelation" That The Shops Sell, Or Nothing If There Is None, Or If Nobody Has Read Them Yet
