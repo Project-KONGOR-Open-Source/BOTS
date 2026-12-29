@@ -33,13 +33,16 @@ local waitingDistance, safeDistance = 400, 1200
 -- How Far Back On Its Lane The Hero Is Safe From Every Tower That It Has Passed, In Game Units
 local retreatingDistance = 3000
 
+-- How Nearly A Creep Of The Jungle Has To Walk Towards The Hero To Come After It, As The Cosine Of The Angle Between The Two Directions
+local comingShare = 0.5
+
 -- How Far The Hero Steps Aside For A Creep Of The Own Team, In Game Units
 local sideStep = 100
 
 -- On Which Sides Of A Creep The Hero Can Stand, As Shares Of The Direction Home And Of The One Across It
 local sides = { { along = 1, beside = 0 }, { along = 0.5, beside = 0.866 }, { along = 0.5, beside = -0.866 } }
 
--- Towers Farther Away Than This Do Not Matter Yet, In Game Units
+-- Towers And Camps Of The Jungle Farther Away Than This Do Not Matter Yet, In Game Units
 local seeingDistance = 3000
 
 -- How Much Nearer To A Creep Than Its Reach The Hero Stands, And Into Which Pieces It Divides A Way, In Game Units
@@ -71,6 +74,9 @@ local walkers = {}
 
 -- How Many Units Attacked The Hero At The Last Look, How Many Looks There Were, And When Somebody Who Can Walk Has Attacked It Last
 local attackerCount, lookCount, chasedTime = 0, 0, -huge
+
+-- When Each Unit Has Last Attacked The Hero Or Come After It, As Long As Anybody Still Knows The Unit
+local pursuitTimes = setmetatable({}, { __mode = 'k' })
 
 -- The Place That Was Chosen Last, For Which Act The Hero Misjudges It, Where It Goes Because Of That, And Whether It Dies Wherever It Stands
 local chosen, act, place
@@ -133,6 +139,61 @@ local function FindGuards(scene, actor, heroActor, deathTimes, future)
     return guards, heroRanks
 end
 
+-- Returns Whether A Creep Of The Jungle Comes After The Hero, Which It Names As Its Target Only When It Swings
+local function IsComing(actor, heroActor)
+    local wayX, wayY = heroX - actor.startX, heroY - actor.startY
+    local distance, stride = sqrt(wayX ^ 2 + wayY ^ 2), sqrt(actor.movementX ^ 2 + actor.movementY ^ 2)
+    local limit = max(actor.aggroRange, actor.attackRange) + actor.corner + heroActor.corner
+
+    return stride > 0 and distance <= limit and wayX * actor.movementX + wayY * actor.movementY > comingShare * distance * stride
+end
+
+-- Notes That Somebody Who Can Walk Is After The Hero
+local function NotePursuit(actor)
+    chasedTime, pursuitTimes[actor] = now, now
+end
+
+-- Notes A Unit That Could Attack The Hero, And Returns What Is Known About It As A Danger; "damages" Holds What A Hit Of Each Kind Of Unit Does
+local function AddDanger(scene, heroActor, actor, isAttacking, damages)
+    -- Units Of A Kind Do The Same Damage, And Working It Out Is Dear
+    if damages[actor.kind] == nil then
+        local _, highest = sight.GetHit(actor, heroActor)
+
+        damages[actor.kind] = highest
+    end
+
+    -- A Unit That Fights Stays Where It Is, And One Of The Jungle Only Walks To Attack Somebody Or To Return To Its Camp
+    local isPassing = actor.isOfLane and actor.targetUnit == nil
+
+    local danger = {
+        actor = actor,
+        x = actor.startX,
+        y = actor.startY,
+        speedX = isPassing and actor.movementX / object.attack.stepLength or 0,
+        speedY = isPassing and actor.movementY / object.attack.stepLength or 0,
+        corner = actor.corner + heroActor.corner,
+        range = actor.attackRange,
+        -- A Unit That Can Walk Comes Nearer Until It Notices The Hero
+        limit = actor.isBuilding and actor.attackRange or max(actor.aggroRange, actor.attackRange),
+        speed = actor.stride > 0 and actor.stride / object.attack.stepLength or nil,
+        damage = damages[actor.kind],
+        actionTime = actor.actionTime,
+        cooldown = actor.cooldown,
+        readyTime = scene.time + actor.firstReadyStep * object.attack.stepLength,
+        deathTime = huge,
+        isAttacking = isAttacking
+    }
+
+    table.insert(dangers, danger)
+
+    return danger
+end
+
+-- Has A Creep Of The Jungle Count Like A Tower That Reaches As Far As The Creep Notices Somebody, Since It Stays In Its Camp Until Then
+local function KeepInCamp(danger)
+    danger.speed, danger.range, danger.limit = nil, danger.actor.aggroRange, danger.actor.aggroRange
+end
+
 -- Notes Everybody Who Could Attack The Hero: Towers And Creeps, And An Enemy Hero Only If It Already Does
 local function LookAtDangers(scene, heroActor)
     local damages, deathTimes, future = {}, {}, forecast.LeaveOutPlayers(true)
@@ -158,44 +219,26 @@ local function LookAtDangers(scene, heroActor)
     for _, actor in ipairs(scene.actors) do
         local isAttacking = actor.targetUnit == hero
 
-        if not actor.isOwn and actor.canStrike and (isAttacking or actor.isBuilding or actor.isOfLane) then
-            local guards, heroRanks = nil, nil
+        if not actor.isOwn and actor.canStrike and (isAttacking or not actor.isPlayers) then
+            local danger = AddDanger(scene, heroActor, actor, isAttacking, damages)
 
             if not actor.isPlayers then
-                guards, heroRanks = FindGuards(scene, actor, heroActor, deathTimes, future)
+                danger.guards, danger.heroRanks = FindGuards(scene, actor, heroActor, deathTimes, future)
             end
 
-            -- Units Of A Kind Do The Same Damage, And Working It Out Is Dear
-            if damages[actor.kind] == nil then
-                local _, highest = sight.GetHit(actor, heroActor)
+            if actor.isCreep then
+                danger.deathTime = select(2, forecast.GetDeathTime(actor.unit, future)) or huge
+            end
 
-                damages[actor.kind] = highest
+            if actor.isCreep and not actor.isOfLane and not isAttacking then
+                KeepInCamp(danger)
             end
 
             attackerCount = attackerCount + (isAttacking and 1 or 0)
-            chasedTime = isAttacking and not actor.isBuilding and scene.time or chasedTime
 
-            table.insert(dangers, {
-                actor = actor,
-                x = actor.startX,
-                y = actor.startY,
-                -- A Unit That Fights Stays Where It Is
-                speedX = actor.targetUnit == nil and actor.movementX / object.attack.stepLength or 0,
-                speedY = actor.targetUnit == nil and actor.movementY / object.attack.stepLength or 0,
-                corner = actor.corner + heroActor.corner,
-                range = actor.attackRange,
-                -- A Unit That Can Walk Comes Nearer Until It Notices The Hero
-                limit = actor.isBuilding and actor.attackRange or max(actor.aggroRange, actor.attackRange),
-                speed = actor.stride > 0 and actor.stride / object.attack.stepLength or nil,
-                damage = damages[actor.kind],
-                actionTime = actor.actionTime,
-                cooldown = actor.cooldown,
-                readyTime = scene.time + actor.firstReadyStep * object.attack.stepLength,
-                deathTime = actor.isCreep and select(2, forecast.GetDeathTime(actor.unit, future)) or huge,
-                isAttacking = isAttacking,
-                guards = guards,
-                heroRanks = heroRanks
-            })
+            if isAttacking and not actor.isBuilding then
+                NotePursuit(actor)
+            end
         elseif actor.isOwn and actor.isOfLane and actor.targetUnit == nil then
             local stride = sqrt(actor.movementX ^ 2 + actor.movementY ^ 2)
 
@@ -211,11 +254,31 @@ local function LookAtDangers(scene, heroActor)
             end
         end
     end
+
+    for _, actor in ipairs(scene.bystanders) do
+        if actor.canStrike and sqrt((actor.startX - heroX) ^ 2 + (actor.startY - heroY) ^ 2) < seeingDistance then
+            -- Nobody Knows Whether One That Is Out Of Sight Still Comes
+            if actor.time >= scene.time and IsComing(actor, heroActor) then
+                NotePursuit(actor)
+            end
+
+            -- A Creep That Has Just Given Up Would Otherwise Look Like One That Stands In Its Camp, Right Beside The Hero
+            local isFollowing = now - (pursuitTimes[actor] or -huge) < chasingTime
+            local danger = AddDanger(scene, heroActor, actor, isFollowing, damages)
+
+            if not isFollowing then
+                danger.isWaiting = true
+                KeepInCamp(danger)
+            end
+        end
+    end
 end
 
 -- Returns When A Unit Turns To A Hero At This Distance Between Their Corners, Which Is Once Nobody Is Left Whom It Would Rather Attack
 local function FindTurningTime(danger, gap)
-    if danger.guards == nil or danger.heroRanks == nil then
+    if danger.isWaiting then
+        return now
+    elseif danger.guards == nil or danger.heroRanks == nil then
         return danger.isAttacking and now or huge
     end
 
@@ -284,7 +347,10 @@ local function GetDamageOf(danger, x, y, arrivalTime, leavingTime, tolerance)
         walkingTime = max(0, gap - danger.range) / danger.speed
     elseif gap > danger.range then
         -- The Hero Can Pass The Tower On Its Way To The Place, And On Its Way Back, When Nobody Knows Whether The Creeps That Keep The Tower Busy Still Live
-        return GetDamageOfTowerOnWay(danger, heroX, heroY, x, y, now, true) + (retreat ~= nil and GetDamageOfTowerOnWay(danger, x, y, retreat.x, retreat.y, leavingTime) or 0)
+        -- A Camp Of The Jungle That Fights Counts Only On The Way To The Place, Since The Hero Would Otherwise Give Up The Creeps In Front Of It, And Run Right Into The Camp Just When That Gets Free
+        local isOnWayBack = retreat ~= nil and (danger.actor.isBuilding or danger.isWaiting)
+
+        return GetDamageOfTowerOnWay(danger, heroX, heroY, x, y, now, true) + (isOnWayBack and GetDamageOfTowerOnWay(danger, x, y, retreat.x, retreat.y, leavingTime) or 0)
     else
         -- The Hero Has To Walk Into The Reach Of A Tower And Out Of It Again, Which Takes Longer From Behind The Tower
         local reach, shortest = danger.range + danger.corner, danger.range - gap
@@ -439,8 +505,11 @@ function positioning.GetDamageOnWay(way, startTime, chasingDuration)
             end
         end
 
-        highest = highest + danger.damage * ceil(noticedTime / danger.cooldown)
-        average = average + danger.damage * noticedTime / danger.cooldown
+        -- The Damage Can Be Endless, Since Nobody Knows It Of Some Units, And No Time At All Of That Would Be No Number
+        if noticedTime > 0 then
+            highest = highest + danger.damage * ceil(noticedTime / danger.cooldown)
+            average = average + danger.damage * noticedTime / danger.cooldown
+        end
     end
 
     return unseenTime > 0 and huge or highest, average + unseenTime

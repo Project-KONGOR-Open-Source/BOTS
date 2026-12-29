@@ -237,6 +237,29 @@ local function WaitForReadings(side)
     WaitUntil(HoN.GetGameTime() + 2000)
 end
 
+-- Returns Whether The Team Would Know A Use From Now On For A New One; Something Can Count As Ready Again, While What Shows Late Could Still Come From Its Last Use
+local function IsForgotten(side, typeName)
+    local memory = HoN.GetTeamBotBrain().memory
+    local lateness = 0
+
+    for _, trace in pairs(memory.GetTraces(object.knowledge.Read(typeName))) do
+        lateness = trace.lateness < math.huge and math.max(lateness, trace.lateness) or lateness
+    end
+
+    -- The Team Dates Back What It Sees Late, So It Is Asked What It Would Have Said At That Time
+    local GetGameTime = HoN.GetGameTime
+    local time = GetGameTime() - lateness - lookInterval
+
+    HoN.GetGameTime = function() return time end
+
+    local succeeded, isReady = pcall(Remember(side).IsReady, typeName)
+
+    HoN.GetGameTime = GetGameTime
+    assert(succeeded, isReady)
+
+    return isReady and Remember(side).IsReady(typeName)
+end
+
 -- Brings Two Heroes Together Where Nobody Disturbs Them, And Waits Until What The Team Saw In Earlier Checks Counts For Nothing Any More
 local function BeginDuel(level, place)
     ClearMap()
@@ -263,7 +286,7 @@ local function BeginDuel(level, place)
     WaitForReadings(enemy)
 
     for _, name in pairs(enemy.abilities) do
-        WaitFor(name .. ' to be ready', 200, function() return enemy.GetRemaining(name) == 0 and Remember(enemy).IsReady(name) end)
+        WaitFor(name .. ' to be ready', 200, function() return enemy.GetRemaining(name) == 0 and IsForgotten(enemy, name) end)
     end
 
     WaitFor('its earlier speed to be forgotten', 15, function()
@@ -318,11 +341,15 @@ local function PutIntoBackpack(side, itemName)
     end)
 end
 
--- Does The Same, And Goes On Once The Team Has Had The Time To See The Item
+-- Does The Same, And Goes On Once The Team Has Had The Time To See The Item, And What It Saw The Hero Do With Such An Item In Earlier Checks Counts For Nothing Any More
 local function Give(side, itemName)
     local place = PutIntoBackpack(side, itemName)
 
     WaitForReadings(side)
+
+    if side.team ~= object:GetTeam() then
+        WaitFor(itemName .. ' to be ready', 200, function() return IsForgotten(side, itemName) end)
+    end
 
     return place
 end
@@ -869,6 +896,9 @@ function checks.Map_Can_Change_The_Cooldowns_Of_Everybody()
 end
 
 function checks.Ability_That_The_Hero_Is_Too_Low_For_Is_Not_Ready()
+    -- Only While The Hero Is High Enough For All Its Abilities Can The Team Say Whether It Has Forgotten What Earlier Checks Did With Them
+    BeginDuel(6)
+
     local _, enemy = BeginDuel(5)
 
     Expect('whether the last ability is ready at the fifth level', Remember(enemy).IsReady('Ability_Frosty4'), false)
