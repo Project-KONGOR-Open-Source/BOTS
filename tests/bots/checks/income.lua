@@ -1187,35 +1187,48 @@ function checks.Group_That_Came_Last_Does_Not_Count_Among_Those_That_Can_Be_Ther
         Replace(camp, 'stacks', 1)
     end
 
-    -- Expects That No Camp Is Worth Anything To The Hero, And Returns Of How Many It Is Not Known Yet
+    -- Expects That No Camp Is Worth Anything To The Hero, And Returns For How Many "GetClearing" Does Not Know It Yet, And For How Many "GetEarnings" Does Not
     local function CountUnknown()
-        local unknownCount = 0
+        local unknownCount, unknownEarningsCount = 0, 0
 
         for index, camp in ipairs(list) do
             local told, isUnknown = income.GetClearing(hero, camp)
-            local earnings = income.GetEarnings(hero, camp, 120, 0)
+            local earnings, areEarningsUnknown = income.GetEarnings(hero, camp, 240, 0)
 
             Expect('what it costs to clear camp ' .. index, told, nil)
             Expect('the gold in camp ' .. index, earnings.gold, 0)
             Expect('the experience in camp ' .. index, earnings.experience, 0)
             unknownCount = unknownCount + (isUnknown and 1 or 0)
+            unknownEarningsCount = unknownEarningsCount + (areEarningsUnknown and 1 or 0)
         end
 
-        return unknownCount
+        return unknownCount, unknownEarningsCount
+    end
+
+    -- Has The Hero Hit That Much Harder; What It Won Before, It Wins Then Too, So That Only The Fights That It Lost Are Not Known For A While
+    local function Strengthen(amount, isClearingUnknown)
+        strike = { source = 'Strike', amount = amount, share = 0, chance = 1, isPure = true }
+        WaitFor('the fights to be unknown', 5, function()
+            local unknownCount, unknownEarningsCount = CountUnknown()
+
+            return (unknownCount > 0) == isClearingUnknown and unknownEarningsCount > 0
+        end)
+        WaitFor('the fights to be known again', 60, function()
+            local unknownCount, unknownEarningsCount = CountUnknown()
+
+            return unknownCount == 0 and unknownEarningsCount == 0
+        end)
     end
 
     WaitFor('all fights to be known', 60, function() return CountUnknown() == 0 end)
-
-    -- What A Hero Won Before, It Also Wins Once It Is Stronger, So That Only The Fights That It Lost Are Not Known Then
-    strike = { source = 'Strike', amount = 20, share = 0, chance = 1, isPure = true }
-    WaitFor('the fights to be unknown', 5, function() return CountUnknown() > 0 end)
-    WaitFor('the fights to be known again', 60, function() return CountUnknown() == 0 end)
+    Strengthen(20, true)
 
     -- If The First Group Is Gone, One Of The Others Comes Next, And Keeps The First One From Coming After It
-    local camp = list[1]
+    for _, camp in ipairs(list) do
+        camp.isGuessed, camp.isEmpty, camp.stacks, camp.shares, camp.version = false, true, 0, { 1, 0, 0 }, camp.version + 1
+    end
 
-    camp.isGuessed, camp.isEmpty, camp.stacks, camp.shares, camp.version = false, true, 0, { 1, 0, 0 }, camp.version + 1
-    Expect('the gold of the groups that will come', income.GetEarnings(hero, camp, 240, 0).gold, 0)
+    Strengthen(30, false)
 end
 
 function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits_For_It()

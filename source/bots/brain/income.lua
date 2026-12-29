@@ -416,7 +416,8 @@ local function GetCampEarnings(hero, camp, duration, count)
     local earnings = { gold = 0, experience = 0, isGuessed = camp.isGuessed }
     local time, health = GetWayDuration(hero, camp, camp.position), hero:GetHealth()
     local contents, shares = camps.GetContents(camp)
-    local average, description = Average(hero, contents, shares, health), GetFighter(hero).description
+    local average, isUnknown = Average(hero, contents, shares, health)
+    local description = GetFighter(hero).description
 
     -- Whatever Is Still There When The Minute Is Full Keeps The Camp From Being Filled, And So Does The Hero Itself, Which Waits Outside And Then Walks In
     local walkingTime = camp.radius / description.speed * 1000
@@ -428,11 +429,11 @@ local function GetCampEarnings(hero, camp, duration, count)
         clearedTime = time + walkingTime
     elseif not camp.isEmpty then
         -- The Creeps Stay There, And Keep Others From Coming
-        return earnings
+        return earnings, isUnknown
     end
 
     if camp.nextSpawnTime == nil or camp.respawnInterval == nil then
-        return earnings
+        return earnings, false
     end
 
     local lastShares = camp.shares
@@ -445,10 +446,10 @@ local function GetCampEarnings(hero, camp, duration, count)
 
             health = min(description.maximumHealth, health + (startTime - formerTime) / 1000 * description.healthRegen)
             lastShares = camps.GetNextShares(camp, lastShares)
-            average = Average(hero, camps.GetFillings(camp), lastShares, health)
+            average, isUnknown = Average(hero, camps.GetFillings(camp), lastShares, health)
 
             if average == nil then
-                break
+                return earnings, isUnknown
             end
 
             AddFights(earnings, hero, average, startTime, duration, count)
@@ -460,7 +461,7 @@ local function GetCampEarnings(hero, camp, duration, count)
         fillTime = fillTime + camp.respawnInterval
     end
 
-    return earnings
+    return earnings, false
 end
 
 -- Returns How Many Other Heroes Of The Team Are Where They Would Share What A Hero Gets At A Place
@@ -481,7 +482,8 @@ local function CountAllies(hero, place)
 end
 
 -- Returns The "gold" And The "experience" That A Hero Gets In The Next So Many Seconds If It Goes Now To A Place, Which Is The Name Of A Lane Or One Of The Camps, Or Nothing For A Dead Hero And For A Lane That There Is Not
--- "isGuessed" Is TRUE If The Hero Would Fight Creeps That Nobody Has Seen Yet; A Fight That "GetClearing" Does Not Know Yet Brings Nothing, And Where Nobody Has Measured The Way Yet, An Estimate Of It Counts
+-- "isGuessed" Is TRUE If The Hero Would Fight Creeps That Nobody Has Seen Yet; Where Nobody Has Measured The Way Yet, An Estimate Of It Counts
+-- The Second Answer Is TRUE If Nobody Knows Yet Whether The Hero Can Win The Next Fight In The Camp, As That Of "GetClearing" Is; That Fight And Those After It Bring Nothing Until Then
 -- In A Camp, It Goes By The Same Fights As "GetClearing", So What That Does Not Reckon With, Such As The Creeps Of A Near Camp, Can Kill The Hero Here As Well
 -- Without "allyCount", All Heroes Share Who Are There Now, Or Whose Lane It Is; In A Camp, The Hero Still Has To Win The Fight By Itself
 function income.GetEarnings(hero, place, seconds, allyCount)
