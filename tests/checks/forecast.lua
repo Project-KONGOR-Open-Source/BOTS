@@ -1733,7 +1733,43 @@ function checks.Bots_Look_Together_In_Every_Second_Step_Unless_Their_Hero_Is_Att
     CountLooks()
 
     Expect('how often the bot looks whose hero is attacked', counts[1], frameCount)
-    Expect('how often the other one looks', counts[2], frameCount / 2)
+    Expect('how often the other one looks, which sees the same units', counts[2], frameCount)
+
+    PutHero(bots[2], object.map.GetLanePosition('middle', 0))
+    CountLooks()
+    CountLooks()
+
+    Expect('how often the bot looks whose hero is attacked, far away from the other one', counts[1], frameCount)
+    Expect('how often the other one looks far away', counts[2], frameCount / 2)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Scene_Is_Over_Once_A_Partner_Has_Looked_At_The_Same_Units()
+    local first, second = unpack(GetBots(object:GetTeam()))
+
+    ClearMap()
+    ResetHeroes()
+
+    -- The Bots Look Only When The Check Has Them Do So
+    for _, bot in ipairs { first, second } do
+        Replace(bot.brain, 'Observe', function() end)
+        Replace(bot.brain, 'Plan', function() end)
+    end
+
+    -- Two Heroes That Are Farther Apart Than Those Who Share A Scene Can See The Same Units, Until One Of Them Is On The Other Side Of The Map
+    for _, case in ipairs { { place = arena + east * 1000, isKnown = false }, { place = object.map.GetLanePosition('middle', 0), isKnown = true } } do
+        PutHero(first, arena)
+        PutHero(second, case.place)
+
+        local distance = Vector3.Distance2D(arena, case.place)
+
+        first.forecast.Look()
+        Expect('whether the bot knows what it has just seen, with a partner ' .. distance .. ' away', first.forecast.GetScene() ~= nil, true)
+        coroutine.yield()
+        Expect('whether it still knows that a step later', first.forecast.GetScene() ~= nil, true)
+        second.forecast.Look()
+        Expect('whether it still knows that once the partner has looked, ' .. distance .. ' away', first.forecast.GetScene() ~= nil, case.isKnown)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainPredatorBot@5|BrainGlaciusBot@4|BrainFlintBeastwoodBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5

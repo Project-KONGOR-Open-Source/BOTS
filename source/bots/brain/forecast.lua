@@ -489,9 +489,15 @@ local function GetCreep(scene, unit)
     return actor ~= nil and actor.isCreep and actor.time == scene.time and actor or nil
 end
 
--- Returns Whether What The Bot Has Seen In Its Last Look Still Holds
+-- Returns Whether What The Bot Has Seen In Its Last Look Still Holds, Which It Does For One More Step At Most, And Not Once Another Bot Has Looked At The Same Units Since
 local function IsPresentKnown()
-    return present ~= nil and HoN.GetGameTime() - present.time <= stepLength
+    if present == nil or HoN.GetGameTime() - present.time > stepLength then
+        return false
+    elseif present.shared.time ~= present.sharedTime then
+        present.sharedTime, present.isOutdated = present.shared.time, present.isOutdated or sight.IsOutdated(present.scene)
+    end
+
+    return not present.isOutdated
 end
 
 -- Returns Whether A Future Is One Of The Last Look, Or An Earlier One As Which Everything Has Come Until Then, And Tells About A Creep
@@ -538,10 +544,11 @@ function forecast.Look()
 
         -- What The Hero Can Reach Within The Forecast
         local radius = hero:GetMoveSpeed() * horizon / 1000 + hero:GetAttackRange()
-        local scene = GetScene(teamBrain ~= nil and teamBrain.forecasts or ownForecasts, hero:GetPosition(), radius)
+        local shared = teamBrain ~= nil and teamBrain.forecasts or ownForecasts
+        local scene = GetScene(shared, hero:GetPosition(), radius)
         local actor = scene.byUnit[hero]
 
-        present = { time = scene.time, scene = scene, attackingHero = actor ~= nil and IsAttackingCreep(actor, scene) and hero or nil }
+        present = { time = scene.time, shared = shared, sharedTime = scene.time, scene = scene, attackingHero = actor ~= nil and IsAttackingCreep(actor, scene) and hero or nil }
     end
 end
 
@@ -557,6 +564,7 @@ function forecast.Update()
 end
 
 -- Returns What The Bot Has Seen Of The Fights Around Its Hero In Its Last Look, As "sight.lua" Puts It Together, Or Nothing While Its Hero Is Dead
+-- It Holds Only While The Bot Is Thinking In This Frame, Since The Next Look Of Any Bot Of The Team Can Change What It Tells About The Units, So Whoever Needs Something Of It In A Later Frame Has To Copy That
 function forecast.GetScene()
     return IsPresentKnown() and present.scene or nil
 end
