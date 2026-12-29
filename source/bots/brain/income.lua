@@ -38,8 +38,11 @@ local rememberedWaves = 8
 -- Which Share Of The Creeps On A Lane The Heroes Of A Team Get The Last Hit On, Of Which Two Get No More Than One Alone, And Which Share Of Them Die While A Hero Is Near Enough For Their Experience
 local hitShare, nearShare = 0.5, 0.8
 
--- For How Many Heroes And Camps A Frame Looks Whether There Is A Fight To Play Through, How Many Of Them It Plays Through Ahead, And How Many At Most
-local lookingCount, aheadCount, mostCount = 10, 1, 3
+-- For How Many Heroes And Places A Frame Looks Whether There Is Something To Do Ahead
+local lookingCount = 10
+
+-- What Takes Longer Than All Else That The Team's Brain Does: How Many Fights A Frame Plays Through, And How Many Ways It Measures, Ahead And At Most
+local aheadCounts, mostCounts = { fights = 1, ways = 2 }, { fights = 2, ways = 4 }
 
 -- Shares That Were Added Up Differ From One By Less Than This
 local shareTolerance = 0.001
@@ -47,10 +50,13 @@ local shareTolerance = 0.001
 -- A Way That Was Measured Is Still Right If The Hero Is No Farther From Where It Was Then, In Game Units
 local wayTolerance = 300
 
-local playingPlace = 0
+-- How Much Longer A Way Is Than The Straight Line, As Long As Nobody Has Measured It
+local usualDetour = 1.3
 
--- How Many Fights This Frame Has Played Through
-local playedTime, playedCount = -1, 0
+local playingPlace, measuringPlace = 0, 0
+
+-- How Much Of That Work This Frame Has Done Already
+local workTime, workCounts = -1, {}
 
 -- The Heroes Of The Team As They Are Now, By Their Unique IDs, Each With Its "description"
 local fighters = {}
@@ -63,6 +69,23 @@ local ways = {}
 
 function income.GetCamps()
     return camps.GetList()
+end
+
+-- Returns Whether This Frame Can Still Do Some Work That It Does No More Often Than These Tell, And Counts It Then
+local function Spend(work, counts)
+    local time = HoN.GetGameTime()
+
+    if time ~= workTime then
+        workTime, workCounts = time, { fights = 0, ways = 0 }
+    end
+
+    if workCounts[work] >= counts[work] then
+        return false
+    end
+
+    workCounts[work] = workCounts[work] + 1
+
+    return true
 end
 
 -----------------------------------------------------------------------------
@@ -150,20 +173,8 @@ local function GetFight(hero, creeps)
     return fight
 end
 
--- Returns Whether A Frame Has Played Through Fewer Fights Than So Many, Since Playing Takes Longer Than All Else That The Team's Brain Does
-local function CanPlay(count)
-    local time = HoN.GetGameTime()
-
-    if time ~= playedTime then
-        playedTime, playedCount = time, 0
-    end
-
-    return playedCount < count
-end
-
 local function PlayThrough(fight, creeps)
     fight.ending, fight.isPlayed, fight.former = PlayContent(fight.fighter, creeps, fight.isNight), true, nil
-    playedCount = playedCount + 1
 end
 
 local function CanGetExperience(hero)
@@ -183,7 +194,7 @@ local function Average(hero, contents, contentShares, health)
 
         if fight.former ~= nil then
             fight = fight.former
-        elseif not fight.isPlayed and CanPlay(mostCount) then
+        elseif not fight.isPlayed and Spend('fights', mostCounts) then
             PlayThrough(fight, creeps)
         end
 
@@ -236,21 +247,31 @@ end
 -- What A Hero Earns
 -----------------------------------------------------------------------------
 
--- Returns How Long A Hero Walks To A Position, In Milliseconds
-local function GetWayDuration(hero, name, position)
+-- Returns How Far A Hero Has To Walk To A Position, Whose Name Tells It Apart From Others; If This Frame Has Measured Enough Ways Already, That Is No More Than An Estimate
+local function GetWayLength(hero, name, position, counts)
     local uniqueID, heroPosition = hero:GetUniqueID(), hero:GetPosition()
 
     ways[uniqueID] = ways[uniqueID] or {}
 
     local way = ways[uniqueID][name]
+    local movedDistance = way ~= nil and Vector3.Distance2D(way.from, heroPosition) + Vector3.Distance2D(way.to, position) or huge
 
-    -- Looking For A Long Way Takes Time
-    if way == nil or Vector3.Distance2D(way.from, heroPosition) > wayTolerance or Vector3.Distance2D(way.to, position) > wayTolerance then
-        way = { from = heroPosition, to = position, length = HoN.GetPathLength(heroPosition, position) or Vector3.Distance2D(heroPosition, position) }
+    if movedDistance > wayTolerance and Spend('ways', counts) then
+        way, movedDistance = { from = heroPosition, to = position, length = HoN.GetPathLength(heroPosition, position) or Vector3.Distance2D(heroPosition, position) }, 0
         ways[uniqueID][name] = way
     end
 
-    return way.length / GetFighter(hero).description.speed * 1000
+    if way == nil then
+        return usualDetour * Vector3.Distance2D(heroPosition, position)
+    end
+
+    -- The Hero Could Walk Back To Where It Was
+    return way.length + (movedDistance > wayTolerance and movedDistance or 0)
+end
+
+-- Returns How Long A Hero Walks To A Position, In Milliseconds
+local function GetWayDuration(hero, name, position)
+    return GetWayLength(hero, name, position, mostCounts) / GetFighter(hero).description.speed * 1000
 end
 
 -- Notes The Creeps Of The Enemy On The Lanes That The Team Has Seen For The First Time Since The Last Look
@@ -457,7 +478,7 @@ local function CountAllies(hero, place)
 end
 
 -- Returns The "gold" And The "experience" That A Hero Gets In The Next So Many Seconds If It Goes Now To A Place, Which Is The Name Of A Lane Or One Of The Camps, Or Nothing For A Dead Hero And For A Lane That There Is Not
--- "isGuessed" Is TRUE If The Hero Would Fight Creeps That Nobody Has Seen Yet; What Nobody In The Team Has Ever Seen Counts Nothing
+-- "isGuessed" Is TRUE If The Hero Would Fight Creeps That Nobody Has Seen Yet; A Fight That "GetClearing" Does Not Know Yet Brings Nothing, And Where Nobody Has Measured The Way Yet, An Estimate Of It Counts
 -- Without "allyCount", All Heroes Share Who Are There Now, Or Whose Lane It Is; In A Camp, The Hero Still Has To Win The Fight By Itself
 function income.GetEarnings(hero, place, seconds, allyCount)
     local count = 1 + (allyCount or CountAllies(hero, place))
@@ -475,25 +496,47 @@ end
 -- The Work Of A Frame
 -----------------------------------------------------------------------------
 
--- Plays Through A Fight For One Of The Bots, If Something Has Changed Since The Last One, So That Hardly Anybody Who Asks Has To Wait For It
-local function PlayAhead()
-    local uniqueIDs, heroes = {}, {}
+-- Returns The Heroes Of The Bots That Are Alive, In The Same Order Each Time
+local function FindHeroes()
+    local heroes = {}
 
-    for uniqueID, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
+    for _, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
         if hero:IsBotControlled() and hero:IsAlive() then
-            table.insert(uniqueIDs, uniqueID)
-            heroes[uniqueID] = hero
+            table.insert(heroes, hero)
         end
     end
 
-    table.sort(uniqueIDs)
+    table.sort(heroes, function(first, second) return first:GetUniqueID() < second:GetUniqueID() end)
 
+    return heroes
+end
+
+-- Measures The Ways Of The Bots Again That Somebody Has Asked For, As Far As The Heroes Have Moved Since
+local function MeasureAhead(heroes)
+    local list, lanes = camps.GetList(), map.GetLanes()
+    local count = #list + #lanes
+
+    for _ = 1, count > 0 and #heroes > 0 and lookingCount or 0 do
+        measuringPlace = measuringPlace % (#heroes * count) + 1
+
+        local hero, index = heroes[floor((measuringPlace - 1) / count) + 1], (measuringPlace - 1) % count + 1
+        local name = list[index] or lanes[index - #list]
+        local position = list[index] ~= nil and name.position or map.GetCreepMeeting(name)
+
+        if position ~= nil and ways[hero:GetUniqueID()] ~= nil and ways[hero:GetUniqueID()][name] ~= nil then
+            GetWayLength(hero, name, position, aheadCounts)
+        end
+    end
+end
+
+-- Plays Through A Fight For One Of The Bots, If Something Has Changed Since The Last One, So That Hardly Anybody Who Asks Has To Wait For It
+local function PlayAhead(heroes)
     local list = camps.GetList()
 
-    for _ = 1, #uniqueIDs > 0 and #list > 0 and lookingCount or 0 do
-        playingPlace = playingPlace % (#uniqueIDs * #list) + 1
+    for _ = 1, #heroes > 0 and #list > 0 and lookingCount or 0 do
+        playingPlace = playingPlace % (#heroes * #list) + 1
 
-        local hero = heroes[uniqueIDs[floor((playingPlace - 1) / #list) + 1]]
+        local hero = heroes[floor((playingPlace - 1) / #list) + 1]
         local camp = list[(playingPlace - 1) % #list + 1]
 
         -- Whoever Is There Now Comes First
@@ -502,7 +545,7 @@ local function PlayAhead()
                 local fight = GetFight(hero, creeps)
 
                 if not fight.isPlayed then
-                    if not CanPlay(aheadCount) then
+                    if not Spend('fights', aheadCounts) then
                         -- The Next Frame Goes On With This Camp
                         playingPlace = playingPlace - 1
 
@@ -525,7 +568,10 @@ function income.Update()
 
         -- Reading A Definition Takes About As Long As A Fight
         if not camps.ReadNext() then
-            PlayAhead()
+            local heroes = FindHeroes()
+
+            MeasureAhead(heroes)
+            PlayAhead(heroes)
         end
     end
 end

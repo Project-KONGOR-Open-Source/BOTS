@@ -1102,7 +1102,53 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
     end)
 
     Expect('whether the brain has said that it does not know yet', unknownCount > 0, true)
-    Expect('whether a frame played through ' .. mostPlays .. ' times', mostPlays > 0 and mostPlays <= 6, true)
+    Expect('whether a frame played through ' .. mostPlays .. ' times', mostPlays > 0 and mostPlays <= 4, true)
+end
+
+function checks.Ways_Are_Measured_A_Few_At_A_Time()
+    ClearMap()
+
+    local hero = ResetHeroes { position = arena }
+    local income, GetPathLength = GetIncome(), HoN.GetPathLength
+    local measuredCount = 0
+
+    -- Returns How Many Ways The Brain Measures Because Somebody Asks For Every Camp
+    local function CountWays()
+        measuredCount = 0
+
+        for _, camp in ipairs(income.GetCamps()) do
+            income.GetEarnings(hero, camp, 120, 0)
+        end
+
+        return measuredCount
+    end
+
+    Replace(HoN, 'GetPathLength', function(...)
+        measuredCount = measuredCount + 1
+
+        return GetPathLength(...)
+    end)
+
+    WaitFor('every way to be known', 20, function() return CountWays() == 0 end)
+    WaitForLooks()
+    PutAt(object, object.map.GetLanePosition(object.map.GetLanes()[1], 0))
+    coroutine.yield()
+
+    local mostCount = CountWays()
+
+    Expect('whether somebody has to measure when a hero is somewhere else', mostCount > 0, true)
+
+    WaitFor('every way to be measured again', 20, function()
+        coroutine.yield()
+
+        local count = CountWays()
+
+        mostCount = math.max(mostCount, count)
+
+        return count == 0
+    end)
+
+    Expect('whether a frame measured no more than a few ways, and not ' .. mostCount, mostCount <= 4, true)
 end
 
 function checks.Hero_That_Has_Got_Weaker_Is_Never_Told_What_It_Could_Do_Before()
