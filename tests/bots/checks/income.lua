@@ -1181,6 +1181,8 @@ function checks.Group_That_Came_Last_Does_Not_Count_Among_Those_That_Can_Be_Ther
         Replace(camp, 'version', camp.version + 1)
 
         -- The Team Has Seen The First Group, And Nobody Has Seen What Came After It
+        Replace(camp, 'creeps', {})
+        Replace(camp, 'arrivals', {})
         Replace(camp, 'shares', income.camps.GetNextShares(camp, { 1, 0, 0 }))
         Replace(camp, 'isGuessed', true)
         Replace(camp, 'isEmpty', false)
