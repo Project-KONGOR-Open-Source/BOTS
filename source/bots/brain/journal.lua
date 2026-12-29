@@ -1,4 +1,5 @@
 -- Why The Bot Does What It Does, Written Down For Whoever Looks Into The Match Later: Each Decision With Its Reasons, And The Last Seconds Before Something Went Otherwise Than Planned
+-- The Readme Lists Everything That Is Written Here, And Says What Has To Be Done For Something New
 -- The Brain Only Tells The Journal, And Never Asks It Anything; The Journal Never Asks The Brain For Anything That Changes What The Bot Does Next, Such As A Random Number
 
 local object = getfenv(0).object
@@ -175,6 +176,12 @@ local function EndDecision(subject)
 
         decision.choice = nil
     end
+end
+
+-- Ends Everything That Was Decided, So That The Bot Tells Whatever It Decides From Now On, As A Scene Needs It That Is About To Begin
+function journal.EndDecisions()
+    TellSettled(HoN.GetGameTime(), true)
+    decisions = {}
 end
 
 -- Returns Which Errors The Level Of The Bot Makes It Commit At A Creep, If Any: How Many Milliseconds Late Its Swing Begins, By How Many Percent Its Damage Is Higher Than It Takes It To Be, And By How Many Percent It Takes The Worth Of The Creep For Too High

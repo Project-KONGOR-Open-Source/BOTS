@@ -40,9 +40,11 @@ end
 
 -- Returns The First Line In Which A Bot Means To Take A Creep
 local function FindTaking(Read)
-    for _, text in ipairs(Read('creep')) do
+    local texts, times = Read('creep')
+
+    for index, text in ipairs(texts) do
         if text:find('^creep take#') then
-            return text
+            return text, times[index]
         end
     end
 end
@@ -319,15 +321,21 @@ end
 function checks.Creeps_That_Come_Later_Are_Told_Apart_From_Those_Left_Out()
     local hero = SendToArena(object)
     local Read, NotePlan = FollowLog(object), object.journal.NotePlan
-    local plan, planTime
+    local creeps, creepIDs
+    local plans = {}
 
     Replace(object.brain, 'Act', DoNothing)
-    -- The Plan Behind The First Line
-    Replace(object.journal, 'NotePlan', function(...)
-        NotePlan(...)
+    Replace(object.journal, 'NotePlan', function(plan, ...)
+        NotePlan(plan, ...)
 
-        if plan == nil and FindTaking(Read) ~= nil then
-            plan, planTime = ..., HoN.GetGameTime()
+        if creeps ~= nil and plan[1] ~= nil then
+            local landings = {}
+
+            for index, swing in ipairs(plan) do
+                landings[index] = swing.landingTime - HoN.GetGameTime()
+            end
+
+            plans[HoN.GetMatchTime()] = { landings = landings, health = math.floor(creeps[3]:GetHealth() + 0.5) }
         end
     end)
 
@@ -343,30 +351,33 @@ function checks.Creeps_That_Come_Later_Are_Told_Apart_From_Those_Left_Out()
 
     Replace(object.farming, 'Plan', function() return {} end)
 
-    local creeps, creepIDs = SpawnCreeps(descriptions)
+    creeps, creepIDs = SpawnCreeps(descriptions)
 
     for index, share in ipairs { 0.7, 0.7, 3.5 } do
         LowerHealth(creeps[index], creepIDs[index], object.attack.GetDamage(hero, creeps[index]) * share)
     end
 
     object.farming.Plan = LookAround
-    WaitFor('the plan', 5, function() return plan ~= nil end)
+    WaitFor('the line about the plan', 5, function() return FindTaking(Read) end)
 
+    -- After Many Changes, The Journal Holds A Line Back, Which Then Still Tells What The Bot Went By When It Made The Plan
+    local text, time = FindTaking(Read)
+    local plan = plans[time - (GetValue(text, 'held') or 0)]
     local rows = {}
 
-    for typeName, health, landing in GetValue(FindTaking(Read), 'creeps'):gmatch('([%w_]+),(%d+),%d+,%d+,%d+,?(%d*)') do
+    for typeName, health, landing in GetValue(text, 'creeps'):gmatch('([%w_]+),(%d+),%d+,%d+,%d+,?(%d*)') do
         table.insert(rows, { typeName = typeName, health = tonumber(health), landing = tonumber(landing) })
     end
 
     Expect('the creeps in the line', #rows, 3)
-    Expect('the swings of the plan', #plan, 2)
+    Expect('the swings of the plan', #plan.landings, 2)
 
     for index = 1, 2 do
-        Expect('when hit ' .. index .. ' lands', rows[index].landing, plan[index].landingTime - planTime)
+        Expect('when hit ' .. index .. ' lands', rows[index].landing, plan.landings[index])
     end
 
     Expect('when the creep is hit that is left out', rows[3].landing, nil)
-    Expect('the health of the creep that is left out', rows[3].health, math.floor(creeps[3]:GetHealth() + 0.5))
+    Expect('the health of the creep that is left out', rows[3].health, plan.health)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5

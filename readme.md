@@ -85,7 +85,7 @@ Stop a run with Ctrl+C, which ends its match servers too, and keeps the report o
 
 ### The Gold Standard
 
-Bots with the new brain have to take nearly every creep of a lane at the highest level. `tests/bots/gold_standard.psd1` holds how many, and which bots play against each other to show it. This tool plays these matches and counts the creeps:
+Bots with the new brain have to take nearly every creep of a lane at the highest level. `tests/gold_standard.psd1` holds how many, and which bots play against each other to show it. This tool plays these matches and counts the creeps:
 
 ```powershell
 # In The Context Of The Repository Root
@@ -104,7 +104,7 @@ The smallest number of matches, which is also the default, shows soon whether a 
 - **`-Parallel`** and **`-ReportPath`** work as in the tool above, but each match has a folder with a report of its own. **`-StartPort`** does too, but every match has two ports of its own, whether or not it runs at the same time as another.
 - **`-CountPath`** plays nothing, and counts the matches again whose reports are in a folder. To count several runs together, move their folders into one. Every folder in it, apart from those named `servers`, has to hold the report of a match, or other folders that do.
 
-It copies the scripts and the bots in `tests/bots/definitions/` to the match server, and takes the copy away again, as the tool in the next section does.
+It copies the scripts and the bots in `tests/definitions/` to the match server, and takes the copy away again, as the tool in the next section does.
 
 ## Checking The New Brain
 
@@ -124,11 +124,11 @@ It copies the scripts and the checks to the match server, prints `PASS` or `FAIL
 - **`-TimeLimitSeconds`** ends a match that takes longer, by the clock of the computer. A check that has not reported by then has failed.
 - **`-ScenePath`** plays a scene of a match again instead of the checks, as often as **`-PlayCount`** says. See [Playing A Moment Again](#playing-a-moment-again).
 
-The checks' bots can play whole matches too, but they cannot fight yet, so no release contains them. Add `-IncludeTests` when you copy the scripts, and name the bots in `tests/bots/definitions/` in a line-up.
+The checks' bots can play whole matches too, but they cannot fight yet, so no release contains them. Add `-IncludeTests` when you copy the scripts, and name the bots in `tests/definitions/` in a line-up.
 
 ### Adding A Check
 
-A check is a function in one of the files in `tests/bots/checks/`, or in a new one that starts in the same way. It passes when it returns, and fails when it raises an error. This is a whole file with one check:
+A check is a function in one of the files in `tests/checks/`, or in a new one that starts in the same way. It passes when it returns, and fails when it raises an error. This is a whole file with one check:
 
 ```lua
 -- Checks Of How A Hero Walks
@@ -180,9 +180,11 @@ Some checks read files instead of playing a match. They run before all other che
 - **`No_Other_File_Reads_The_Journal`** fails when a file of the brain does more with the journal than to tell it something, so that no bot goes by what is written down about it.
 - **`No_Other_File_Gives_An_Order`** fails when a file of the brain other than `orders.lua` gives the hero an order itself, so that whoever waits for an order to be carried out can tell whether another has come since.
 - **`Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings`** fails when a file of the brain mentions `Testing`, `Cmd`, `Exec`, or `Cvar`, with which a script could change the match or the match server, as no player can.
-- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a match otherwise than the files in `tests/bots/explanations/` do.
+- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a match otherwise than the files in `tests/explanations/` do.
+- **`Log_Is_Written_And_Read_As_Described`** fails when the brain writes a line or a field that [the list of them](#what-the-lines-of-the-log-hold) lacks, when the tools read such a field, when a field of the list is written by nobody, and when the tools do not know what a line of the list is about, or what the values of its fields are called.
+- **`One_Entry_Makes_A_Subject_Known_Everywhere`** fails when [adding a subject](#having-the-bots-tell-something-new) takes more in the tools than one entry in their table. It adds an entry for the subject and one for the kind of mistake in the logs named `invented`, and looks for them in the story, in the summary, and in the scenes.
 
-The logs named `match` in that folder come from a real match. The logs named `written` are written by hand, for the sentences that no line of that match leads to, and so are those named `damaged`, which hold what a log should not. The files beside them say what the tool has to tell about each log:
+The logs named `match` in that folder come from a real match. The logs named `written` are written by hand, for the sentences that no line of that match leads to, and so are those named `damaged`, which hold what a log should not, and those named `invented`, which have a subject, a kind of mistake, and reasons that neither a bot nor the tool knows. The files beside them say what the tool has to tell about each log:
 
 | File                             | What The Tool Has To Tell |
 |:---------------------------------|:--|
@@ -217,7 +219,7 @@ A bot plans several hits at once, and takes the order that brings the most in al
 
 A bot often gives up a creep before somebody else takes it. The tool then tells what the bot had found against the creep at that moment: that its own hit would come too late, that the creep would not get weak enough, that it would cost more than it brings, that the hero could not attack, or that another creep was the better choice.
 
-The tool also tells when a hero was stunned, silenced, disarmed, or immobilised, and for how long, and repeats this at a death that comes soon afterwards. If the hero had decided to go home, but was stunned or immobilised, the tool says for how much of the time until its death it could move at all. When a log lacks a reason, as an older one can, the tool says that the log does not tell it.
+The tool also tells when a hero was stunned, silenced, disarmed, or immobilised, and for how long, and repeats this at a death that comes soon afterwards. If the hero had decided to go home, but was stunned or immobilised, the tool says for how much of the time until its death it could move at all. When a log lacks a reason, as an older one can, the tool says that the log does not tell it. When a log has a subject or a reason that the tool does not know, as one of another bot can, the tool calls it by its name in the log, and puts nothing else in its place.
 
 The bots compare everything they could do by its worth in gold. A creep is worth the gold and the experience that it gives, and health, a walk, and a death cost what the bot could have earned otherwise. So these figures say what a bot expected, and not what it got.
 
@@ -240,7 +242,7 @@ pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -Scene 3:39 -S
 pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder> -ScenePath scene.lua
 ```
 
-A bot shows only the seconds before a mistake, so a scene is possible only for those. If there is none for a time, the tool names the times for which there is one. A scene can only be played for a hero that one of the bots in `tests/bots/definitions/` plays. As when it runs the checks, `Test-Bots.ps1` takes away a copy of the scripts that was on the match server before.
+A bot shows only the seconds before a mistake, so a scene is possible only for those. If there is none for a time, the tool names the times for which there is one. A scene can only be played for a hero that one of the bots in `tests/definitions/` plays. As when it runs the checks, `Test-Bots.ps1` takes away a copy of the scripts that was on the match server before.
 
 A scene is a script like any other, and the match server runs whatever is in it. So read a scene that somebody else gives you before you play it.
 
@@ -248,7 +250,128 @@ A scene puts back the place, the health, the level, and the target of everybody 
 
 The same brain can also decide the same scene differently from one time to the next, since the blows of the creeps never fall in quite the same way. One difference therefore proves nothing. Play the scene with the unchanged brain first, then with your change, and compare how often each decision was made. If the unchanged brain is of two minds already, raise `-PlayCount`, or choose another moment.
 
-A scene can become a check. Choose one that the brain decides in the same way every time, and play it some dozens of times to be sure. Put the file into `tests/bots/scenes/`, and write a check like `Scene_Is_Decided_As_In_Its_Match`, which says what the bot has to decide there.
+A scene can become a check. Choose one that the brain decides in the same way every time, and play it some dozens of times to be sure. Put the file into `tests/scenes/`, and write a check like `Scene_Is_Decided_As_In_Its_Match`, which says what the bot has to decide there.
+
+### Having The Bots Tell Something New
+
+1. Call `object.journal.Note(subject, choice, GetReasons)` in the brain where something is decided, or `object.journal.Tell(what, GetDetails)` where something has gone otherwise than planned. The call has to stand on a line of its own. Choices that you name yourself have to stand in it, or in a variable that the same function fills before it, because `Test-Bots.ps1` looks for them there. The function that you give it returns the fields of the line as one text, and gets whatever stands behind it in the call.
+2. Describe the line in [the list below](#what-the-lines-of-the-log-hold), with its choices, and with each of its fields.
+3. Name the values of a field that has several in `$valueNames`, in `scripts/Match-Logs.psm1`.
+4. Add the subject to the table `$subjects`, in `scripts/Match-Story.psm1`: how it is told, how long it lasts, what a death or a lost creep is blamed on meanwhile, and what a scene shows of it. If a death can be blamed on it, the choices that you name yourself have to stand in `Choices`. For something that has gone otherwise than planned, add the kind of mistake, such as `mistake death`: how it is told, and what a summary counts about it. A lost creep is blamed on a subject only if the brain also writes the word for it into the fields `plan` and `dropped`, which `GetIntention` and `FollowPlan` in `source/bots/brain/journal.lua` choose.
+5. Add such lines to a log in `tests/explanations/`, and write into the files beside it what the tool has to tell about them.
+
+A new choice about a subject that the bots tell already has to stand in the list as well, and in `Choices`, if the subject has that. `Test-Bots.ps1` reports a choice that is missing there.
+
+The table does not serve the lines of a team's brain yet, so the tool tells those as they stand in the log.
+
+If a bot fetched runes, it could tell so like this:
+
+```lua
+local function DescribeRune(distance, opponent, opponentDistance)
+    return 'distance:' .. distance .. ' opponent:' .. opponent .. ',' .. opponentDistance
+end
+
+object.journal.Note('rune', 'fetch', DescribeRune, 900, 'Hero_Magmar', 1200)
+```
+
+The match server then writes the line below. The journal adds the health of the hero by itself, and the enemies that the bot knows of:
+
+```
+DECISION time:120000 player:0 hero:"Hero_Frosty" rune fetch distance:900 opponent:Hero_Magmar,1200 health:600/600
+```
+
+The list gets the subject `rune` with the choice `fetch`, and with the fields `distance:<distance>` and `opponent:<type>,<distance>`, `$valueNames` gets `'opponent' = 'Type', 'Distance'`, and `$subjects` gets this entry:
+
+```powershell
+rune = @{
+    Tell  = {
+        param($Match, $Decision)
+
+        $opponent = Get-Row -Text $Decision.Text -Name 'opponent'
+
+        "wants to fetch a rune $(Get-Field -Text $Decision.Text -Name 'distance') units away, before $(Get-UnitName -Match $Match -Type $opponent.Type), who has $($opponent.Distance) units to go."
+    }
+
+    Holds = { param($Decision, $Time) $Decision.Time -ge $Time - 10000 }
+    Scene = 'Told'
+}
+```
+
+### What The Lines Of The Log Hold
+
+The match server begins each line with `DECISION time:<time> player:<number> hero:"<type>"`, or with `DECISION time:<time> team:<number>` for the brain of a team. What follows is what the bot wrote: what the line is about, such as `creep`, what the bot has chosen, and its reasons as fields. The list below has all of them, with the fields of a line in the order in which they stand there. `Test-Bots.ps1` compares it with what the brain writes and with what the tools read, so describe here whatever you add.
+
+A field has a name, a colon, and its values, of which the list has the names in angle brackets. Where it has `;…`, any number of the same can follow. A field that has nothing to tell is left out, and so are its last values, while a value that is missing in the middle leaves its comma. Times are in milliseconds, places and distances in game units, and gains, losses, costs, and all that something is worth in gold, where `death` is more than any amount, and `-death` less than any. A type is a name in the game's files, and a unit is the number by which the game, or a picture, knows it.
+
+- **Before the reasons of a decision**, if the bot had been changing its mind, and wrote only what came of it:
+  - `held:<time>`: for how long it had held its choice by the time of the line
+  - `changes:<count>`: how many choices came just before this one, and are told by no line
+  - `within:<time>`: in how much time they came
+- **`creep`** is what the bot does with the creeps: `take#<unit>` or `prepare#<unit>` with its next hit, `none` if it wants none of them, `unable` if it cannot attack, or `home` if it leaves them alone to go home.
+  - `creeps:<type>,<health>,<maximum>,<worth>,<loss>,<landing>;…`: the creeps that it means to hit, in their order, and then the best ones that it leaves out, with their health now and at most, what they bring, what they can cost, and in how much time the hit lands. The last value is `flying` for a creep that a shot is on its way to, and missing for one that the bot leaves out.
+  - `rival:<time>`: in how much time an enemy hero could take the first creep, if one could
+  - `errors:<delay>,<damage>,<worth>`: which errors the level of the bot has it make at the first creep, if any: by how much time it swings late, by how many percent its damage is higher than it believes, and by how many percent it takes the worth of the creep for too high
+  - `refused:<type>,<health>,<maximum>,<worth>,<loss>,<obstacle>;…`: for `none`, which creeps it has looked at, with what speaks against each: `flying` if a shot is on its way there already, `danger`, `late`, `strong`, or `unsure`. The field is `refused:none` if no creep gets weak enough soon.
+  - `by:<obstacle>`: for `unable`, what keeps it from attacking: `stunned`, `disarmed`, `immobilised`, or `unable` for anything else
+- **`place`** is where the hero goes or stays: `best`, `back` if only danger keeps it away from a better place, or `nowhere` if it would survive at none.
+  - `here:<gain>,<loss>,<kept>,<blocking cost>`: what its place brings, which is less than nothing far away from the creeps, and what it can cost, or `tower` at a tower that the bot does not see. The third value is `kept` if the hero is there or on its way already, and the last one is what it costs to be in the way of its own creeps.
+  - `here-damage:<type>,<damage>;…`: who can hurt the hero there how much, if anybody can
+  - `there:<gain>,<loss>,<kept>,<blocking cost>`: the same about the better place that it keeps away from, if there is one
+  - `there-damage:<type>,<damage>;…`: who can hurt the hero at that one
+- **`health`** is what the bot does for its health: nothing if it is `healthy`, `stay`, `use#<type>` with an item, `home`, or `flee` if it would die wherever it stays.
+  - `expected:<health>`: how much health it has once all shots in the air have landed, and its items have worked
+  - `pending:<health>`: how much of that its items still give, if they do
+  - `worth:<worth>`: what it is worth to go home, which is less than nothing if it is better to stay, and missing on a map without a well
+  - `item:<worth>,<healed>`: what it is worth to use the best item, and how much health that gives back, if it has one to use
+  - `weighed:no`: instead of all of these, if it has weighed nothing, as when it is healthy, or flees
+- **`way`** is how it goes home: `straight`, or `around` the danger.
+  - `cost:<loss>`: what the first part of the way can cost, or `unknown` if the bot has not weighed that, because every other way leads back
+- **`hindered`** is what has kept the hero from acting, told once it is over or has changed: `stunned`, `silenced`, `disarmed`, and `immobilised`, or several of them with commas in between.
+  - `held:<time>`: for how long it has
+- **`lane`** is the lane that the hero goes to, by its name on the map.
+- **`level`** is the level of the bot, with the largest errors that it brings.
+  - `late:<time>`: by how much time the bot acts late
+  - `damage:<percentage>`: by how much it is wrong about damage
+  - `distance:<distance>`: by how much it is wrong about a distance
+  - `judgement:<percentage>`: by how much it is wrong about what something is worth
+- **`items`** is what the hero carries, each as `<type>,<charges>` without the charges if it has none, with semicolons in between, or `nothing`.
+- **`heroes`** is always `named`, and tells what players call the heroes of the match.
+  - `<type>:"<name>"`: one of them, with a field for each
+- **`mistake creep#<unit>`** is a creep that the bot meant to take, and that somebody else took.
+  - `of:<type>`: what kind of creep it was
+  - `at:<x>,<y>`: where it died
+  - `worth:<worth>`: what it was worth
+  - `plan:<choice>`: what the bot meant to do when the creep died: `take` or `prepare` it with its next hit, hit it `later`, hit only an `other` one, hit `none`, or go `home`
+  - `hit:<progress>`: how far its hit had come: `none`, `begun`, or `flying`
+  - `dropped:<obstacle>`: why the bot had given the creep up before that, if it had: `home`, `other`, `stunned`, `disarmed`, `immobilised`, `unable`, `away`, `unknown`, `strong`, `danger`, `late`, or `unsure`
+  - `late:<time>`: in how much time from this line on the hit would have landed, which is less than nothing if it should have landed before
+  - `missing:<distance>`: how far the hero still had to walk, if it had to
+  - `hits:<count>`: how often it had hit the creep before, if it had
+  - `errors:<delay>,<damage>,<worth>`: as for `creep`
+- **`mistake death`** is the death of the hero.
+  - `hurt:<type>,<damage>;…`: who has hurt it how much since the last picture, if anybody has
+- **`pictures`** are the last seconds before a mistake, one picture for each second, the newest first, with a slash in front of each. Those that do not fit into a line go on in the next one.
+  - `names:<type>/<level>;…`: the units in all pictures of the line, with a plus in front of those of the own team, a minus in front of those of the enemy, and nothing in front of others. The level is missing if it is 1.
+  - `at:<time>`: the time of the picture
+  - `me:<x>,<y>,<health>,<maximum>,<level>`: where the hero is, and how it is
+  - `hurt:<type>,<damage>;…`: who has hurt it how much since the picture before, if anybody has
+  - `plan:<choice>,<unit>`: whether it means to `take` or to `prepare` a creep, and which unit of the picture that is, if it means to hit one
+  - `to:<x>,<y>`: the place that it has chosen, as seen from the hero, if it has chosen one
+  - `meeting:<x>,<y>`: where the creeps of its lane meet, as seen from the hero, if it has a lane
+  - `states:<name>,<remaining time>;…`: what works on the hero for a while, by its name in the game's files, if anything does
+  - `first:<unit>`: instead of all from `me` on, if the picture goes on here: the number of the next unit
+  - `units:<type>=<x>,<y>,<health>,<target>,<age>|…;…`: the units around the hero, which are numbered from 1 on. Those of a type stand together, behind its place in `names`, each with where it is as seen from the hero, its health, if the bot knows that, the number of its target, if it has one, where 0 is the hero, and how long ago it was seen, if it is not seen now.
+- **`scene`** is written by the check that plays a scene: `begins`, or `ends` with what was decided in the match of the scene, and what in the scene itself.
+  - `creep:<choice>,<unit>;<choice>,<unit>`: what the bot does with the creeps, and with which of them, by its number in the scene
+  - `distance:<distance>`: how far the two places are from each other, if the bot has chosen one both times
+  - `health:<choice>;<choice>`: what it does for its health
+  - `missing:<type>;…`: which units could not be put on the map, if any
+- **Behind the reasons of a decision**, if it has any, and behind a mistake, except for most of the lost creeps. Lines about `hindered`, `pictures`, and `scene` have none of these:
+  - `health:<current>/<maximum>`: the health of the hero
+  - `enemies:<type>,<distance>,<health>,<age>;…`: the enemy heroes that the bot sees or remembers, if any, with how far away they are, their health, and how long ago each was seen, if it is not seen now
+- **`DECISION_CUT`** stands in front of a line instead of `DECISION` if the line was too long for the log, so that its end is missing.
+- **`DECISIONS_LEFT_OUT`** stands there if the match server had no room for some lines before this one.
+  - `count:<count>`: how many lines are missing
 
 ## Adding Or Improving A Hero
 
@@ -266,10 +389,8 @@ Pull requests to this repository are welcome. [`agents.md`](agents.md) holds the
 ```
 scripts/    The tools for trying the bots on a match server, for measuring how well they play, for checking the new brain, and for finding out why a bot did something
 source/     What ships with the game, laid out as in the game's resources: the bots, and their string tables
-tests/      The checks of the new brain, the bots they play with, and the gold standard, laid out like "source"
+tests/      The checks of the new brain, the bots they play with, and the gold standard; on a match server, they go into the same folder as "source/bots"
 ```
-
-`.pull-requests-backup/` keeps pull requests of the original repository, as saved web pages.
 
 ## Credits
 

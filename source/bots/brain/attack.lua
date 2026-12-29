@@ -369,6 +369,11 @@ function attack.GetNoticingRanges(unit)
     return unitAttack.aggroRange, unitAttack.proximityRange
 end
 
+-- Returns Whether A Unit In Sight Can Attack Anybody At This Moment; One That Sleeps, Like The Creeps Of The Jungle At Night, Neither Reaches Nor Notices Anybody, Whatever Its Definition Says
+function attack.CanStrike(unit)
+    return not unit:IsStunned() and not unit:IsDisarmed() and unit:GetAttackRange() > 0
+end
+
 -- Returns Whether A Unit Is One Of The Creeps Of A Lane That Shoot, Of Which Siege Creeps Are None
 function attack.IsRangedLaneCreep(unit)
     local unitAttack = GetUnitAttack(unit)

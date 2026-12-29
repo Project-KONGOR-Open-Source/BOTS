@@ -25,6 +25,9 @@ local lookingInterval = 2
 
 sight.lookingInterval = lookingInterval
 
+-- How Long A Creep Of The Jungle That Is Ready For Its Next Swing Can Name No Target Before It Goes On With The One It Had, In Milliseconds, With The Time Between Two Looks
+local hesitatingTime = 450
+
 -- How Often The Bot Looks How Strong A Unit Is That No Player Controls, In Milliseconds
 local readingInterval = 400
 
@@ -108,6 +111,13 @@ local function ReadStrength(actor, team)
     actor.damages = {}
 end
 
+-- Returns Whether A Creep Of The Jungle That Names No Target Has Only Not Chosen Its Last One Again Yet
+local function IsHesitating(actor, time)
+    local target = actor.targetUnit
+
+    return actor.isCreep and not actor.isOfLane and target ~= nil and time - actor.busyTime <= hesitatingTime and target:IsValid() and target:IsAlive() ~= false
+end
+
 -- Notes How A Unit Is At Present, And Returns Whether The Bot Can Tell
 local function LookAt(actor, time)
     local unit = actor.unit
@@ -139,7 +149,7 @@ local function LookAt(actor, time)
     -- Whoever Dashes Or Is Pushed Moves Faster Than It Walks
     actor.longestStride = max(actor.stride, sqrt(actor.movementX * actor.movementX + actor.movementY * actor.movementY))
     actor.health = unit:GetHealth()
-    actor.canStrike = not unit:IsStunned() and not unit:IsDisarmed()
+    actor.canStrike = object.attack.CanStrike(unit)
 
     local readyTime, turningSteps = timing.readyTime, nil
 
@@ -170,8 +180,12 @@ local function LookAt(actor, time)
     actor.struckAge = hasStruckUnseen and 1 or hasStruck and max(0, min(gap - 1, gap - 1 - actor.hitStep)) or 0
     actor.struckUnit = hasStruckUnseen and targetUnit or hasStruck and actor.targetUnit or nil
 
+    if targetUnit ~= nil or readyTime ~= nil then
+        actor.busyTime = time
+    end
+
     -- Between Two Swings A Unit May Name No Target, But Goes On With The One It Had If It Goes On At All
-    if targetUnit ~= actor.targetUnit and (targetUnit ~= nil or readyTime == nil) then
+    if targetUnit ~= actor.targetUnit and (targetUnit ~= nil or readyTime == nil and not IsHesitating(actor, time)) then
         actor.targetUnit, actor.nextUnit = targetUnit, nil
     end
 
@@ -670,20 +684,36 @@ function sight.FindAllEnemies(scene)
     end
 end
 
+-- Returns Whether A Unit Is A Creep Of The Jungle That Aims At Nobody
+local function IsBystander(actor)
+    return actor.team == neutralTeam and actor.targetUnit == nil
+end
+
+-- Notes How Hard An Enemy Hits The Hero As Soon As It Is Seen, Since Nobody Can Tell Any More Once It Is Out Of Sight
+local function NoteStrength(scene, actor, heroActor)
+    if actor.highestDamage == nil and actor.time == scene.time and heroActor ~= nil and not actor.isOwn and actor.canStrike then
+        sight.GetHit(actor, heroActor)
+    end
+end
+
 -- Looks At Everybody Who Can Take Part In The Fights Around A Place
 local function LookAround(shared, centre, radius)
     local time = HoN.GetGameTime()
-    local scene = { time = time, x = centre.x, y = centre.y, radius = radius, actors = {}, byUnit = {}, enemies = {}, courses = {} }
+    local scene = { time = time, x = centre.x, y = centre.y, radius = radius, actors = {}, bystanders = {}, byUnit = {}, enemies = {}, courses = {} }
     local known = shared.actors
 
     for _, unit in pairs(HoN.GetUnitsInRadius(centre, radius, units + buildings + heroes + alive)) do
         if unit:GetCanAttack() then
             local actor = GetActor(known, unit)
 
-            -- Creeps Of The Jungle Do Nothing Until They Are Attacked
-            if (actor.time == time or LookAt(actor, time)) and (actor.team ~= neutralTeam or actor.targetUnit ~= nil) then
-                table.insert(scene.actors, actor)
-                scene.byUnit[unit] = actor
+            if actor.time == time or LookAt(actor, time) then
+                -- Creeps Of The Jungle Attack Whoever Comes Near Them, But Take No Part In The Fights Of Others Until They Aim At Somebody
+                if IsBystander(actor) then
+                    table.insert(scene.bystanders, actor)
+                else
+                    table.insert(scene.actors, actor)
+                    scene.byUnit[unit] = actor
+                end
             end
         end
     end
@@ -692,11 +722,22 @@ local function LookAround(shared, centre, radius)
         if actor.time ~= time then
             if actor.time == nil or time - actor.time > horizon or not actor.unit:IsValid() then
                 known[uniqueID] = nil
+            elseif IsBystander(actor) then
+                -- A Camp Is Still There When The Trees Hide It
+                if actor.unit:GetHealth() == nil and actor.unit:IsAlive() ~= false then
+                    table.insert(scene.bystanders, actor)
+                end
             elseif actor.unit:IsAlive() ~= false and scene.byUnit[actor.targetUnit] ~= nil and Remember(actor, time) then
                 table.insert(scene.actors, actor)
                 scene.byUnit[actor.unit] = actor
             end
         end
+    end
+
+    local heroActor = scene.byUnit[object:GetHeroUnit()]
+
+    for _, actor in ipairs(scene.bystanders) do
+        NoteStrength(scene, actor, heroActor)
     end
 
     for _, actor in ipairs(scene.actors) do
@@ -705,6 +746,8 @@ local function LookAround(shared, centre, radius)
         -- What A Hit Does Can Be Told Only Before The Unit Dies Or Goes Out Of Sight, But Its Projectile May Land Later
         if target ~= nil and target.isCreep then
             sight.GetHit(actor, target)
+        elseif target ~= nil then
+            NoteStrength(scene, actor, heroActor)
         end
 
         -- What Is In The Air Lands, Whatever Happens To Whoever Has Launched It

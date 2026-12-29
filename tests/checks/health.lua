@@ -9,6 +9,9 @@ local WaitForLook, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checki
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, alive = 0x01, 0x02, 0x20
 
+-- Open Ground With Room On Both Sides Of The Way Home
+local clearing = Vector3.Create(7600, 4500)
+
 -- Clears The Map For This Bot, Whose Hero Begins Somewhere With These Items And No Others, And Has All Other Heroes Stay In Their Bases; Returns The Hero And The Number By Which "Testing" Knows It
 local function PutHero(position, itemNames)
     ClearMap()
@@ -23,6 +26,109 @@ local function GetWell()
             return building
         end
     end
+end
+
+-- Has The Hero Go Home With Little Health, And Fails If Anybody Hits It On Its Way
+local function WalkHome(hero, heroID)
+    local well = GetWell():GetPosition()
+
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
+
+    local health = hero:GetHealth()
+
+    WaitFor('the hero to come home', 60, function()
+        if hero:GetHealth() < health - 1 then
+            error('the hero is hit on its way home')
+        end
+
+        health = hero:GetHealth()
+
+        return Vector3.Distance2D(hero:GetPosition(), well) < 600
+    end)
+end
+
+-- Puts Creeps Of The Enemy Across The Way From The Clearing To The Own Home, Which Go For Whoever Comes Near Enough, Since Every Walk Leads Around Those That Only Stand There Anyway; Returns The Numbers By Which "Testing" Knows Them
+local function BarTheWay()
+    local barrier = Vector3.Create(6750, 4300)
+    local enemy = GetBots(GetEnemyTeam())[1]
+    local typeName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee'
+    local creeps, creepIDs = {}, {}
+
+    -- A Hero With Little Health Gets Around No Wider Row Unhurt
+    for index = 1, 3 do
+        creepIDs[index] = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), barrier.x, barrier.y + index * 130 - 260)
+        Testing.SetEntityOwner(creepIDs[index], enemy:GetPlayerID())
+    end
+
+    -- Trees Can Hide Some Of Them
+    WaitFor('the creeps to come into sight', 5, function()
+        creeps = HoN.GetUnitsInRadius(barrier, 500, units + alive)
+
+        local count = 0
+
+        for _ in pairs(creeps) do
+            count = count + 1
+        end
+
+        return count > #creepIDs / 2
+    end)
+
+    -- Creeps Attack Whoever Comes Near By Themselves Only When They Attack Their Way To A Place, As Those Of A Lane Do
+    for _, creep in pairs(creeps) do
+        enemy:OrderPosition(creep, 'Attack', creep:GetPosition())
+    end
+
+    coroutine.yield()
+
+    for _, creepID in ipairs(creepIDs) do
+        Testing.SetEntityOwner(creepID, -1)
+    end
+
+    return creepIDs
+end
+
+-- Has The Team See A Unit At A Place For Hardly Longer Than One Look, Or Than Until It Aims At A Victim If It Has One, Which Ends Before Any Bot Weighs Its Dangers, And Returns What The Bot Remembers Of It
+local function ShowForAMoment(unitID, place, victimID)
+    local bots, updates = GetBots(object:GetTeam()), {}
+    local hidden = arena + Vector3.Create(0, 300)
+
+    local function FindActor()
+        for _, actor in ipairs(object.forecast.GetScene()[victimID == nil and 'bystanders' or 'actors']) do
+            if not actor.isPlayers and (victimID == nil or actor.targetUnit ~= nil) and Vector3.Distance2D(Vector3.Create(actor.startX, actor.startY), place) < 50 then
+                return actor
+            end
+        end
+    end
+
+    for _, bot in ipairs(bots) do
+        updates[bot] = bot.positioning.Update
+        Replace(bot.positioning, 'Update', function() end)
+    end
+
+    coroutine.yield()
+    Testing.SetPosition(unitID, place.x, place.y)
+
+    local actor = WaitFor('the team to see the unit', 2, function()
+        -- A Unit Forgets An Order To Attack Somebody Whom It Does Not See Yet
+        if victimID ~= nil then
+            Testing.OrderAttack(unitID, victimID)
+        end
+
+        return FindActor()
+    end)
+
+    Testing.SetPosition(unitID, hidden.x, hidden.y)
+    WaitFor('the unit to go out of sight', 1, function() return actor.unit:GetHealth() == nil end)
+    coroutine.yield()
+
+    for _, bot in ipairs(bots) do
+        bot.positioning.Update = updates[bot]
+    end
+
+    WaitForLook(object)
+    Expect('whether the team still knows of the unit', FindActor(), actor)
+
+    return actor
 end
 
 -- Returns Where The Tower Of The Enemy On The Middle Lane Stands That Is The Nearest To A Place
@@ -676,14 +782,12 @@ local function ChaseHero(place, tower, health)
 
     local creepID = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), place.x + away.x * 150, place.y + away.y * 150)
 
-    -- Trees Can Hide The Creep Until It Strikes, And While The Bot Has Not Seen How Hard A Creep Strikes, It Expects The Worst On Every Way Alike
-    WaitFor('the creep to strike the hero', 8, function()
+    WaitFor('the creep to chase the hero', 8, function()
         Testing.OrderAttack(creepID, heroID)
 
-        return object.positioning.IsChased() and hero:GetHealth() < hero:GetMaxHealth()
+        return object.positioning.IsChased()
     end)
 
-    WaitForLook(object)
     LowerHealth(hero, heroID, health)
     object.brain.Act = Act
     WaitFor('the hero to go home', 2, function() return object.health.IsGoingHome() end)
@@ -1108,55 +1212,159 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Goes_Home_Around_The_Creeps_Of_The_Enemy()
-    local well = GetWell():GetPosition()
+    local hero, heroID = PutHero(clearing, {})
+    local Act = object.brain.Act
 
-    -- Open Ground With Room On Both Sides Of The Way Home
-    local place = Vector3.Create(7600, 4500)
-    local barrier = Vector3.Create(6750, 4300)
-    local hero, heroID = PutHero(place, {})
-    local typeName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee'
+    -- The Hero Stays Where It Is Until Everybody Is In Place
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+
+    local creepIDs = BarTheWay()
+
+    object.brain.Act = Act
+    WalkHome(hero, heroID)
+
+    for _, creepID in ipairs(creepIDs) do
+        Testing.Delete(creepID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Of_The_Jungle_Is_A_Danger_To_Who_Comes_Near()
+    local hero, heroID = PutHero(clearing, {})
+
+    -- So Near To The Shortest Way That The Creeps Notice Whoever Takes It
+    local camp = Vector3.Create(6750, 4350)
     local creepIDs = {}
     local Act = object.brain.Act
 
     -- The Hero Stays Where It Is Until Everybody Is In Place
     Replace(object.brain, 'Act', function() end)
     object:Order(hero, 'Hold')
-    Testing.SetPosition(heroID, place.x, place.y)
 
-    -- They Stand Right Across The Way And Cannot Walk, But Strike The Hero As Soon As It Is Near Enough
-    for index = 1, 5 do
-        creepIDs[index] = Testing.SpawnUnit(typeName, -1, GetEnemyTeam(), barrier.x, barrier.y + index * 130 - 390)
-        Testing.ApplyState(creepIDs[index], 'State_SkeletonBoss_Ability1', 60000)
-        Testing.OrderAttack(creepIDs[index], heroID)
+    for index = 1, 3 do
+        creepIDs[index] = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), camp.x + index * 150 - 300, camp.y)
     end
 
-    -- Trees Can Hide Some Of Them
     WaitFor('the creeps to come into sight', 5, function()
         local count = 0
 
-        for _ in pairs(HoN.GetUnitsInRadius(barrier, 500, units + alive)) do
-            count = count + 1
+        for _, unit in pairs(HoN.GetUnitsInRadius(camp, 300, units + alive)) do
+            count = count + (unit:GetTeam() == HoN.GetNeutralTeam() and 1 or 0)
         end
 
-        return count > #creepIDs / 2
+        return count == #creepIDs
     end)
 
     object.brain.Act = Act
-    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
-
-    local health = hero:GetHealth()
-
-    WaitFor('the hero to come home', 60, function()
-        if hero:GetHealth() < health - 1 then
-            error('the hero is hit on its way home')
-        end
-
-        health = hero:GetHealth()
-
-        return Vector3.Distance2D(hero:GetPosition(), well) < 600
-    end)
+    WalkHome(hero, heroID)
 
     for _, creepID in ipairs(creepIDs) do
         Testing.Delete(creepID)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Creep_Of_The_Jungle_That_Follows_The_Hero_Brings_No_Detour()
+    local detours, onlookers = {}, {}
+
+    -- One That Shoots At The Hero, And One That Runs After It, From All Sides
+    for _, typeName in ipairs { 'Neutral_Dragon', 'Neutral_Catman' } do
+        for angle = 0, 315, 45 do
+            local hero, heroID = PutHero(clearing, {})
+            local Act = object.brain.Act
+
+            Replace(object.brain, 'Act', function() end)
+            object:Order(hero, 'Hold')
+            LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+
+            local creepID = Testing.SpawnUnit(typeName, -1, HoN.GetNeutralTeam(), clearing.x + math.cos(math.rad(angle)) * 250, clearing.y + math.sin(math.rad(angle)) * 250)
+
+            object.brain.Act = Act
+            WaitFor('the hero to go home', 3, function() return object.health.IsGoingHome() end)
+
+            local goal = object.health.GetWayHome()
+            local start = HoN.GetGameTime()
+            local name = typeName .. ' at ' .. angle .. ' degrees'
+            local isChased = false
+
+            while HoN.GetGameTime() < start + 8000 do
+                isChased = isChased or object.positioning.IsChased()
+
+                if Vector3.Distance2D(object.health.GetWayHome(), goal) > 0 then
+                    table.insert(detours, name)
+
+                    break
+                end
+
+                coroutine.yield()
+            end
+
+            if not isChased then
+                table.insert(onlookers, name)
+            end
+
+            Testing.Delete(creepID)
+            WaitFor('nobody to chase the hero any more', 3, function() return not object.positioning.IsChased() end)
+        end
+    end
+
+    Expect('the creeps for which the hero left its way', table.concat(detours, ', '), '')
+    Expect('the creeps that did not chase the hero at all', table.concat(onlookers, ', '), '')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Unit_That_Was_Seen_For_A_Moment_Hides_No_Other_Danger()
+    local Act = object.brain.Act
+
+    -- The Bot Knows How Hard The Creeps Across The Way Hit, And With Them Every Other One Of Their Kind
+    local laneCreepName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionRanged' or 'Creep_HellbourneRanged'
+
+    -- A Camp Far From The Way Home, And A Creep That Comes Out Of The Trees And Attacks The Hero At Once
+    for _, case in ipairs { { typeName = 'Neutral_Catman', team = HoN.GetNeutralTeam(), place = Vector3.Create(6400, 5700) }, { typeName = laneCreepName, team = GetEnemyTeam(), place = clearing + Vector3.Create(-120, 0), isAttacking = true } } do
+        local hero, heroID = PutHero(clearing, {})
+
+        -- The Hero Stays Where It Is Until Everybody Is In Place
+        Replace(object.brain, 'Act', function() end)
+        object:Order(hero, 'Hold')
+
+        local unitIDs = BarTheWay()
+
+        table.insert(unitIDs, Testing.SpawnUnit(case.typeName, -1, case.team, arena.x, arena.y))
+        ShowForAMoment(unitIDs[#unitIDs], case.place, case.isAttacking and heroID or nil)
+
+        local through, past = Vector3.Create(-1200, -300), Vector3.Create(1200, 300)
+        local now = HoN.GetGameTime()
+        local _, worse = object.positioning.GetDamageOnWay({ clearing, clearing + through }, now)
+        local _, better = object.positioning.GetDamageOnWay({ clearing, clearing + past }, now)
+
+        Expect('whether the way through the creeps is worse than one away from them after ' .. case.typeName .. ' was seen', worse > better, true)
+        object.brain.Act = Act
+        WalkHome(hero, heroID)
+
+        for _, unitID in ipairs(unitIDs) do
+            Testing.Delete(unitID)
+        end
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Unit_That_Was_Seen_For_A_Moment_Is_As_Strong_As_It_Was_Seen()
+    local hero, heroID = PutHero(clearing, {})
+    local camp = Vector3.Create(6400, 5700)
+    local laneCreepName = GetEnemyTeam() == HoN.GetLegionTeam() and 'Creep_LegionMelee' or 'Creep_HellbourneMelee'
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+
+    -- One That Aims At Nobody, And One That Attacks The Hero
+    for _, case in ipairs { { typeName = 'Neutral_Catman', team = HoN.GetNeutralTeam(), place = camp }, { typeName = laneCreepName, team = GetEnemyTeam(), place = clearing + Vector3.Create(-120, 0), victimID = heroID } } do
+        local unitID = Testing.SpawnUnit(case.typeName, -1, case.team, arena.x, arena.y)
+        local actor = ShowForAMoment(unitID, case.place, case.victimID)
+        local damage = object.positioning.GetDamageOnWay({ clearing, case.place }, HoN.GetGameTime())
+
+        Expect('whether ' .. case.typeName .. ' is dangerous, but not deadly', damage > 0 and damage < hero:GetMaxHealth(), true)
+        Testing.Delete(unitID)
+        WaitFor('the team to forget the unit', 10, function() return not actor.unit:IsValid() end)
     end
 end
