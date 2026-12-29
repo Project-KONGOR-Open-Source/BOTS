@@ -8,6 +8,7 @@ runfile '/bots/brain/memory.lua'
 runfile '/bots/brain/memory_traces.lua'
 runfile '/bots/brain/memory_cooldowns.lua'
 runfile '/bots/brain/memory_uses.lua'
+runfile '/bots/brain/vision.lua'
 
 -- The Bots Ask Their Team Brain, Which Has Nobody Else To Ask
 object.map.GetCreepMeeting = object.map.FindCreepMeeting
@@ -66,4 +67,5 @@ function object:onthink()
 
     object.memory.Update()
     object.memory.UpdateUses()
+    object.vision.Update()
 end
