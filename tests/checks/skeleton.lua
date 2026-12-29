@@ -156,9 +156,19 @@ local moduleParts = {
     { module = 'health', name = 'UseItem' }
 }
 
--- Has One Part After The Other Fail In Every Frame, And The Reasons Of Everything That The Bot Writes Down, While "Do" Looks At What The Hero Still Does
+-- Has One Part After The Other Fail In Every Frame, And The Reasons Of Everything That The Bot Writes Down, While "Do" Looks At What The Hero Still Does, And Returns How Many Of Them Have Really Failed
+-- How Many Mistakes Were Logged Would Not Tell That, Since The Bot Logs None That Another Check Has Made Before
 local function FailOneByOne(Do)
     local logged, failing = CatchErrors(), nil
+    local failed, failedCount = {}, 0
+
+    local function MakeMistake()
+        if not failed[failing] then
+            failed[failing], failedCount = true, failedCount + 1
+        end
+
+        error('a mistake in ' .. failing .. ' made for this check')
+    end
 
     for _, part in ipairs(moduleParts) do
         local owner, name = object[part.module], part.module .. '.' .. part.name
@@ -166,7 +176,7 @@ local function FailOneByOne(Do)
 
         Replace(owner, part.name, function(...)
             if failing == name then
-                error('a mistake in ' .. name .. ' made for this check')
+                MakeMistake()
             end
 
             return Run(...)
@@ -176,7 +186,7 @@ local function FailOneByOne(Do)
     local Note = object.journal.Note
 
     Replace(object.journal, 'Note', function(subject, choice, GetReasons, ...)
-        return Note(subject, choice, failing == 'the reasons' and function() error('a mistake in the reasons made for this check') end or GetReasons, ...)
+        return Note(subject, choice, failing == 'the reasons' and MakeMistake or GetReasons, ...)
     end)
 
     local names = { 'the reasons' }
@@ -196,7 +206,7 @@ local function FailOneByOne(Do)
         Expect('how often a mistake in ' .. name .. ' was logged at most', #logged - loggedCount <= 1, true)
     end
 
-    return logged
+    return failedCount
 end
 
 function checks.Hurt_Hero_Goes_Home_Whatever_Fails()
@@ -206,7 +216,7 @@ function checks.Hurt_Hero_Goes_Home_Whatever_Fails()
     local hero, heroID = ResetHeroes { player = object, position = start, items = {} }
     local well = object.health.GetWell().position
 
-    local logged = FailOneByOne(function(name, Fail)
+    local failedCount = FailOneByOne(function(name, Fail)
         Testing.Refresh(heroID)
         Testing.SetPosition(heroID, start.x, start.y)
         WaitFor('the hero to feel well before ' .. name .. ' fails', 5, function() return Vector3.Distance2D(hero:GetPosition(), start) < 300 and not object.health.IsGoingHome() end)
@@ -224,8 +234,8 @@ function checks.Hurt_Hero_Goes_Home_Whatever_Fails()
         WaitFor('the hurt hero to go home although ' .. name .. ' fails', 10, function() return Vector3.Distance2D(hero:GetPosition(), well) < distance - 800 end)
     end)
 
-    -- Those Of The Modules, And The One In The Reasons
-    Expect('how many mistakes were logged', #logged, #moduleParts + 1)
+    -- Those Of The Modules, And The Reasons
+    Expect('how many of the parts have failed', failedCount, #moduleParts + 1)
 end
 
 function checks.Hero_Goes_To_Its_Lane_Whatever_Fails()
