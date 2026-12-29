@@ -945,8 +945,10 @@ function checks.Abilities_Are_Read_Ahead_Bit_By_Bit()
     Replace(HoN.GetTeamBotBrain(), 'readings', {})
 
     for name, reading in pairs(ahead) do
-        -- Only There If Somebody Has Asked For The Effects At A Level In The Meantime
-        reading.effectsAtLevel = nil
+        -- Only There If Somebody Has Asked For The Effects At A Level In The Meantime, And Not At All In A Reading Of What Has No Definition
+        if reading then
+            reading.effectsAtLevel = nil
+        end
 
         if not name:find(' with ', 1, true) then
             Expect('what ' .. name .. ' does', Describe(object.knowledge.Read(name)), Describe(reading))
