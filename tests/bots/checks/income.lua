@@ -467,7 +467,7 @@ function checks.Camp_That_Is_Too_Strong_Has_No_Clearing()
     Expect('what a hurt hero gets there', income.GetEarnings(hero, camp, 60).gold, 0)
 end
 
-function checks.Hero_That_Hits_Harder_Than_Before_Is_Said_To_Need_Less_Time()
+function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits_For_It()
     ClearMap()
 
     local hero, heroID = ResetHeroes { position = arena }
@@ -476,7 +476,8 @@ function checks.Hero_That_Hits_Harder_Than_Before_Is_Said_To_Need_Less_Time()
 
     local found = FindCamps(object, 1)[1]
     local clearing, income = HoN.GetTeamBotBrain().clearing, GetIncome()
-    local DescribeHero, strike = clearing.DescribeHero, { amount = 10, share = 0, isPure = true }
+    local DescribeHero, Play = clearing.DescribeHero, clearing.Play
+    local strike, playCount = { amount = 10, share = 0, isPure = true }, 0
 
     -- As If An Ability Added This To Each Hit, Which Shows In None Of The Hero's Values
     Replace(clearing, 'DescribeHero', function(who)
@@ -487,17 +488,41 @@ function checks.Hero_That_Hits_Harder_Than_Before_Is_Said_To_Need_Less_Time()
         return description
     end)
 
+    Replace(clearing, 'Play', function(...)
+        playCount = playCount + 1
+
+        return Play(...)
+    end)
+
+    -- Returns How Many Fights Are Played Through Because Somebody Asks For Every Camp
+    local function CountPlays()
+        playCount = 0
+
+        for _, camp in ipairs(income.GetCamps()) do
+            income.GetEarnings(hero, camp, 120)
+        end
+
+        return playCount
+    end
+
     Testing.LevelMax(heroID)
     Testing.Refresh(heroID)
     FillCamps()
     PutAt(object, found.place)
     WaitForLooks()
+    CountPlays()
 
-    local former = income.GetClearing(hero, found.camp)
+    local former, askedCount = income.GetClearing(hero, found.camp).duration, 0
 
     strike = { amount = 100, share = 0, isPure = true }
-    WaitForLooks()
-    Expect('whether the hero needs less time', income.GetClearing(hero, found.camp).duration < former.duration, true)
+
+    WaitFor('the hero to need less time', 30, function()
+        askedCount = askedCount + CountPlays()
+
+        return income.GetClearing(hero, found.camp).duration < former
+    end)
+
+    Expect('how many fights were played through for the answers', askedCount, 0)
 end
 
 function checks.Order_Of_The_Targets_Can_Be_Given()
