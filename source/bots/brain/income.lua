@@ -9,8 +9,9 @@
 --     seenTime        When The Team Has Seen It Last, On The Clock Of The Match Like "nextSpawnTime", Or Nothing If It Never Has
 --     isEmpty         TRUE If Nobody Is There As Far As The Team Can Know
 --     isGuessed       TRUE If It Has Been Filled And Nobody Has Seen All Of It Since, So That It Holds Creeps That Nobody Knows; There Can Be Others In "creeps" As Well
---     stacks          How Many Groups Of Creeps It Holds; Groups That Were There Together When The Team Saw Them First Count As One
---     groups          The Different Groups That The Team Has Seen In It In This Match, From Which It Guesses
+--     stacks          How Many Groups Of Creeps It Holds, Which Is How Many It Takes At Least To Have All Those Creeps
+--     groups          The Groups That Can Come Into It, Each As A List Of Kinds, Which Can Be Empty
+--     shares          How Likely Each Of Them Is The One That Came Last, In The Same Order, Or Nothing Before The First One
 
 local object = getfenv(0).object
 
@@ -37,13 +38,19 @@ local rememberedWaves = 8
 -- Which Share Of The Creeps On A Lane The Heroes Of A Team Get The Last Hit On, Of Which Two Get No More Than One Alone, And Which Share Of Them Die While A Hero Is Near Enough For Their Experience
 local hitShare, nearShare = 0.5, 0.8
 
--- For How Many Heroes And Camps A Frame Looks Whether There Is A Fight To Play Through
-local lookingCount = 10
+-- For How Many Heroes And Camps A Frame Looks Whether There Is A Fight To Play Through, How Many Of Them It Plays Through Ahead, And How Many At Most
+local lookingCount, aheadCount, mostCount = 10, 1, 3
+
+-- Shares That Were Added Up Differ From One By Less Than This
+local shareTolerance = 0.001
 
 -- A Way That Was Measured Is Still Right If The Hero Is No Farther From Where It Was Then, In Game Units
 local wayTolerance = 300
 
 local playingPlace = 0
+
+-- How Many Fights This Frame Has Played Through
+local playedTime, playedCount = -1, 0
 
 -- The Heroes Of The Team As They Are Now, By Their Unique IDs, Each With Its "description"
 local fighters = {}
@@ -91,16 +98,17 @@ local function GetFighter(hero)
 end
 
 -- Returns How The Fight Of A Hero With Some Creeps Of A Camp Ends, And What It Brings, Or Nothing If The Hero Cannot Win It
-local function PlayGroup(fighter, creeps, camp)
-    local description, isNight = fighter.description, HoN.IsNight()
-    local ending = clearing.Play(description, creeps, { chaseTime = camp.chaseTime, chaseDistance = camp.chaseDistance, isNight = isNight, GetHeight = GetHeight })
+local function PlayContent(fighter, creeps, isNight)
+    local description = fighter.description
+    local Height = not creeps.isAnywhere and GetHeight or nil
+    local ending = clearing.Play(description, creeps, { chaseTime = creeps.chaseTime, chaseDistance = creeps.chaseDistance, isNight = isNight, GetHeight = Height })
 
     if ending == nil then
         return nil
     end
 
     -- The Damage Of Each Hit Is A Matter Of Luck, And Nobody Can Tell Exactly When A Creep Turns Back, So The Hero Has To Win Even If The Creeps Hit Harder And None Of Them Turns Back
-    local worstEnding = clearing.Play(description, creeps, { order = ending.order, isNight = isNight, harm = safetyFactor, GetHeight = GetHeight })
+    local worstEnding = clearing.Play(description, creeps, { order = ending.order, isNight = isNight, harm = safetyFactor, GetHeight = Height })
 
     if worstEnding == nil then
         return nil
@@ -117,69 +125,45 @@ local function PlayGroup(fighter, creeps, camp)
     return ending
 end
 
--- Returns The Fights Of A Hero With All That A Camp Can Hold, Of Which Some Can Still Have To Be Played Through
-local function GetFights(hero, camp)
+-- Returns The Fight Of A Hero With Some Creeps That Can Be In A Camp, Which Can Still Have To Be Played Through
+local function GetFight(hero, creeps)
     local uniqueID, fighter, isNight = hero:GetUniqueID(), GetFighter(hero), HoN.IsNight()
+    local fight = creeps.fights[uniqueID]
 
-    camp.clearings = camp.clearings or {}
+    if fight == nil or fight.fighter ~= fighter or fight.isNight ~= isNight then
+        local position = hero:GetPosition()
+        -- Playing Through All Of Them Takes Time, So That Of The Hero As It Was Before Is The Answer Until Then
+        local former = fight ~= nil and (fight.isPlayed and fight or fight.former) or nil
 
-    local fights = camp.clearings[uniqueID]
-
-    if fights == nil or fights.fighter ~= fighter or fights.campVersion ~= camp.version or fights.isNight ~= isNight then
-        local position, former = hero:GetPosition(), nil
-
-        -- Playing Through All Of Them Takes Time, So Those Of The Hero As It Was Before Are The Answer Until Then, Unless There Are Other Creeps Now
-        if fights ~= nil and fights.campVersion == camp.version then
-            former = fights.playedCount == #fights.contents and fights or fights.former
-        end
-
-        -- A Fight That The Hero Won When It Was Stronger, Or While The Creeps Slept, Can Kill It Now
+        -- A Fight That The Hero Won When It Was Stronger, Or While The Creeps Slept, Can Kill It Now, And One That It Lost When It Was Weaker Says Nothing
         if former ~= nil then
             local _, isWeaker = clearing.Compare(fighter.description, former.fighter.description)
 
-            former = not isWeaker and (isNight or not former.isNight) and former or nil
+            former = former.ending ~= nil and not isWeaker and (isNight or not former.isNight) and former or nil
         end
 
         fighter.description.x, fighter.description.y = position.x, position.y
-        fights = { fighter = fighter, campVersion = camp.version, isNight = isNight, contents = camps.GetContents(camp), endings = {}, playedCount = 0 }
-        fights.former = #fights.contents > 0 and former or nil
-        camp.clearings[uniqueID] = fights
+        fight = { fighter = fighter, isNight = isNight, isPlayed = #creeps == 0, former = former }
+        creeps.fights[uniqueID] = fight
     end
 
-    return fights
+    return fight
 end
 
--- Plays Through The Next Of These Fights, And Returns Whether There Was One Left
-local function PlayNext(fights, camp)
-    if fights.playedCount == #fights.contents then
-        return false
+-- Returns Whether A Frame Has Played Through Fewer Fights Than So Many, Since Playing Takes Longer Than All Else That The Team's Brain Does
+local function CanPlay(count)
+    local time = HoN.GetGameTime()
+
+    if time ~= playedTime then
+        playedTime, playedCount = time, 0
     end
 
-    fights.playedCount = fights.playedCount + 1
-    table.insert(fights.endings, PlayGroup(fights.fighter, fights.contents[fights.playedCount], camp))
-
-    if fights.playedCount == #fights.contents then
-        fights.former = nil
-    end
-
-    return true
+    return playedCount < count
 end
 
--- Returns A Camp As It Is Once It Has Been Filled Again, When It Can Hold Any Of Its Groups
-local function GetRefilled(camp)
-    local refilled = camp.refilled
-
-    if refilled == nil or refilled.groups ~= camp.groups then
-        refilled = { isGuessed = true, creeps = {}, groups = camp.groups, chaseTime = camp.chaseTime, chaseDistance = camp.chaseDistance }
-        camp.refilled = refilled
-    end
-
-    return refilled
-end
-
--- Returns What The Team Knows Of The Creeps In A Camp Now, Which Is No More Than What It Knows Of Those That Come Next If It Has Seen None Of Them
-local function GetPresent(camp)
-    return camp.isGuessed and #camp.creeps == 0 and GetRefilled(camp) or camp
+local function PlayThrough(fight, creeps)
+    fight.ending, fight.isPlayed, fight.former = PlayContent(fight.fighter, creeps, fight.isNight), true, nil
+    playedCount = playedCount + 1
 end
 
 local function CanGetExperience(hero)
@@ -188,43 +172,64 @@ local function CanGetExperience(hero)
     return HoN.GetExperienceForLevel(level + 1) > HoN.GetExperienceForLevel(level)
 end
 
--- Returns The Average Over All That A Camp Can Hold Of What A Hero With So Much Health Pays And Gets, Or Nothing If It Can Win None Of The Fights
-local function Average(hero, camp, health)
-    local fights = GetFights(hero, camp)
-
-    if fights.former ~= nil then
-        fights = fights.former
-    else
-        while PlayNext(fights, camp) do end
-    end
-
+-- Returns The Average Over All That A Camp Can Hold Of What A Hero With So Much Health Pays And Gets, Or Nothing If It Can Win None Of The Fights, And Whether That Is Only Because They Have Not Been Played Through Yet
+local function Average(hero, contents, contentShares, health)
     -- The Bots Cannot Use Abilities Yet, So Nothing Costs Mana
-    local share = 1 / #fights.contents
-    local average = { duration = 0, healthCost = 0, manaCost = 0, gold = 0, experience = 0, isGuessed = camp.isGuessed, endings = {}, share = share }
+    local average = { duration = 0, healthCost = 0, manaCost = 0, gold = 0, experience = 0, endings = {}, shares = {} }
+    local knownShare = 0
 
-    for _, ending in ipairs(fights.endings) do
-        if ending.neededHealth < health then
-            average.duration = average.duration + ending.duration * share
-            average.healthCost = average.healthCost + ending.healthCost * share
-            average.gold = average.gold + ending.gold * share
-            average.experience = average.experience + (CanGetExperience(hero) and ending.experience * share or 0)
-            table.insert(average.endings, ending)
+    for index, creeps in ipairs(contents) do
+        local fight = GetFight(hero, creeps)
+
+        if fight.former ~= nil then
+            fight = fight.former
+        elseif not fight.isPlayed and CanPlay(mostCount) then
+            PlayThrough(fight, creeps)
+        end
+
+        knownShare = knownShare + (fight.isPlayed and contentShares[index] or 0)
+
+        if fight.ending ~= nil and fight.ending.neededHealth < health then
+            table.insert(average.endings, fight.ending)
+            table.insert(average.shares, contentShares[index])
         end
     end
 
-    return #average.endings > 0 and average or nil
+    for index, ending in ipairs(average.endings) do
+        local share = average.shares[index] / knownShare
+
+        average.shares[index] = share
+        average.duration = average.duration + ending.duration * share
+        average.healthCost = average.healthCost + ending.healthCost * share
+        average.gold = average.gold + ending.gold * share
+        average.experience = average.experience + (CanGetExperience(hero) and ending.experience * share or 0)
+    end
+
+    return #average.endings > 0 and average or nil, #average.endings == 0 and knownShare < 1 - shareTolerance
 end
 
--- Returns What It Costs A Hero To Clear A Camp By Itself, And What It Gets For It, Or Nothing If The Hero Cannot Do That And Live, If The Camp Is Empty, Or If The Team Has Never Seen What It Can Hold
+-- Returns What It Costs A Hero To Clear A Camp By Itself, And What It Gets For It, Or Nothing If The Hero Cannot Do That And Live, Or If The Camp Is Empty
 -- The Answer Has The "duration" In Milliseconds, From Where The Fight Begins; The "healthCost", Which Is How Much Less Health The Hero Has Afterwards; The "manaCost"; The "gold"; And The "experience"
--- Further "endings", A List Of The Fights Behind These Numbers, Each As "clearing.Play" Returns It, With Its "creeps", And More Than One Only For A Camp That Is Guessed; And "share", How Likely Each Of Them Is
+-- Further "endings", A List Of The Fights Behind These Numbers, Each As "clearing.Play" Returns It, With Its "creeps", And More Than One Only For A Camp That Is Guessed; And "shares", How Likely Each Of Them Is
 -- "duration" And "healthCost" Are Those Of The Hero With All Its Health, While Whoever Has Lost Some Gets More Of It Back On The Way; Whether It Lives Is Told For The Health That It Has Now
 -- What The Hero Has Only Lent, From A Well, A Rune, A Potion, Or A Friend, Does Not Count, And Neither Does Anybody Else Who Hits The Creeps
 -- After A Hero Has Got Stronger, It Takes A Few Seconds Until The Answer Goes By That; Once It Is Weaker, The Answer Does So Within A Second
+-- No Frame Plays Through More Than A Few Fights, So Whoever Asks For Many At Once After A Hero Has Got Weaker Can Get Nothing, And TRUE As A Second Answer: Then Nobody Knows Yet Whether The Hero Can Do It; Of A Camp That Is Guessed, The Answer Can Leave Out Some Of The Groups Until Then
 -- Where Two Camps Are Near Each Other, The Creeps Of The One Can Join The Fight Of A Hero Who Stands Between Them, Which The Answer Does Not Reckon With
 -- If The Camp "isGuessed", So Is The Answer: Each Number Is The Average Over All That The Camp Can Hold, Where A Group That Is Too Strong Costs And Brings Nothing, Since The Hero Leaves It Alone
 function income.GetClearing(hero, camp)
-    return hero:IsAlive() and Average(hero, GetPresent(camp), hero:GetHealth()) or nil
+    if not hero:IsAlive() then
+        return nil
+    end
+
+    local contents, shares = camps.GetContents(camp)
+    local average, isUnknown = Average(hero, contents, shares, hero:GetHealth())
+
+    if average ~= nil then
+        average.isGuessed = camp.isGuessed
+    end
+
+    return average, isUnknown
 end
 
 -----------------------------------------------------------------------------
@@ -340,11 +345,11 @@ end
 
 -- Adds What A Hero Gets In A Camp From A Time On Until Another
 local function AddFights(earnings, hero, average, startTime, endTime, count)
-    for _, ending in ipairs(average.endings) do
+    for place, ending in ipairs(average.endings) do
         for index, creep in ipairs(ending.creeps) do
             if startTime + ending.deathTimes[index] <= endTime then
-                earnings.gold = earnings.gold + creep.gold * average.share / count
-                earnings.experience = earnings.experience + (CanGetExperience(hero) and creep.experience[count] * average.share or 0)
+                earnings.gold = earnings.gold + creep.gold * average.shares[place] / count
+                earnings.experience = earnings.experience + (CanGetExperience(hero) and creep.experience[count] * average.shares[place] or 0)
             end
         end
     end
@@ -353,7 +358,8 @@ end
 local function GetCampEarnings(hero, camp, duration, count)
     local earnings = { gold = 0, experience = 0, isGuessed = camp.isGuessed }
     local time, health = GetWayDuration(hero, camp, camp.position), hero:GetHealth()
-    local average, description = Average(hero, GetPresent(camp), health), GetFighter(hero).description
+    local contents, shares = camps.GetContents(camp)
+    local average, description = Average(hero, contents, shares, health), GetFighter(hero).description
 
     -- Whatever Is Still There When The Minute Is Full Keeps The Camp From Being Filled, And So Does The Hero Itself, Which Waits Outside And Then Walks In
     local walkingTime = camp.radius / description.speed * 1000
@@ -372,7 +378,7 @@ local function GetCampEarnings(hero, camp, duration, count)
         return earnings
     end
 
-    local refilled = GetRefilled(camp)
+    local lastShares = camp.shares
     local fillTime, formerTime = camp.nextSpawnTime - HoN.GetMatchTime(), time
 
     while fillTime < duration do
@@ -381,7 +387,8 @@ local function GetCampEarnings(hero, camp, duration, count)
             local startTime = max(fillTime + walkingTime, time)
 
             health = min(description.maximumHealth, health + (startTime - formerTime) / 1000 * description.healthRegen)
-            average = Average(hero, refilled, health)
+            lastShares = camps.GetNextShares(camp, lastShares)
+            average = Average(hero, camps.GetFillings(camp), lastShares, health)
 
             if average == nil then
                 break
@@ -435,7 +442,7 @@ end
 -- The Work Of A Frame
 -----------------------------------------------------------------------------
 
--- Plays Through One Fight For One Of The Bots, If Something Has Changed Since The Last One, So That Hardly Anybody Who Asks Has To Wait For It
+-- Plays Through A Fight For One Of The Bots, If Something Has Changed Since The Last One, So That Hardly Anybody Who Asks Has To Wait For It
 local function PlayAhead()
     local uniqueIDs, heroes = {}, {}
 
@@ -455,13 +462,23 @@ local function PlayAhead()
 
         local hero = heroes[uniqueIDs[floor((playingPlace - 1) / #list) + 1]]
         local camp = list[(playingPlace - 1) % #list + 1]
-        local present, refilled = GetPresent(camp), GetRefilled(camp)
 
-        if PlayNext(GetFights(hero, present), present) or PlayNext(GetFights(hero, refilled), refilled) then
-            -- There Can Be More To Play Through For This Camp
-            playingPlace = playingPlace - 1
+        -- Whoever Is There Now Comes First
+        for _, contents in ipairs { (camps.GetContents(camp)), camps.GetFillings(camp) } do
+            for _, creeps in ipairs(contents) do
+                local fight = GetFight(hero, creeps)
 
-            return
+                if not fight.isPlayed then
+                    if not CanPlay(aheadCount) then
+                        -- The Next Frame Goes On With This Camp
+                        playingPlace = playingPlace - 1
+
+                        return
+                    end
+
+                    PlayThrough(fight, creeps)
+                end
+            end
         end
     end
 end
@@ -472,6 +489,10 @@ function income.Update()
     if camps.FindHero() ~= nil then
         CountWaves()
         camps.Update()
-        PlayAhead()
+
+        -- Reading A Definition Takes About As Long As A Fight
+        if not camps.ReadNext() then
+            PlayAhead()
+        end
     end
 end

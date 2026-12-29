@@ -373,13 +373,180 @@ function checks.Creeps_Out_Of_Sight_Get_What_Has_Been_Read_About_Their_Kind_Sinc
         Expect('whether the team knows what a ' .. creep.kind .. ' does', creep.talents == talents, true)
     end
 
-    for _, group in ipairs(camp.groups) do
-        for _, creep in ipairs(group) do
+    for _, creeps in ipairs(GetIncome().camps.GetFillings(camp)) do
+        for _, creep in ipairs(creeps) do
             Expect('whether the team expects that of the next ' .. creep.kind, creep.talents == talents, true)
         end
     end
 
     Expect('whether that makes another fight', camp.version > version, true)
+end
+
+-- Returns The Place Of The Group That Has These Kinds, Given As "GetKinds" Returns Them, Among Those Of A Camp
+local function FindGroup(camp, kinds)
+    for place, group in ipairs(camp.groups) do
+        if table.concat(group, ' ') == kinds then
+            return place
+        end
+    end
+end
+
+function checks.Next_Group_Of_A_Camp_Comes_As_Often_As_Told()
+    ClearMap()
+
+    local income = GetIncome()
+    local list, lastPlaces = income.GetCamps(), {}
+    local roundCount, comingCount, toldHeirs, heirs = 40, 0, 0, 0
+
+    -- Returns The Kinds Of The Creeps Of Every Camp, Whether Or Not Anybody Sees Them
+    local function GetAllKinds()
+        local kinds = {}
+
+        for index in ipairs(list) do
+            kinds[index] = {}
+        end
+
+        for _, creepID in ipairs(GetCreepIDs()) do
+            local info = Testing.GetEntityInfo(creepID)
+            local nearest, nearestDistance = nil, math.huge
+
+            for index, camp in ipairs(list) do
+                local distance = Vector3.Distance2D(Vector3.Create(info.position.x, info.position.y), camp.position)
+
+                if distance < nearestDistance then
+                    nearest, nearestDistance = index, distance
+                end
+            end
+
+            table.insert(kinds[nearest], info.typeName)
+        end
+
+        for index, names in ipairs(kinds) do
+            table.sort(names)
+            kinds[index] = table.concat(names, ' ')
+        end
+
+        return kinds
+    end
+
+    for _ = 1, roundCount do
+        EmptyCamps()
+
+        -- A Camp Forgets Only After A While That A Group Is Gone Which Nobody Has Killed, And Holds No More Than So Many
+        WaitFor('the camps to be filled', 20, function()
+            FillCamps()
+
+            return #GetCreepIDs() > 0
+        end)
+
+        local kinds = GetAllKinds()
+
+        for index, camp in ipairs(list) do
+            local place, lastPlace = FindGroup(camp, kinds[index]), lastPlaces[index]
+
+            Expect('whether "' .. kinds[index] .. '" in camp ' .. index .. ' is one of the groups that it can hold', place ~= nil, true)
+
+            if lastPlace ~= nil and #camp.groups > 2 then
+                local shares, total, likeliest = {}, 0, 1
+
+                for other = 1, #camp.groups do
+                    shares[other] = other == lastPlace and 1 or 0
+                end
+
+                shares = income.camps.GetNextShares(camp, shares)
+
+                for other, share in ipairs(shares) do
+                    total, likeliest = total + share, share > shares[likeliest] and other or likeliest
+                end
+
+                ExpectNear('how likely all groups are together', total, 1, 0.001)
+                Expect('whether a group can come twice in a row', shares[lastPlace] == 0 and place ~= lastPlace, true)
+                comingCount, toldHeirs, heirs = comingCount + 1, toldHeirs + shares[likeliest], heirs + (place == likeliest and 1 or 0)
+            end
+
+            lastPlaces[index] = place
+        end
+    end
+
+    -- Luck Leaves It That Far Off Less Than Once In Ten Thousand Times
+    ExpectNear('how often the likeliest group came in ' .. comingCount .. ' times', heirs, toldHeirs, 2 * math.sqrt(comingCount))
+end
+
+function checks.Creep_That_Nobody_Has_Seen_Is_Described_As_It_Turns_Out_To_Be()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
+
+    local GetFillings = GetIncome().camps.GetFillings
+    local found, seenKinds, kindCount = FindCamps(object, 6), {}, 0
+
+    WaitFor('the abilities of all creeps to be read', 60, function()
+        for _, camp in ipairs(GetIncome().GetCamps()) do
+            for _, creeps in ipairs(GetFillings(camp)) do
+                for _, creep in ipairs(creeps) do
+                    if not creep.talents.isComplete then
+                        return false
+                    end
+                end
+            end
+        end
+
+        return true
+    end)
+
+    local names = {
+        'maximumHealth', 'healthRegen', 'boundsRadius', 'speed', 'damage', 'baseDamage', 'damageMultiplier', 'attackRange', 'attackSpeed', 'cooldown', 'duration', 'actionTime', 'projectileSpeed', 'noticingRange', 'armour',
+        'resistance', 'magicResistance', 'vulnerability', 'gold'
+    }
+
+    for _ = 1, 3 do
+        EmptyCamps()
+        FillCamps()
+
+        for _, place in ipairs(found) do
+            local camp = place.camp
+
+            PutAt(object, place.place)
+            WaitForLooks()
+
+            local filling, isTaken = GetFillings(camp)[FindGroup(camp, GetKinds(camp.creeps))], {}
+
+            for _, creep in ipairs(camp.creeps) do
+                for index, told in ipairs(filling) do
+                    if told.kind == creep.kind and not isTaken[index] then
+                        isTaken[index] = true
+
+                        -- What An Aura Gives Only To Some, The Team Takes For A Gift To All
+                        local isStronger = false
+
+                        for _, other in ipairs(filling) do
+                            for _, aura in ipairs(other.talents.auras) do
+                                Expect('whether a ' .. creep.kind .. ' is told to have ' .. aura.state, told.states[aura.state], true)
+                                isStronger = isStronger or not creep.states[aura.state]
+                            end
+                        end
+
+                        for _, name in ipairs(names) do
+                            if not isStronger or name ~= 'damage' then
+                                ExpectNear('the ' .. name .. ' of a ' .. creep.kind, told[name] or 0, creep[name] or 0, 0.001 * math.max(1, creep[name] or 0))
+                            end
+                        end
+
+                        for count, experience in ipairs(creep.experience) do
+                            ExpectNear('the experience of a ' .. creep.kind .. ' for ' .. count, told.experience[count], experience, 0.001)
+                        end
+
+                        kindCount = kindCount + (seenKinds[creep.kind] and 0 or 1)
+                        seenKinds[creep.kind] = true
+
+                        break
+                    end
+                end
+            end
+        end
+    end
+
+    Expect('whether there were enough kinds to show something', kindCount >= 12, true)
 end
 
 function checks.Nearest_Lane_Of_Each_Camp_Is_Known()
@@ -413,8 +580,23 @@ function checks.Camp_Is_Full_Again_After_The_Minute()
     local found = FindCamps(object, 1)[1]
     local camp, income = found.camp, GetIncome()
 
-    -- The Team Remembers What It Has Seen In This Camp Earlier In The Match
-    camp.groups = {}
+    -- Returns The Gold That A Strong Hero Gets In This Camp On Average, If Its Last Group Had These Kinds, Or If Nobody Knows Any
+    local function GetAverageGold(kinds)
+        local count, lastPlace, total = #camp.groups, kinds ~= nil and FindGroup(camp, kinds) or nil, 0
+
+        for place, group in ipairs(camp.groups) do
+            local isLikelier = lastPlace ~= nil and place == (lastPlace < count and lastPlace + 1 or lastPlace - 1)
+
+            for _, kind in ipairs(group) do
+                total = total + (place ~= lastPlace and object.attack.GetKindBounty(kind, 1) * (isLikelier and 2 or 1) / count or 0)
+            end
+        end
+
+        return total
+    end
+
+    -- As If Nobody Had Seen This Camp Before
+    camp.shares = nil
 
     -- Strong Enough For Whatever Can Come
     Testing.LevelMax(heroID)
@@ -442,6 +624,23 @@ function checks.Camp_Is_Full_Again_After_The_Minute()
         WaitForLooks()
     end
 
+    -- Returns What The Clearing Of A Camp Is Worth That Nobody Sees, Once All Fights Have Been Played Through
+    local function GetGuess()
+        WaitFor('the fights with all groups to be played through', 30, function()
+            for _, creeps in ipairs(income.camps.GetFillings(camp)) do
+                local fight = creeps.fights[hero:GetUniqueID()]
+
+                if #creeps > 0 and (fight == nil or not fight.isPlayed) then
+                    return false
+                end
+            end
+
+            return true
+        end)
+
+        return income.GetClearing(hero, camp)
+    end
+
     WaitForFill()
     Expect('whether a camp in which a hero stands is empty', camp.isEmpty, true)
     Expect('whether the team guesses what it sees', camp.isGuessed, false)
@@ -454,10 +653,10 @@ function checks.Camp_Is_Full_Again_After_The_Minute()
     Expect('whether the team guesses', camp.isGuessed, true)
     Expect('how many groups there are', camp.stacks, 1)
 
-    local guess = income.GetClearing(hero, camp)
+    local guess = GetGuess()
 
     Expect('whether the clearing is marked as a guess', guess.isGuessed, true)
-    ExpectNear('the gold if the team knows one group', guess.gold, firstClearing.gold, 0.1)
+    ExpectNear('the gold if the team has seen the last group', guess.gold, GetAverageGold(firstKinds), 0.1)
 
     -- Once The Team Looks, It Knows
     PutAt(object, found.place)
@@ -466,20 +665,19 @@ function checks.Camp_Is_Full_Again_After_The_Minute()
     Expect('which creeps the team knows', GetKinds(camp.creeps), GetKinds(FindCreeps(camp.position, camp.radius)))
     Expect('whether the same creeps came again', GetKinds(camp.creeps) == firstKinds, false)
 
-    -- A Camp That Can Hold Two Groups Is Worth Their Average
-    local secondClearing = income.GetClearing(hero, camp)
+    -- What The Team Has Seen Now Is What Will Not Come Next
+    local secondKinds = GetKinds(camp.creeps)
 
     EmptyCamps()
     WaitForLooks()
     PutAt(object, arena)
     WaitForFill()
     Expect('whether the team guesses after another minute', camp.isGuessed, true)
-    guess = income.GetClearing(hero, camp)
+    ExpectNear('the gold if the team has seen another group since', GetGuess().gold, GetAverageGold(secondKinds), 0.1)
 
-    -- The Hero Would Come From Another Side Now, Which Hardly Changes The Fight
-    for name, limit in pairs { gold = 0.1, experience = 0.1, duration = 2000, healthCost = healthTolerance * hero:GetMaxHealth() } do
-        ExpectNear('the ' .. name .. ' if the team knows two groups', guess[name], (firstClearing[name] + secondClearing[name]) / 2, limit)
-    end
+    -- Until Somebody Has Seen A Group, Each Is As Likely As Any Other
+    camp.shares = nil
+    ExpectNear('the gold if nobody has ever seen the camp', GetGuess().gold, GetAverageGold(), 0.1)
 end
 
 function checks.Camp_Is_Full_Again_Although_Corpses_Lie_In_It()
@@ -549,26 +747,18 @@ function checks.Hero_That_Waits_For_A_Camp_To_Be_Filled_Walks_In_Afterwards()
     PutAt(object, found.place)
     WaitForLooks()
 
-    local clearing, gold = HoN.GetTeamBotBrain().clearing, income.GetClearing(hero, camp).gold
-    local Play, group = clearing.Play, camp.creeps
-    local lastTime
-
-    -- Notes When The Last Creep Of The Group Dies After The Beginning Of The Fight
-    Replace(clearing, 'Play', function(fighter, creeps, options)
-        local ending = Play(fighter, creeps, options)
-
-        if creeps[1] == group[1] and options.harm == nil then
-            lastTime = math.max(unpack(ending.deathTimes))
-        end
-
-        return ending
-    end)
+    local kinds, gold = GetKinds(camp.creeps), income.GetClearing(hero, camp).gold
 
     EmptyCamps()
     WaitForLooks()
 
     -- So That The Camp Can Hold Nothing Else Next Time
-    camp.groups = { group }
+    for _, name in ipairs { 'groups', 'counts' } do
+        Replace(camp, name, { camp[name][FindGroup(camp, kinds)] })
+    end
+
+    Replace(camp, 'fillings', nil)
+    Replace(camp, 'shares', nil)
 
     if camp.nextSpawnTime - HoN.GetMatchTime() < 20000 then
         local spawnTime = camp.nextSpawnTime
@@ -579,12 +769,21 @@ function checks.Hero_That_Waits_For_A_Camp_To_Be_Filled_Walks_In_Afterwards()
 
     local walkingTime = camp.radius / hero:GetMoveSpeed() * 1000
 
+    -- When The Last Creep Of The Group Dies After The Beginning Of The Fight
+    local lastTime
+
     -- Returns What The Hero Gets If The Last Creep Can Die So Long After A Time
     local function GetGold(startTime, extraTime)
         return income.GetEarnings(hero, camp, (startTime + lastTime + extraTime) / 1000, 0).gold
     end
 
-    WaitFor('the fight to be played through', 10, function() return lastTime end)
+    WaitFor('the fight to be played through', 30, function()
+        local fight = income.camps.GetFillings(camp)[1].fights[hero:GetUniqueID()]
+
+        lastTime = fight ~= nil and fight.isPlayed and math.max(unpack(fight.ending.deathTimes)) or nil
+
+        return lastTime
+    end)
 
     local fillTime = camp.nextSpawnTime - HoN.GetMatchTime()
 
@@ -615,13 +814,14 @@ function checks.Camp_Holds_Two_Groups_After_Its_Creeps_Were_Away_When_The_Minute
 
     local firstCount, spawnTime = #camp.creeps, camp.nextSpawnTime
     local outside = camp.position + (found.place - camp.position) * (1.5 * camp.radius / lookingDistance)
-    local creepIDs = {}
+    local creepIDs, positions = {}, {}
 
     for _, creepID in ipairs(GetCreepIDs()) do
         local position = Testing.GetEntityInfo(creepID).position
 
         if Vector3.Distance2D(Vector3.Create(position.x, position.y), camp.position) <= camp.radius then
             table.insert(creepIDs, creepID)
+            positions[creepID] = position
         end
     end
 
@@ -642,41 +842,126 @@ function checks.Camp_Holds_Two_Groups_After_Its_Creeps_Were_Away_When_The_Minute
     Expect('how many groups there are', camp.stacks, 2)
     Expect('whether the team knows more creeps than before', #camp.creeps > firstCount, true)
     Expect('whether the team guesses', camp.isGuessed, false)
+
+    -- Somebody Who Has Never Been There Before Sees That There Are Too Many For One Group Once The First Ones Are Back
+    local creepCount = #camp.creeps
+
+    for creepID, position in pairs(positions) do
+        Testing.SetPosition(creepID, position.x, position.y)
+    end
+
+    camp.creeps = {}
+    WaitForLooks()
+    Expect('how many creeps the team sees at first sight', #camp.creeps, creepCount)
+    Expect('how many groups there are at first sight', camp.stacks, 2)
 end
 
-function checks.Group_Seen_In_Part_Is_The_One_That_The_Team_Has_Seen_Before()
-    local function MakeCreeps(kinds, fillCount)
-        local creeps = {}
+function checks.Camp_Seen_In_Part_Holds_One_Group()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
 
-        for _, kind in ipairs(kinds) do
-            table.insert(creeps, { kind = kind, fillCount = fillCount })
+    local found = FindCamps(object, 1)[1]
+    local camp, GetContents = found.camp, GetIncome().camps.GetContents
+
+    FillCamps()
+
+    local kinds, hidden = GetTrueKinds(camp), nil
+    local GetUnitsInRadius, CanSeePosition = HoN.GetUnitsInRadius, HoN.CanSeePosition
+
+    camp.shares = nil
+
+    -- As If One Of The Creeps Stood Behind A Tree
+    Replace(HoN, 'GetUnitsInRadius', function(...)
+        local others = {}
+
+        for uniqueID, unit in pairs(GetUnitsInRadius(...)) do
+            local isCreep = unit:GetTeam() == HoN.GetNeutralTeam() and Vector3.Distance2D(unit:GetPosition(), camp.position) <= camp.radius
+
+            hidden = hidden or isCreep and unit or nil
+
+            if unit ~= hidden then
+                others[uniqueID] = unit
+            end
         end
 
-        return creeps
+        return others
+    end)
+    Replace(HoN, 'CanSeePosition', function() return false end)
+
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    local seenCount = #camp.creeps
+
+    Expect('whether the team sees only some of the creeps', seenCount > 0, true)
+    Expect('whether the team guesses the others', camp.isGuessed, true)
+    Expect('how many groups there are of which the team sees a part', camp.stacks, 1)
+
+    local contents, shares = GetContents(camp)
+    local isPossible, total = false, 0
+
+    for index, creeps in ipairs(contents) do
+        Expect('whether ' .. GetKinds(creeps) .. ' is a group of the camp', FindGroup(camp, GetKinds(creeps)) ~= nil, true)
+        isPossible, total = isPossible or GetKinds(creeps) == kinds, total + shares[index]
     end
 
-    local GetContents = GetIncome().camps.GetContents
-    local groups = { MakeCreeps({ 'Wolf', 'Wolf', 'Leader' }, 1), MakeCreeps({ 'Ogre', 'Ogre' }, 2) }
+    Expect('whether the team takes ' .. kinds .. ' for possible', isPossible, true)
+    ExpectNear('how likely all that is possible is together', total, 1, 0.001)
 
-    local function GetSeen(kinds)
-        local contents = {}
+    -- The Minute Fills Nothing, Since They Stand There
+    local spawnTime = camp.nextSpawnTime
 
-        for _, content in ipairs(GetContents({ isGuessed = true, fillCount = 3, groups = groups, creeps = MakeCreeps(kinds, 3) })) do
-            table.insert(contents, GetKinds(content))
+    WaitFor('the next minute', 70, function() return camp.nextSpawnTime ~= spawnTime end)
+    WaitForLooks()
+    HoN.GetUnitsInRadius, HoN.CanSeePosition = GetUnitsInRadius, CanSeePosition
+    WaitForLooks()
+    Expect('which creeps the team knows once it sees all', GetKinds(camp.creeps), kinds)
+    Expect('how many groups there are once the team sees all', camp.stacks, 1)
+    Expect('whether the team still guesses', camp.isGuessed, false)
+    Expect('which group the team takes for the last one', camp.shares[FindGroup(camp, kinds)], 1)
+end
+
+function checks.Creeps_From_Before_Stay_Beside_Whoever_Is_Guessed()
+    local function MakeCamp(former, arrivals)
+        local creeps, new = {}, {}
+
+        for _, kind in ipairs(former) do
+            table.insert(creeps, { kind = kind, states = {}, talents = { auras = {} } })
         end
 
-        return table.concat(contents, ', ')
+        for _, kind in ipairs(arrivals) do
+            table.insert(creeps, { kind = kind, states = {}, talents = { auras = {} }, isNew = true })
+            table.insert(new, kind)
+        end
+
+        return {
+            isGuessed = true,
+            position = arena,
+            version = 0,
+            creeps = creeps,
+            arrivals = new,
+            groups = { { 'Neutral_Wolf', 'Neutral_Wolf', 'Neutral_WolfCommander' }, { 'Neutral_Ogre', 'Neutral_Ogre' }, {} },
+            counts = { { Neutral_Wolf = 2, Neutral_WolfCommander = 1 }, { Neutral_Ogre = 2 }, {} }
+        }
     end
 
-    Expect('what a camp can hold that nobody has seen', GetSeen({}), 'Leader Wolf Wolf, Ogre Ogre')
-    Expect('what a camp can hold of which the team sees a wolf', GetSeen({ 'Wolf' }), 'Leader Wolf Wolf')
-    Expect('what a camp can hold of which the team sees two ogres', GetSeen({ 'Ogre', 'Ogre' }), 'Ogre Ogre')
-    Expect('what a camp can hold of which the team sees a stranger', GetSeen({ 'Dragon' }), '')
+    local function GetAll(former, arrivals)
+        local titles = {}
 
-    -- Creeps From Before Stay Beside The New Ones
-    local contents = GetContents({ isGuessed = true, fillCount = 3, groups = groups, creeps = MakeCreeps({ 'Dragon' }, 2) })
+        for _, creeps in ipairs((GetIncome().camps.GetContents(MakeCamp(former, arrivals)))) do
+            table.insert(titles, (GetKinds(creeps):gsub('Neutral_', '')))
+        end
 
-    Expect('what a camp can hold beside an old dragon', GetKinds(contents[1]) .. ', ' .. GetKinds(contents[2]), 'Dragon Leader Wolf Wolf, Dragon Ogre Ogre')
+        return table.concat(titles, ', ')
+    end
+
+    Expect('what a camp can hold that nobody has seen', GetAll({}, {}), 'Wolf Wolf WolfCommander, Ogre Ogre, ')
+    Expect('what a camp can hold of which the team sees a wolf', GetAll({}, { 'Neutral_Wolf' }), 'Wolf Wolf WolfCommander')
+    Expect('what a camp can hold of which the team sees two ogres', GetAll({}, { 'Neutral_Ogre', 'Neutral_Ogre' }), 'Ogre Ogre')
+    Expect('what a camp can hold of which the team sees more than one group', GetAll({}, { 'Neutral_Ogre', 'Neutral_Wolf' }), 'Ogre Wolf')
+    Expect('what a camp can hold beside an old ogre', GetAll({ 'Neutral_Ogre' }, {}), 'Ogre Wolf Wolf WolfCommander, Ogre Ogre Ogre, Ogre')
+    Expect('what a camp can hold beside an old ogre and a new wolf', GetAll({ 'Neutral_Ogre' }, { 'Neutral_Wolf' }), 'Ogre Wolf Wolf WolfCommander')
 end
 
 function checks.Camp_That_Is_Too_Strong_Has_No_Clearing()
@@ -725,7 +1010,8 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
     local found = FindCamps(object, 1)[1]
     local clearing, income = HoN.GetTeamBotBrain().clearing, GetIncome()
     local DescribeHero, Play = clearing.DescribeHero, clearing.Play
-    local strike, playCount = { source = 'Strike', amount = 10, share = 0, chance = 1, isPure = true }, 0
+    local strike = { source = 'Strike', amount = 10, share = 0, chance = 1, isPure = true }
+    local playCount, renewedCount, won = 0, 0, {}
 
     -- As If An Ability Added This To Each Hit, Which Shows In None Of The Hero's Values
     Replace(clearing, 'DescribeHero', function(who)
@@ -736,21 +1022,30 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
         return description
     end)
 
-    Replace(clearing, 'Play', function(...)
+    Replace(clearing, 'Play', function(fighter, creeps, options)
+        local ending = Play(fighter, creeps, options)
+
         playCount = playCount + 1
 
-        return Play(...)
+        -- Every Fight Is Played Through Again With Creeps That Hit Harder, And The Hero Has To Win Both Times
+        if options.harm == nil then
+            renewedCount, won[creeps] = renewedCount + (won[creeps] and 1 or 0), false
+        else
+            won[creeps] = ending ~= nil
+        end
+
+        return ending
     end)
 
-    -- Returns How Many Fights Are Played Through Because Somebody Asks For Every Camp
+    -- Returns How Many Times The Brain Plays Through A Fight Because Somebody Asks For Every Camp, And How Many Of These Fights The Hero Had Won Before
     local function CountPlays()
-        playCount = 0
+        playCount, renewedCount = 0, 0
 
         for _, camp in ipairs(income.GetCamps()) do
             income.GetEarnings(hero, camp, 120)
         end
 
-        return playCount
+        return playCount, renewedCount
     end
 
     Testing.LevelMax(heroID)
@@ -758,19 +1053,56 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
     FillCamps()
     PutAt(object, found.place)
     WaitForLooks()
-    CountPlays()
+    WaitFor('every fight to be played through', 60, function() return CountPlays() == 0 end)
 
     local former, askedCount = income.GetClearing(hero, found.camp).duration, 0
 
     strike = { source = 'Strike', amount = 100, share = 0, chance = 1, isPure = true }
 
     WaitFor('the hero to need less time', 30, function()
-        askedCount = askedCount + CountPlays()
+        askedCount = askedCount + select(2, CountPlays())
 
         return income.GetClearing(hero, found.camp).duration < former
     end)
 
-    Expect('how many fights were played through for the answers', askedCount, 0)
+    -- A Fight That The Hero Could Not Win Before Says Nothing About A Stronger One
+    Expect('how many fights that the hero had won were played through again for the answers', askedCount, 0)
+
+    -- Who Has Got Weaker Has No Former Answer, But No Frame Plays Through More Than A Few Fights, Each Of Them Twice
+    WaitFor('every fight to be played through again', 60, function()
+        coroutine.yield()
+
+        return CountPlays() == 0
+    end)
+
+    local mostPlays, unknownCount = 0, 0
+
+    strike = { source = 'Strike', amount = 10, share = 0, chance = 1, isPure = true }
+
+    WaitFor('the hero to need more time', 5, function()
+        mostPlays = math.max(mostPlays, CountPlays())
+
+        local present, isUnknown = income.GetClearing(hero, found.camp)
+
+        return isUnknown or present.duration >= former - 1
+    end)
+
+    WaitFor('every camp to have an answer', 60, function()
+        mostPlays = math.max(mostPlays, CountPlays())
+
+        local isOver = true
+
+        for _, camp in ipairs(income.GetCamps()) do
+            local _, isUnknown = income.GetClearing(hero, camp)
+
+            unknownCount, isOver = unknownCount + (isUnknown and 1 or 0), isOver and not isUnknown
+        end
+
+        return isOver
+    end)
+
+    Expect('whether the brain has said that it does not know yet', unknownCount > 0, true)
+    Expect('whether a frame played through ' .. mostPlays .. ' times', mostPlays > 0 and mostPlays <= 6, true)
 end
 
 function checks.Hero_That_Has_Got_Weaker_Is_Never_Told_What_It_Could_Do_Before()

@@ -34,8 +34,16 @@ local blendedStrengths = {
     'agility', 'armormultiplier', 'attackspeedmultiplier', 'evasion', 'healthregenmultiplier', 'intelligence', 'maxhealthmultiplier', 'maxmovespeed', 'movespeedmultiplier', 'strength', 'totaldamagemultiplier'
 }
 
+-- Rules Of The Game That The Match Server Tells Only For Units In Sight: What A Point Of Armour Adds To The Hits That It Takes To Kill Somebody, As A Share Of Them, And Which Part Of Its Damage A Creep Of The Jungle Does To A Hero
+local armourWorth, jungleMultiplier = 0.06, 0.6
+
 -- What The Abilities Of Each Kind Of Creep Do To Its Attacks And To Its Friends
 local talents = {}
+
+-- Returns Which Share Of Each Hit An Armour Keeps Away, Which Is Below Zero For One Below Zero
+local function GetResistance(armour)
+    return armour >= 0 and armourWorth * armour / (1 + armourWorth * armour) or (1 - armourWorth) ^ -armour - 1
+end
 
 -- Takes Away From Somebody What A State Has Given To It, By The Names That The Game's Definitions Have
 function clearing.Weaken(fighter, strengths)
@@ -45,7 +53,7 @@ function clearing.Weaken(fighter, strengths)
 
     fighter.damage = fighter.damage - Get('damage') - Get('basedamagemultiplier') * fighter.baseDamage
     fighter.healthRegen = fighter.healthRegen - Get('healthregen') - Get('healthregenpercent') * fighter.maximumHealth
-    fighter.lifeSteal = fighter.lifeSteal - Get('lifesteal')
+    fighter.lifeSteal = (fighter.lifeSteal or 0) - Get('lifesteal')
 
     local lostSpeed = Get('attackspeed') + Get('attackspeedmultiplier')
 
@@ -56,13 +64,9 @@ function clearing.Weaken(fighter, strengths)
         fighter.cooldown, fighter.duration, fighter.actionTime = fighter.cooldown * factor, fighter.duration * factor, fighter.actionTime * factor
     end
 
-    -- The Resistance Tells How Much Each Point Of The Armour Is Worth
-    if Get('armor') ~= 0 and fighter.armour > 0 and fighter.resistance < 1 then
-        local pointWorth = fighter.resistance / (1 - fighter.resistance) / fighter.armour
-
-        local armour = fighter.armour - Get('armor')
-
-        fighter.armour, fighter.resistance = armour, armour >= 0 and pointWorth * armour / (1 + pointWorth * armour) or (1 - pointWorth) ^ -armour - 1
+    if Get('armor') ~= 0 then
+        fighter.armour = fighter.armour - Get('armor')
+        fighter.resistance = GetResistance(fighter.armour)
     end
 end
 
@@ -109,7 +113,8 @@ function clearing.GetTalents(kind)
             local strengths = effect.trigger == 'always' and effect.condition == nil and effect.strengthens ~= nil and GetStrengths(effect) or nil
 
             if strengths ~= nil and effect.on == 'allies' then
-                table.insert(talent.auras, { state = effect.state, strengths = strengths })
+                -- What It Gives Only To Heroes Is Nothing For Its Friends
+                table.insert(talent.auras, { state = effect.state, strengths = (knowledge.GetStrengths(effect.state, function() return false end)) })
             elseif strengths ~= nil and strengths.criticalchance ~= nil and strengths.criticalmultiplier ~= nil then
                 talent.criticalFactor = 1 + strengths.criticalchance * (strengths.criticalmultiplier - 1)
             end
@@ -164,6 +169,88 @@ function clearing.DescribeCreep(unit, hero, heroCount)
         states = states,
         talents = clearing.GetTalents(kind)
     }
+end
+
+-- Returns The Same For A Creep That Nobody Sees, As The Definition Of Its Kind Tells It
+local function DescribeKind(kind, x, y, heroCount)
+    local function Get(name)
+        return attack.GetKindNumber(kind, name) or 0
+    end
+
+    local gold, bounty = attack.GetKindBounty(kind, 1)
+    local damage, experience = (Get('attackdamagemin') + Get('attackdamagemax')) / 2, {}
+
+    for count = 1, heroCount do
+        experience[count] = bounty / count
+    end
+
+    return {
+        kind = kind,
+        x = x,
+        y = y,
+        health = Get('maxhealth'),
+        maximumHealth = Get('maxhealth'),
+        healthRegen = Get('healthregen'),
+        boundsRadius = Get('boundsradius'),
+        speed = Get('movespeed'),
+        damage = damage,
+        baseDamage = damage,
+        damageMultiplier = jungleMultiplier,
+        attackRange = Get('attackrange'),
+        attackSpeed = 1,
+        cooldown = Get('attackcooldown'),
+        duration = Get('attackduration'),
+        actionTime = Get('attackactiontime'),
+        projectileSpeed = attack.GetKindProjectileSpeed(kind, 1),
+        noticingRange = Get('aggrorange'),
+        armour = Get('armor'),
+        resistance = GetResistance(Get('armor')),
+        magicResistance = GetResistance(Get('magicarmor')),
+        vulnerability = 1,
+        gold = gold,
+        experience = experience,
+        states = {},
+        talents = clearing.GetTalents(kind)
+    }
+end
+
+-- Returns The Creeps Of These Kinds That Stand Together At A Place Where Nobody Has Seen Them, Maybe With Others Whom Somebody Has Seen There
+-- An Aura That Reaches Only Some Of Its Friends, Such As Those That Shoot, Counts For All Of Them, Which Makes A Few Stronger Than They Are
+function clearing.DescribeGroup(kinds, x, y, heroCount, others)
+    local creeps, auras = {}, {}
+
+    local function CollectAuras(creep)
+        for _, aura in ipairs(creep.talents.auras) do
+            auras[aura.state] = aura.strengths
+        end
+    end
+
+    for index, kind in ipairs(kinds) do
+        creeps[index] = DescribeKind(kind, x, y, heroCount)
+        CollectAuras(creeps[index])
+    end
+
+    for _, creep in ipairs(others or {}) do
+        CollectAuras(creep)
+    end
+
+    for state, strengths in pairs(auras) do
+        local losses = {}
+
+        for name, value in pairs(strengths) do
+            losses[name] = type(value) == 'number' and -value or nil
+        end
+
+        for _, creep in ipairs(creeps) do
+            creep.states[state] = true
+            creep.speed = creep.speed * (1 + (strengths.movespeedmultiplier or 0))
+            creep.maximumHealth = creep.maximumHealth * (1 + (strengths.maxhealthmultiplier or 0))
+            creep.health = creep.maximumHealth
+            clearing.Weaken(creep, losses)
+        end
+    end
+
+    return creeps
 end
 
 -----------------------------------------------------------------------------

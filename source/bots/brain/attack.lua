@@ -39,15 +39,17 @@ local function ReadLevels(text, Read)
     return values
 end
 
--- Returns The Value That Counts For A Unit, Where The Last One Is Also That Of All Higher Levels, Or Nothing If It Depends On A Level That The Bot Cannot Know
-local function GetForLevel(values, unit)
+-- Returns The Value That Counts At A Level, Where The Last One Is Also That Of All Higher Levels, Or Nothing If It Depends On A Level That The Bot Cannot Know
+local function GetAtLevel(values, level)
     if #values < 2 then
         return values[1]
     end
 
-    local level = unit:GetLevel()
-
     return level ~= nil and values[math.max(1, math.min(level, #values))] or nil
+end
+
+local function GetForLevel(values, unit)
+    return GetAtLevel(values, #values > 1 and unit:GetLevel() or nil)
 end
 
 local function ReadName(text)
@@ -117,6 +119,7 @@ local function ReadUnitAttack(definition)
     end
 
     return {
+        attributes = attributes,
         projectiles = ReadLevels(attributes.attackprojectile, ReadName),
         projectileNames = CollectProjectiles(definition, {}),
         forwardOffsets = ReadLevels(attributes.attackoffset, ReadForwardOffset),
@@ -224,10 +227,10 @@ local function GetAngle(unit, position, targetPosition)
     return math.deg(math.abs(math.atan2(heading.x * direction.y - heading.y * direction.x, heading.x * direction.x + heading.y * direction.y)))
 end
 
--- Returns The Speed Of A Unit's Projectile, In Game Units Per Second, Or Nothing For A Unit Without One And If The Bot Cannot Know It
-function attack.GetProjectileSpeed(unit)
-    local readings, unitAttack = GetReadings(), GetUnitAttack(unit)
-    local projectile = unitAttack ~= nil and GetForLevel(unitAttack.projectiles, unit) or nil
+-- Returns The Speed Of The Projectile That Units Of A Kind Have At A Level, In Game Units Per Second, Or Nothing For Those Without One And If The Bot Cannot Know It
+function attack.GetKindProjectileSpeed(typeName, level)
+    local readings, unitAttack = GetReadings(), GetKindAttack(typeName)
+    local projectile = unitAttack ~= nil and GetAtLevel(unitAttack.projectiles, level) or nil
 
     if projectile == nil then
         return nil
@@ -240,6 +243,10 @@ function attack.GetProjectileSpeed(unit)
     end
 
     return readings[projectile] or nil
+end
+
+function attack.GetProjectileSpeed(unit)
+    return attack.GetKindProjectileSpeed(unit:GetTypeName(), unit:GetLevel())
 end
 
 -- Returns The Lowest And The Highest Damage Of A Hit After The Multiplier And The Armour, Or Nothing If The Bot Cannot Know It
@@ -421,15 +428,26 @@ function attack.GetAbilityNames(typeName)
     return unitAttack ~= nil and unitAttack.abilityNames or {}
 end
 
--- Returns The Gold That Whoever Kills A Unit Gets On Average, And The Experience That The Heroes Nearby Get, Which Are Nothing If The Bot Cannot Know Them
-function attack.GetBounty(unit)
-    local unitAttack = GetUnitAttack(unit)
+-- Returns A Number That The Definition Of A Kind Of Unit Has For The First Level, Or Nothing If There Is None
+function attack.GetKindNumber(typeName, name)
+    local unitAttack = GetKindAttack(typeName)
+
+    return unitAttack ~= nil and ReadLevels(unitAttack.attributes[name], tonumber)[1] or nil
+end
+
+-- Returns The Gold That Whoever Kills A Unit Of A Kind At A Level Gets On Average, And The Experience That The Heroes Nearby Get, Which Are Nothing If The Bot Cannot Know Them
+function attack.GetKindBounty(typeName, level)
+    local unitAttack = GetKindAttack(typeName)
 
     if unitAttack == nil then
         return 0, 0
     end
 
-    local lowest, highest = GetForLevel(unitAttack.lowestGold, unit) or 0, GetForLevel(unitAttack.highestGold, unit) or 0
+    local lowest, highest = GetAtLevel(unitAttack.lowestGold, level) or 0, GetAtLevel(unitAttack.highestGold, level) or 0
 
-    return (lowest + highest) / 2, GetForLevel(unitAttack.experience, unit) or 0
+    return (lowest + highest) / 2, GetAtLevel(unitAttack.experience, level) or 0
+end
+
+function attack.GetBounty(unit)
+    return attack.GetKindBounty(unit:GetTypeName(), unit:GetLevel())
 end

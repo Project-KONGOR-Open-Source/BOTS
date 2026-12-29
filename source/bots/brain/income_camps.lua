@@ -8,7 +8,7 @@ object.income.camps = {}
 
 local clearing, camps, map = object.clearing, object.income.camps, object.map
 
-local huge, min = math.huge, math.min
+local huge, max, min = math.huge, math.max, math.min
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, alive = 0x01, 0x20
@@ -24,8 +24,17 @@ local directionCount = 8
 
 local list
 
+-- How Many Heroes The Team Has, Among Whom They Can Share Experience
+local heroCount = 0
+
 -- The "unit" And The "camp" Of Each Creep Of The Jungle, By Its Unique ID
 local homes = {}
+
+-- What Each Group Is Like When It Has Just Come, By Its Kinds And By How Far It Follows Somebody, Since Many Camps Can Hold The Same Ones
+local fillings = {}
+
+-- The Kinds Whose Definitions Nobody Has Read Yet
+local unreadKinds = {}
 
 local nextFillTime = 0
 local lookingPlace = 0
@@ -61,6 +70,17 @@ local function FindSpots(camp)
     return spots
 end
 
+-- Returns How Many Of Each Kind There Are
+local function CountKinds(kinds)
+    local counts = {}
+
+    for _, kind in ipairs(kinds) do
+        counts[kind] = (counts[kind] or 0) + 1
+    end
+
+    return counts
+end
+
 -- Returns The Camps Of The Map, Which Are An Empty List On A Map Without A Jungle
 function camps.GetList()
     if list ~= nil then
@@ -71,25 +91,37 @@ function camps.GetList()
 
     for _, camp in ipairs(list) do
         camp.nearestLane, camp.laneDistance = FindNearestLane(camp.position)
-        camp.creeps, camp.groups, camp.spots = {}, {}, FindSpots(camp)
+        camp.creeps, camp.spots = {}, FindSpots(camp)
         camp.isEmpty, camp.isGuessed, camp.stacks = true, false, 0
 
-        -- "version" Changes With What The Camp Holds, And "fillCount" Tells Groups Apart
-        camp.version, camp.fillCount, camp.arrivals = 0, 0, {}
+        -- "version" Changes With What The Camp Holds, And "arrivals" Has The Kinds Of The Creeps That The Team Has Seen Since It Knew All Who Were There, Dead Ones Too
+        camp.version, camp.arrivals, camp.counts = 0, {}, {}
+
+        for place, kinds in ipairs(camp.groups) do
+            table.sort(kinds)
+            camp.counts[place] = CountKinds(kinds)
+
+            for _, kind in ipairs(kinds) do
+                unreadKinds[kind] = true
+            end
+        end
     end
 
     return list
 end
 
--- Returns How Many Of Each Kind Are In A Group
-local function CountKinds(group)
-    local counts = {}
+-- Reads What The Definition Of One More Kind Of Creep Tells, And Returns Whether There Was One Left
+function camps.ReadNext()
+    local kind = next(unreadKinds)
 
-    for _, creep in ipairs(group) do
-        counts[creep.kind] = (counts[creep.kind] or 0) + 1
+    if kind == nil then
+        return false
     end
 
-    return counts
+    unreadKinds[kind] = nil
+    clearing.DescribeGroup({ kind }, 0, 0, 1)
+
+    return true
 end
 
 local function Contains(counts, otherCounts)
@@ -102,57 +134,122 @@ local function Contains(counts, otherCounts)
     return true
 end
 
--- Notes The Group That Has Come With The Last Filling, All Of Which The Team Sees, Unless It Knows Such A Group Already
--- Of A Group That Is Part Of Another One, Somebody Has Killed The Others Before The Team Came
-local function KeepGroup(camp)
-    local counts = CountKinds(camp.arrivals)
-    local groups = { camp.arrivals }
+-- Returns The Places Of The Groups Of Which Creeps Of These Kinds Can Be A Part
+local function FindGroups(camp, kinds)
+    local places, counts = {}, CountKinds(kinds)
 
-    camp.arrivals = {}
-
-    for _, group in ipairs(camp.groups) do
-        local knownCounts = CountKinds(group)
-
-        -- Of Two That Are Alike, The Newer One Can Have Become Stronger Since
-        if not Contains(counts, knownCounts) then
-            if Contains(knownCounts, counts) then
-                return
-            end
-
-            table.insert(groups, group)
+    for place, groupCounts in ipairs(camp.counts) do
+        if Contains(groupCounts, counts) then
+            table.insert(places, place)
         end
     end
 
-    -- Whoever Holds The Former List Notices That There Is Another One
-    camp.groups = groups
+    return places
 end
 
--- Returns A Creep As It Is When It Has Just Appeared
-local function Restore(creep)
-    local restored = {}
-
-    for name, value in pairs(creep) do
-        restored[name] = value
+-- Returns How Many Groups It Takes At Least To Have All These Creeps, Of Which Some Can Have Died, But No More Than So Many
+local function CountGroups(camp, counts, most)
+    if next(counts) == nil or most == 0 then
+        return 0
     end
 
-    restored.x, restored.y, restored.health = creep.homeX, creep.homeY, creep.maximumHealth
+    local fewest, isKnown = most, false
 
-    return restored
+    for _, groupCounts in ipairs(camp.counts) do
+        local others, isSmaller = {}, false
+
+        for kind, count in pairs(counts) do
+            local missingCount = count - (groupCounts[kind] or 0)
+
+            others[kind] = missingCount > 0 and missingCount or nil
+            isSmaller = isSmaller or missingCount < count
+        end
+
+        if isSmaller then
+            fewest, isKnown = min(fewest, 1 + CountGroups(camp, others, fewest - 1)), true
+        end
+    end
+
+    -- What Is In No Group Has Come In Another Way
+    return isKnown and fewest or 0
 end
 
 local function CountStacks(camp)
-    -- Whoever Is Guessed Has Come With The Last Filling
-    local fills, count = { [camp.fillCount] = camp.isGuessed }, camp.isGuessed and 1 or 0
+    local kinds, formerKinds = {}, {}
 
     for _, creep in ipairs(camp.creeps) do
-        if not fills[creep.fillCount] then
-            fills[creep.fillCount] = true
-            count = count + 1
+        table.insert(kinds, creep.kind)
+
+        if not creep.isNew then
+            table.insert(formerKinds, creep.kind)
         end
+    end
+
+    local most = camp.maximumStacks or #kinds
+    local count = max(min(#kinds, 1), CountGroups(camp, CountKinds(kinds), most))
+
+    -- Whoever Is Guessed Has Come With The Last Filling
+    if camp.isGuessed then
+        count = max(count, 1 + CountGroups(camp, CountKinds(formerKinds), most))
     end
 
     camp.stacks = camp.maximumStacks ~= nil and min(count, camp.maximumStacks) or count
     camp.isEmpty = count == 0
+end
+
+-- Returns How Likely Each Group Of A Camp Is To Come Next, If These Say How Likely Each Is The One That Came Last, Or Nothing Says It Because None Has Come Yet
+function camps.GetNextShares(camp, shares)
+    local count, nextShares = #camp.groups, {}
+
+    for place = 1, count do
+        nextShares[place] = shares == nil and 1 / count or 0
+    end
+
+    for formerPlace, share in ipairs(shares or {}) do
+        -- None Comes Twice In A Row, But The Next One In The List In Its Place, Or After The Last One The One Before It
+        local heir = formerPlace < count and formerPlace + 1 or max(1, count - 1)
+
+        for place = 1, count do
+            local follower = place ~= formerPlace and place or heir
+
+            nextShares[follower] = nextShares[follower] + share / count
+        end
+    end
+
+    return nextShares
+end
+
+-- Notes Which Group Came Last, Once The Team Has Seen All Of The Camp, Or As Much As It Will Ever See
+local function NoteArrivals(camp)
+    local places = FindGroups(camp, camp.arrivals)
+
+    -- Somebody Can Have Killed Some Of Them Before, But Only If There Is No Group With Exactly These
+    for _, place in ipairs(places) do
+        if #camp.groups[place] == #camp.arrivals then
+            places = { place }
+
+            break
+        end
+    end
+
+    -- A Stack That Nobody Has Seen Before Tells Nothing
+    if #camp.arrivals > 0 and #places > 0 then
+        camp.shares = {}
+
+        for place = 1, #camp.groups do
+            camp.shares[place] = 0
+        end
+
+        for _, place in ipairs(places) do
+            camp.shares[place] = 1 / #places
+        end
+    end
+
+    camp.arrivals = {}
+
+    for _, creep in ipairs(camp.creeps) do
+        creep.isNew = nil
+    end
 end
 
 -- Returns Whether The Team Sees Everybody Who Can Be In A Camp
@@ -166,47 +263,97 @@ local function IsInSight(camp)
     return true
 end
 
--- Returns All That A Camp Can Hold, As Far As The Team Knows, Each As A List Of Creeps
--- Of A Group That The Team Has Seen Only In Part, It Knows The Rest If It Has Seen Such A Group Before
+-- Returns Whether More Is Known About Some Creeps That Were Described By Their Definitions, Or Whether Others Share Their Experience
+local function HaveChanged(creeps)
+    for _, creep in ipairs(creeps) do
+        if creep.talents ~= clearing.GetTalents(creep.kind) or #creep.experience ~= heroCount then
+            return true
+        end
+    end
+
+    return false
+end
+
+-- Returns Creeps With Whom A Hero Can Have To Fight All At Once, With What "income.lua" Has To Know About Them
+local function MakeContent(camp, creeps)
+    creeps.chaseTime, creeps.chaseDistance, creeps.fights = camp.chaseTime, camp.chaseDistance, {}
+
+    return creeps
+end
+
+-- Returns What A Camp Holds After Each Of Its Groups Has Come Into It While It Was Empty, In The Order Of The Groups
+function camps.GetFillings(camp)
+    if camp.fillings ~= nil then
+        return camp.fillings
+    end
+
+    camp.fillings = {}
+
+    for place, kinds in ipairs(camp.groups) do
+        local title = table.concat({ camp.chaseTime or huge, camp.chaseDistance or huge, unpack(kinds) }, ' ')
+
+        if fillings[title] == nil or HaveChanged(fillings[title]) then
+            fillings[title] = MakeContent(camp, clearing.DescribeGroup(kinds, 0, 0, heroCount))
+
+            -- It Stands At No Place Of The Map
+            fillings[title].isAnywhere = true
+        end
+
+        camp.fillings[place] = fillings[title]
+    end
+
+    return camp.fillings
+end
+
+-- Returns All That A Camp Can Hold Now As Far As The Team Knows, Each As A List Of Creeps, And How Likely Each Of Them Is
 function camps.GetContents(camp)
-    if not camp.isGuessed then
-        return #camp.creeps > 0 and { camp.creeps } or {}
+    local shares = camp.isGuessed and (camp.shares or camps.GetNextShares(camp)) or nil
+
+    if camp.isGuessed and #camp.creeps == 0 and #camp.arrivals == 0 then
+        return camps.GetFillings(camp), shares
+    elseif camp.contents ~= nil and camp.contents.version == camp.version then
+        return camp.contents, camp.contents.shares
     end
 
-    local contents, arrivals = {}, {}
+    local contents = { version = camp.version, shares = {} }
+    local places = camp.isGuessed and FindGroups(camp, camp.arrivals) or {}
+    local total = 0
 
-    for _, creep in ipairs(camp.creeps) do
-        if creep.fillCount == camp.fillCount then
-            table.insert(arrivals, creep)
+    for _, place in ipairs(places) do
+        local missingCounts, missingKinds = CountKinds(camp.arrivals), {}
+
+        for _, kind in ipairs(camp.groups[place]) do
+            if (missingCounts[kind] or 0) > 0 then
+                missingCounts[kind] = missingCounts[kind] - 1
+            else
+                table.insert(missingKinds, kind)
+            end
         end
-    end
 
-    local seenCounts = CountKinds(arrivals)
+        local creeps = { unpack(camp.creeps) }
 
-    for _, group in ipairs(camp.groups) do
-        if Contains(CountKinds(group), seenCounts) then
-            local missingCounts, content = CountKinds(group), {}
-
-            for _, creep in ipairs(camp.creeps) do
-                table.insert(content, creep)
-            end
-
-            for kind, count in pairs(seenCounts) do
-                missingCounts[kind] = missingCounts[kind] - count
-            end
-
-            for _, creep in ipairs(group) do
-                if missingCounts[creep.kind] > 0 then
-                    missingCounts[creep.kind] = missingCounts[creep.kind] - 1
-                    table.insert(content, creep)
-                end
-            end
-
-            table.insert(contents, content)
+        for _, creep in ipairs(clearing.DescribeGroup(missingKinds, camp.position.x, camp.position.y, heroCount, camp.creeps)) do
+            table.insert(creeps, creep)
         end
+
+        table.insert(contents, MakeContent(camp, creeps))
+        table.insert(contents.shares, shares[place])
+        total = total + shares[place]
     end
 
-    return contents
+    -- The Team Knows All Of Them, Or They Have Come In More Than One Group
+    if #contents == 0 then
+        contents[1], contents.shares[1], total = MakeContent(camp, { unpack(camp.creeps) }), 1, 1
+    end
+
+    for index, share in ipairs(contents.shares) do
+        -- What The Team Sees Can Speak Against What It Took For Likely
+        contents.shares[index] = total > 0 and share / total or 1 / #contents
+    end
+
+    camp.contents = contents
+
+    return contents, contents.shares
 end
 
 -- Returns The Camp Of A Creep That Has Not Been Seen Before
@@ -242,7 +389,7 @@ function camps.FindHero()
 end
 
 -- Returns The Description Of A Creep In Sight, With What The Team Remembers Of It
-local function Describe(unit, former, hero, heroCount, time)
+local function Describe(unit, former, hero, time)
     local creep = clearing.DescribeCreep(unit, hero, heroCount)
 
     -- What A Creep Gets Back Once Nobody Sees It Any More Is Counted From Here
@@ -255,7 +402,7 @@ local function Describe(unit, former, hero, heroCount, time)
         creep.homeX, creep.homeY = former.homeX, former.homeY
     end
 
-    creep.fillCount = former ~= nil and former.fillCount or nil
+    creep.isNew = former == nil or former.isNew
 
     return creep
 end
@@ -278,29 +425,18 @@ local function PassTime(creep, camp, time)
     return hasChanged
 end
 
--- Gives These Creeps What Their Abilities Do As Soon As That Has Been Read, And Returns Whether It Has Changed
-local function RenewTalents(creeps)
-    local hasChanged = false
+-- Gives A Creep What Its Abilities Do As Soon As That Has Been Read, And Returns Whether It Has Changed
+local function RenewTalents(creep)
+    local talents = clearing.GetTalents(creep.kind)
+    local hasChanged = creep.talents ~= talents
 
-    for _, creep in ipairs(creeps) do
-        local talents = clearing.GetTalents(creep.kind)
-
-        if creep.talents ~= talents then
-            creep.talents, hasChanged = talents, true
-        end
-    end
+    creep.talents = talents
 
     return hasChanged
 end
 
-local function LookAtCamp(camp)
+local function LookAtCamp(camp, hero)
     local time = HoN.GetMatchTime()
-    local hero, heroCount = camps.FindHero()
-
-    if hero == nil then
-        return
-    end
-
     local creeps, known = {}, {}
     local isInSight, hasChanged = IsInSight(camp), false
 
@@ -308,7 +444,7 @@ local function LookAtCamp(camp)
         local unit = creep.unit
 
         if unit:IsValid() and unit:GetHealth() ~= nil and unit:IsAlive() and unit:GetOwnerPlayerID() == nil then
-            local present = Describe(unit, creep, hero, heroCount, time)
+            local present = Describe(unit, creep, hero, time)
 
             -- A Difference Counts From The Health For Which The Last Fight Was Played Through
             present.notedHealth = creep.notedHealth
@@ -323,7 +459,8 @@ local function LookAtCamp(camp)
             -- The Team Sees That It Is Dead, That It Belongs To A Player Now, Or That It Is Neither Where It Was Nor Where It Belongs; A Creep That Dies Out Of Sight Is Not Valid Any More, Which No Player Would Know
             hasChanged = true
         else
-            hasChanged = PassTime(creep, camp, time) or RenewTalents { creep } or hasChanged
+            hasChanged = PassTime(creep, camp, time) or hasChanged
+            hasChanged = RenewTalents(creep) or hasChanged
             table.insert(creeps, creep)
         end
     end
@@ -333,11 +470,11 @@ local function LookAtCamp(camp)
             homes[uniqueID] = homes[uniqueID] or { unit = unit, camp = FindCamp(unit:GetPosition()) }
 
             if homes[uniqueID].camp == camp then
-                local creep = Describe(unit, nil, hero, heroCount, time)
+                local creep = Describe(unit, nil, hero, time)
 
-                creep.fillCount, creep.notedHealth = camp.fillCount, creep.health
+                creep.notedHealth = creep.health
                 table.insert(creeps, creep)
-                table.insert(camp.arrivals, Restore(creep))
+                table.insert(camp.arrivals, creep.kind)
 
                 -- Who Sees Only Some Of The New Creeps Still Has To Guess The Others
                 camp.isGuessed, hasChanged = not isInSight, true
@@ -348,32 +485,23 @@ local function LookAtCamp(camp)
     camp.creeps = creeps
 
     if isInSight then
-        if #camp.arrivals > 0 then
-            KeepGroup(camp)
-        end
-
+        NoteArrivals(camp)
         hasChanged = hasChanged or camp.isGuessed
         camp.isGuessed, camp.seenTime = false, time
     elseif next(known) ~= nil then
         camp.seenTime = time
     end
 
-    local haveGroupsChanged = false
-
-    for _, group in ipairs(camp.groups) do
-        haveGroupsChanged = RenewTalents(group) or haveGroupsChanged
+    for _, filling in ipairs(camp.fillings or {}) do
+        if HaveChanged(filling) then
+            camp.fillings, hasChanged = nil, hasChanged or camp.isGuessed
+        end
     end
 
-    if haveGroupsChanged then
-        -- Whoever Holds The Former List Notices That There Is Another One
-        camp.groups = { unpack(camp.groups) }
-    end
-
-    if hasChanged or haveGroupsChanged and camp.isGuessed then
+    if hasChanged then
         camp.version = camp.version + 1
+        CountStacks(camp)
     end
-
-    CountStacks(camp)
 end
 
 -- Notes That The Camps Have Been Filled, As Far As Nobody Who The Team Knows Of Has Stood In The Way
@@ -397,17 +525,17 @@ local function Refill()
         local camp = list[index]
 
         if camp.nextSpawnTime ~= nil and camp.nextSpawnTime ~= present.nextSpawnTime then
-            local isBlocked = camp.maximumStacks ~= nil and camp.stacks >= camp.maximumStacks
+            -- If Nobody Has Seen Who Came The Last Time, They Still Stand There
+            local isBlocked = camp.isGuessed and #camp.arrivals == 0 or camp.maximumStacks ~= nil and camp.stacks >= camp.maximumStacks
 
             for _, creep in ipairs(camp.creeps) do
                 isBlocked = isBlocked or Vector3.Distance2D(Vector3.Create(creep.x, creep.y), camp.position) <= camp.radius
             end
 
-            camp.fillCount, camp.arrivals = camp.fillCount + 1, {}
-
             -- What The Team Sees It Does Not Have To Guess
-            if not isBlocked and not camp.isGuessed and not IsInSight(camp) then
-                camp.isGuessed = true
+            if not isBlocked and not IsInSight(camp) then
+                NoteArrivals(camp)
+                camp.isGuessed, camp.shares = true, camps.GetNextShares(camp, camp.shares)
                 camp.version = camp.version + 1
                 CountStacks(camp)
             end
@@ -420,9 +548,12 @@ end
 
 -- Goes On With The Next Camp
 function camps.Update()
-    if #camps.GetList() > 0 then
+    local hero, count = camps.FindHero()
+
+    if hero ~= nil and #camps.GetList() > 0 then
+        heroCount = count
         Refill()
         lookingPlace = lookingPlace % #list + 1
-        LookAtCamp(list[lookingPlace])
+        LookAtCamp(list[lookingPlace], hero)
     end
 end
