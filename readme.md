@@ -14,6 +14,8 @@ The bots of Heroes Of Newerth are written in Lua and run on the match server. Th
 
 A new brain, which all heroes will share, is being built in `source/bots/brain/` to replace the scripts described below. Please open an issue before you start on a hero, so that your work is not lost.
 
+The new brain counts on thinking in every step of the match, and on being told at once about every hit. So a match server on which it plays has to leave the settings `sv_botFrameDistribution` and `sv_botEventInterval` at their defaults.
+
 ## How The Bots Work
 
 - **Definitions** (`source/bots/definitions/`) introduce each bot to the game: its name, its hero, its description, and the script to run.
