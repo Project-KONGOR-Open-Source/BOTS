@@ -856,6 +856,9 @@ function checks.Definition_That_Raises_An_Error_Does_Not_Keep_The_Rest_From_Bein
         end
     end
 
+    -- It Asks For Some Of The Abilities Earlier, And So For The Ability After The Broken One
+    Replace(HoN.GetTeamBotBrain().income, 'Update', function() end)
+
     -- A Reading That Has Begun Already Can Be Past The Broken One
     Replace(object.knowledge.shared, 'readingAhead', nil)
     Replace(HoN.GetTeamBotBrain(), 'readings', {})
