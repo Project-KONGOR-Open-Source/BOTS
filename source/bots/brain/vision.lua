@@ -248,6 +248,7 @@ local function Choose(weighed, places, side, count)
 
         local place = places[bestIndex]
 
+        -- Whoever Can Walk There From One Base Can Do So From The Other, So It Is Asked Only Once For Both Sides
         if place.isReachable == nil then
             place.isReachable = HoN.GetPathLength(home, place.position) ~= nil
             Work(300)
