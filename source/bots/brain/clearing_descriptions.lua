@@ -1,6 +1,7 @@
 -- What Counts Of Somebody Who Fights In A Camp Of The Jungle, Noted While The Bots Can Ask For It
 
 -- "clearing.lua" Runs This File And Plays Through The Fights Of Those Who Are Described Here
+-- A Description Of A Hero Tells How It Is When It Is On Its Own Out There, Without What A Well, A Rune, A Potion, Or A Friend Lends It For A While; What Weakens It Counts, Although It Can Be Over Soon Too
 -- "strikes" And "heals" Are What Comes With The Hits Of The Hero, Each With These Fields:
 --     source          The Name Of The Ability Or The Item, By Which The Same One Is Found Again
 --     amount, share   What It Takes Or Gives, And Which Share Of The Health That The Creep Has Left Comes On Top
@@ -27,6 +28,11 @@ local worths = {
     lifeSteal = 1, criticalFactor = 1, deflection = 1, deflectionChance = 1
 }
 local strikeWorths = { amount = 1, share = 1, chance = 1, cooldown = -1, duration = -1 }
+
+-- What A State Can Strengthen That Nobody Can Tell Apart Afterwards From What The Hero Has By Itself
+local blendedStrengths = {
+    'agility', 'armormultiplier', 'attackspeedmultiplier', 'evasion', 'healthregenmultiplier', 'intelligence', 'maxhealthmultiplier', 'maxmovespeed', 'movespeedmultiplier', 'strength', 'totaldamagemultiplier'
+}
 
 -- What The Abilities Of Each Kind Of Creep Do To Its Attacks And To Its Friends
 local talents = {}
@@ -174,8 +180,9 @@ local function ComesWithAttack(effect)
 end
 
 -- Adds What An Ability Or An Item Of The Hero Does To The Attacks Of The Hero And To Those Of The Creeps; What Stands In The Hero's Values Already, Such As More Damage, Is Not Counted Again
+-- "ownStates" Gets The Name Of Every State That It Can Bring, With TRUE For One That Is There All The Time
 -- Reading It Can Take Longer Than A Frame Should, So Until It Has Been Read, It Does Nothing
-local function AddTalents(description, ability)
+local function AddTalents(description, ability, ownStates)
     if not knowledge.HasEffects(ability) then
         return
     end
@@ -192,6 +199,10 @@ local function AddTalents(description, ability)
 
     for _, effect in ipairs(effects) do
         local chance, strengths = GetChance(effect), effect.strengthens or {}
+
+        if effect.state ~= nil then
+            ownStates[effect.state:lower()] = ownStates[effect.state:lower()] or effect.trigger == 'always'
+        end
 
         if ComesWithAttack(effect) then
             local isStrike = effect.kind == 'damage' and effect.on == 'target'
@@ -222,11 +233,45 @@ local function AddTalents(description, ability)
     end
 end
 
--- Returns What Counts Of A Hero Of The Team For A Fight With A Camp
+-- Takes Back What The States Of The Hero Give To It That It Will Not Have For Long, Or Not Without A Friend, And Returns Whether Some Of It Cannot Be Told Apart
+local function TakeBackLoans(description, hero, ownStates)
+    local isBlended = false
+
+    -- What Holds For The Hero Holds For Its Abilities And Its States Alike
+    local function Holds(key)
+        local ability = hero:GetAbility(0)
+
+        return ability ~= nil and ability:HasModifierKey(key)
+    end
+
+    for _, state in ipairs(hero:GetStates() or {}) do
+        local isOwn = ownStates[state.name:lower()]
+
+        -- What The Hero Has Switched On Itself Stays As Well If It Has No End
+        if not isOwn and (isOwn == nil or state.remainingTime ~= nil) then
+            local strengths, hasMore = knowledge.GetStrengths(state.name, Holds)
+
+            clearing.Weaken(description, strengths)
+            description.maximumHealth = description.maximumHealth - (strengths.maxhealth or 0)
+            description.attackRange = description.attackRange - (strengths.attackrange or 0)
+            description.speed = description.speed - (strengths.movespeed or 0)
+            isBlended = isBlended or hasMore
+
+            for _, name in ipairs(blendedStrengths) do
+                isBlended = isBlended or strengths[name] ~= nil
+            end
+        end
+    end
+
+    return isBlended
+end
+
+-- Returns What Counts Of A Hero Of The Team For A Fight With A Camp; "former" Is What It Was Before If That Is Known, Than Which It Gets No Better While A State Strengthens It In A Way That Nobody Can Tell Apart
 -- What Its Abilities Do When It Uses Them Is Not In Here Yet: It Belongs Into "strikes", Each With The Mana That It Costs, Once The Bots Can Use Abilities
-function clearing.DescribeHero(hero)
+function clearing.DescribeHero(hero, former)
     local position = hero:GetPosition()
     local turningAwayTime, turningBackTime = attack.GetTurningTimes(hero)
+    local ownStates = {}
 
     local description = {
         x = position.x,
@@ -262,12 +307,20 @@ function clearing.DescribeHero(hero)
         local ability = hero:GetAbility(slot)
 
         if ability ~= nil and ability:GetLevel() > 0 then
-            AddTalents(description, ability)
+            AddTalents(description, ability, ownStates)
         end
     end
 
     for _, item in pairs(hero:GetInventory()) do
-        AddTalents(description, item)
+        AddTalents(description, item, ownStates)
+    end
+
+    if TakeBackLoans(description, hero, ownStates) and former ~= nil then
+        for name, worth in pairs(worths) do
+            if description[name] * worth > former[name] * worth then
+                description[name] = former[name]
+            end
+        end
     end
 
     return description

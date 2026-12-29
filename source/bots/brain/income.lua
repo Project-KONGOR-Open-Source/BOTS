@@ -75,7 +75,7 @@ local function GetFighter(hero)
         return fighter
     end
 
-    local description = clearing.DescribeHero(hero)
+    local description = clearing.DescribeHero(hero, fighter ~= nil and fighter.description or nil)
 
     description.health = description.maximumHealth
 
@@ -219,6 +219,7 @@ end
 -- The Answer Has The "duration" In Milliseconds, From Where The Fight Begins; The "healthCost", Which Is How Much Less Health The Hero Has Afterwards; The "manaCost"; The "gold"; And The "experience"
 -- Further "endings", A List Of The Fights Behind These Numbers, Each As "clearing.Play" Returns It, With Its "creeps", And More Than One Only For A Camp That Is Guessed; And "share", How Likely Each Of Them Is
 -- "duration" And "healthCost" Are Those Of The Hero With All Its Health, While Whoever Has Lost Some Gets More Of It Back On The Way; Whether It Lives Is Told For The Health That It Has Now
+-- What The Hero Has Only Lent, From A Well, A Rune, A Potion, Or A Friend, Does Not Count, And Neither Does Anybody Else Who Hits The Creeps
 -- After A Hero Has Got Stronger, It Takes A Few Seconds Until The Answer Goes By That; Once It Is Weaker, The Answer Does So Within A Second
 -- Where Two Camps Are Near Each Other, The Creeps Of The One Can Join The Fight Of A Hero Who Stands Between Them, Which The Answer Does Not Reckon With
 -- If The Camp "isGuessed", So Is The Answer: Each Number Is The Average Over All That The Camp Can Hold, Where A Group That Is Too Strong Costs And Brings Nothing, Since The Hero Leaves It Alone
@@ -244,7 +245,7 @@ local function GetWayDuration(hero, name, position)
         ways[uniqueID][name] = way
     end
 
-    return way.length / hero:GetMoveSpeed() * 1000
+    return way.length / GetFighter(hero).description.speed * 1000
 end
 
 -- Notes The Creeps Of The Lanes That The Team Has Seen For The First Time Since The Last Look
@@ -352,7 +353,7 @@ end
 local function GetCampEarnings(hero, camp, duration, count)
     local earnings = { gold = 0, experience = 0, isGuessed = camp.isGuessed }
     local time, health = GetWayDuration(hero, camp, camp.position), hero:GetHealth()
-    local average = Average(hero, GetPresent(camp), health)
+    local average, description = Average(hero, GetPresent(camp), health), GetFighter(hero).description
 
     if average ~= nil then
         AddFights(earnings, hero, average, time, duration, count)
@@ -372,7 +373,7 @@ local function GetCampEarnings(hero, camp, duration, count)
     while fillTime < duration do
         -- Whatever Is Still There Then Keeps The Camp From Being Filled
         if fillTime >= time then
-            health = min(hero:GetMaxHealth(), health + (fillTime - formerTime) / 1000 * hero:GetHealthRegen())
+            health = min(description.maximumHealth, health + (fillTime - formerTime) / 1000 * description.healthRegen)
             average = Average(hero, refilled, health)
 
             if average == nil then

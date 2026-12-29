@@ -104,8 +104,8 @@ runfile '/bots/brain/knowledge_actions.lua'
 runfile '/bots/brain/knowledge_reading.lua'
 
 local Copy = shared.Copy
-local GetDefinition, GetReadings, Work = shared.GetDefinition, shared.GetReadings, shared.Work
-local ReadAbility, ReadShortened, uses = shared.ReadAbility, shared.ReadShortened, shared.uses
+local ApplyModifiers, GetDefinition, GetReadings, Work = shared.ApplyModifiers, shared.GetDefinition, shared.GetReadings, shared.Work
+local ReadAbility, ReadChanges, ReadShortened, uses = shared.ReadAbility, shared.ReadChanges, shared.ReadShortened, shared.uses
 
 -- How Often The Bots Look For Something That They Have Not Read Yet
 local readingInterval = 1000
@@ -154,6 +154,37 @@ end
 -- Returns Whether A State Can Shorten Or End Cooldowns Of The Hero That Has It, Whoever Has Brought It
 function knowledge.ShortensCooldowns(stateName)
     return ReadShortened(stateName).any == true
+end
+
+-- Returns What A State Strengthens Of A Unit That Has It, Whoever Has Brought It, By The Names That "strengthens" Has, Each With The Value At The Highest Level, Since Nobody Can Ask A State For Its Level
+-- "Holds" Is Asked For The Modifiers Of The State, Each By Its Name; What Comes Second Is TRUE If The State Gives More With Each Charge That It Has Collected, Which Nobody Can Ask For Either
+function knowledge.GetStrengths(stateName, Holds)
+    local definition, strengths, hasMore = GetDefinition(stateName), {}, false
+
+    if not definition then
+        return strengths, hasMore
+    end
+
+    local changed = ApplyModifiers(definition, function(modifier)
+        -- An Exclusive One Holds By Itself, Unless Something Else That The Unit Has Gives The Same
+        return (modifier.attributes.condition or '') == '' and (modifier.attributes.exclusive == 'true' or Holds(modifier.attributes.key or ''))
+    end)
+
+    local former = shared.walk
+
+    -- Of A List With A Value For Each Level, Nothing Is Beyond The Last One
+    shared.walk = { levels = 1 }
+
+    local effect = ReadChanges(changed.attributes, { math.huge }) or {}
+
+    shared.walk = former
+
+    for name, values in pairs(effect.strengthens or {}) do
+        strengths[name] = type(values) == 'table' and values[1] or values
+        hasMore = hasMore or effect.unknown ~= nil and effect.unknown[name] ~= nil
+    end
+
+    return strengths, hasMore
 end
 
 -- Returns Whether "Read" Would Answer At Once, For Whoever Can Wait Until It Was Read Ahead

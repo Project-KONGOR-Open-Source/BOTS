@@ -581,6 +581,87 @@ function checks.Hero_That_Has_Got_Weaker_Is_Never_Told_What_It_Could_Do_Before()
     Expect('whether the answer for a stronger hero is the former one at first', income.GetClearing(hero, found.camp).endings[1] == day.endings[1], true)
 end
 
+function checks.Strength_That_Is_Only_Lent_Does_Not_Count_For_A_Fight()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+    local clearing = HoN.GetTeamBotBrain().clearing
+
+    Testing.LevelMax(heroID)
+    Testing.ClearStates(heroID)
+    Testing.Refresh(heroID)
+    WaitForLooks()
+
+    local former = clearing.DescribeHero(hero)
+    local names = { 'damage', 'cooldown', 'duration', 'actionTime', 'attackRange', 'speed', 'maximumHealth', 'healthRegen', 'resistance', 'lifeSteal', 'evasionMelee', 'evasionRanged' }
+
+    local function ExpectSame(what)
+        local description = clearing.DescribeHero(hero, former)
+
+        for _, name in ipairs(names) do
+            ExpectNear('the ' .. name .. ' ' .. what, description[name], former[name], 0.01 * math.max(1, math.abs(former[name])))
+        end
+
+        Expect('whether the fights of the hero stay the same ' .. what, (clearing.Compare(description, former)), false)
+    end
+
+    -- A Rune, A Potion, The Auras Of Friends, And What Is Mixed Up With The Hero's Own Values
+    for _, stateName in ipairs { 'State_PowerupDamage', 'State_PowerupRegen', 'State_Refresh_Tablet', 'State_DaemonicBreastplate_Ally_Small', 'State_ElderParasite', 'State_Energizer_Buff', 'State_PowerupMoveSpeed', 'State_OpheliasPact_PermaBuff3' } do
+        -- What Heals Somebody Often Ends Once There Is Nothing Left To Heal
+        Testing.Refresh(heroID)
+        Testing.DamageEntity(heroID, 0.5 * hero:GetMaxHealth())
+        coroutine.yield()
+        Testing.ApplyState(heroID, stateName, 20000)
+        coroutine.yield()
+        coroutine.yield()
+
+        local isThere = false
+
+        for _, state in ipairs(hero:GetStates()) do
+            isThere = isThere or state.name == stateName
+        end
+
+        Expect('whether the hero has ' .. stateName, isThere, true)
+        ExpectSame('with ' .. stateName)
+        Testing.ClearStates(heroID)
+        coroutine.yield()
+        coroutine.yield()
+    end
+
+    -- The Well Heals Whoever Is Hurt, And For A While After The Hero Has Left It
+    local well = object.health.GetWell().position
+    local regen = hero:GetHealthRegen()
+
+    Testing.Refresh(heroID)
+    Testing.DamageEntity(heroID, 0.7 * hero:GetMaxHealth())
+    PutAt(object, well)
+    WaitFor('the well to heal the hero', 10, function() return hero:GetHealthRegen() > 2 * regen + 10 end)
+    ExpectSame('at the well')
+    PutAt(object, arena)
+    coroutine.yield()
+    ExpectSame('just after the well')
+end
+
+function checks.Aura_Of_The_Hero_Itself_Counts_For_A_Fight()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+    local clearing = HoN.GetTeamBotBrain().clearing
+
+    local function GetDamage()
+        return (hero:GetFinalAttackDamageMin() + hero:GetFinalAttackDamageMax()) / 2
+    end
+
+    Testing.ClearStates(heroID)
+
+    local formerDamage = GetDamage()
+
+    Testing.GiveItem(heroID, 'Item_LifeSteal5')
+    WaitFor('the aura', 10, function() return GetDamage() > 1.05 * formerDamage end)
+    WaitFor('the item to be read, after which the hero keeps what the aura gives to it', 30, function() return math.abs(clearing.DescribeHero(hero).damage - GetDamage()) < 0.1 end)
+    ExpectNear('the resistance', clearing.DescribeHero(hero).resistance, hero:GetPhysicalResistance(), 0.001)
+end
+
 function checks.Nobody_Who_Describes_A_Hero_Waits_Until_Its_Items_Have_Been_Read()
     ClearMap()
 
