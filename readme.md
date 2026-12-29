@@ -85,7 +85,7 @@ Stop a run with Ctrl+C, which ends its match servers too, and keeps the report o
 
 ### The Gold Standard
 
-Bots with the new brain have to take nearly every creep of a lane at the highest level. `tests/bots/gold_standard.psd1` holds how many, and which bots play against each other to show it. This tool plays these matches and counts the creeps:
+Bots with the new brain have to take nearly every creep of a lane at the highest level. `tests/gold_standard.psd1` holds how many, and which bots play against each other to show it. This tool plays these matches and counts the creeps:
 
 ```powershell
 # In The Context Of The Repository Root
@@ -104,7 +104,7 @@ The smallest number of matches, which is also the default, shows soon whether a 
 - **`-Parallel`** and **`-ReportPath`** work as in the tool above, but each match has a folder with a report of its own. **`-StartPort`** does too, but every match has two ports of its own, whether or not it runs at the same time as another.
 - **`-CountPath`** plays nothing, and counts the matches again whose reports are in a folder. To count several runs together, move their folders into one. Every folder in it, apart from those named `servers`, has to hold the report of a match, or other folders that do.
 
-It copies the scripts and the bots in `tests/bots/definitions/` to the match server, and takes the copy away again, as the tool in the next section does.
+It copies the scripts and the bots in `tests/definitions/` to the match server, and takes the copy away again, as the tool in the next section does.
 
 ## Checking The New Brain
 
@@ -124,11 +124,11 @@ It copies the scripts and the checks to the match server, prints `PASS` or `FAIL
 - **`-TimeLimitSeconds`** ends a match that takes longer, by the clock of the computer. A check that has not reported by then has failed.
 - **`-ScenePath`** plays a scene of a match again instead of the checks, as often as **`-PlayCount`** says. See [Playing A Moment Again](#playing-a-moment-again).
 
-The checks' bots can play whole matches too, but they cannot fight yet, so no release contains them. Add `-IncludeTests` when you copy the scripts, and name the bots in `tests/bots/definitions/` in a line-up.
+The checks' bots can play whole matches too, but they cannot fight yet, so no release contains them. Add `-IncludeTests` when you copy the scripts, and name the bots in `tests/definitions/` in a line-up.
 
 ### Adding A Check
 
-A check is a function in one of the files in `tests/bots/checks/`, or in a new one that starts in the same way. It passes when it returns, and fails when it raises an error. This is a whole file with one check:
+A check is a function in one of the files in `tests/checks/`, or in a new one that starts in the same way. It passes when it returns, and fails when it raises an error. This is a whole file with one check:
 
 ```lua
 -- Checks Of How A Hero Walks
@@ -178,7 +178,7 @@ Some checks read files instead of playing a match. They run before all other che
 - **`No_Other_File_Knows_A_Level`** fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means.
 - **`No_Other_File_Reads_The_Journal`** fails when a file of the brain does more with the journal than to tell it something, so that no bot goes by what is written down about it.
 - **`Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings`** fails when a file of the brain mentions `Testing`, `Cmd`, `Exec`, or `Cvar`, with which a script could change the match or the match server, as no player can.
-- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a match otherwise than the files in `tests/bots/explanations/` do.
+- **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a match otherwise than the files in `tests/explanations/` do.
 - **`Log_Is_Written_And_Read_As_Described`** fails when the brain writes a line or a field that [the list of them](#what-the-lines-of-the-log-hold) lacks, when the tools read such a field, when a field of the list is written by nobody, and when the tools do not know what a line of the list is about, or what the values of its fields are called.
 - **`One_Entry_Makes_A_Subject_Known_Everywhere`** fails when [adding a subject](#having-the-bots-tell-something-new) takes more in the tools than one entry in their table. It adds an entry for the subject and one for the kind of mistake in the logs named `invented`, and looks for them in the story, in the summary, and in the scenes.
 
@@ -240,7 +240,7 @@ pwsh ./scripts/Explain-Bot-Match.ps1 -LogPath <file> -Hero Magmus -Scene 3:39 -S
 pwsh ./scripts/Test-Bots.ps1 -MatchServerPath <folder> -ScenePath scene.lua
 ```
 
-A bot shows only the seconds before a mistake, so a scene is possible only for those. If there is none for a time, the tool names the times for which there is one. A scene can only be played for a hero that one of the bots in `tests/bots/definitions/` plays. As when it runs the checks, `Test-Bots.ps1` takes away a copy of the scripts that was on the match server before.
+A bot shows only the seconds before a mistake, so a scene is possible only for those. If there is none for a time, the tool names the times for which there is one. A scene can only be played for a hero that one of the bots in `tests/definitions/` plays. As when it runs the checks, `Test-Bots.ps1` takes away a copy of the scripts that was on the match server before.
 
 A scene is a script like any other, and the match server runs whatever is in it. So read a scene that somebody else gives you before you play it.
 
@@ -248,7 +248,7 @@ A scene puts back the place, the health, the level, and the target of everybody 
 
 The same brain can also decide the same scene differently from one time to the next, since the blows of the creeps never fall in quite the same way. One difference therefore proves nothing. Play the scene with the unchanged brain first, then with your change, and compare how often each decision was made. If the unchanged brain is of two minds already, raise `-PlayCount`, or choose another moment.
 
-A scene can become a check. Choose one that the brain decides in the same way every time, and play it some dozens of times to be sure. Put the file into `tests/bots/scenes/`, and write a check like `Scene_Is_Decided_As_In_Its_Match`, which says what the bot has to decide there.
+A scene can become a check. Choose one that the brain decides in the same way every time, and play it some dozens of times to be sure. Put the file into `tests/scenes/`, and write a check like `Scene_Is_Decided_As_In_Its_Match`, which says what the bot has to decide there.
 
 ### Having The Bots Tell Something New
 
@@ -256,7 +256,7 @@ A scene can become a check. Choose one that the brain decides in the same way ev
 2. Describe the line in [the list below](#what-the-lines-of-the-log-hold), with its choices, and with each of its fields.
 3. Name the values of a field that has several in `$valueNames`, in `scripts/Match-Logs.psm1`.
 4. Add the subject to the table `$subjects`, in `scripts/Match-Story.psm1`: how it is told, how long it lasts, what a death or a lost creep is blamed on meanwhile, and what a scene shows of it. If a death can be blamed on it, the choices that you name yourself have to stand in `Choices`. For something that has gone otherwise than planned, add the kind of mistake, such as `mistake death`: how it is told, and what a summary counts about it. A lost creep is blamed on a subject only if the brain also writes the word for it into the fields `plan` and `dropped`, which `GetIntention` and `FollowPlan` in `source/bots/brain/journal.lua` choose.
-5. Add such lines to a log in `tests/bots/explanations/`, and write into the files beside it what the tool has to tell about them.
+5. Add such lines to a log in `tests/explanations/`, and write into the files beside it what the tool has to tell about them.
 
 A new choice about a subject that the bots tell already has to stand in the list as well, and in `Choices`, if the subject has that. `Test-Bots.ps1` reports a choice that is missing there.
 
@@ -387,7 +387,7 @@ Pull requests to this repository are welcome. [`agents.md`](agents.md) holds the
 ```
 scripts/    The tools for trying the bots on a match server, for measuring how well they play, for checking the new brain, and for finding out why a bot did something
 source/     What ships with the game, laid out as in the game's resources: the bots, and their string tables
-tests/      The checks of the new brain, the bots they play with, and the gold standard, laid out like "source"
+tests/      The checks of the new brain, the bots they play with, and the gold standard; on a match server, they go into the same folder as "source/bots"
 ```
 
 `.pull-requests-backup/` keeps pull requests of the original repository, as saved web pages.

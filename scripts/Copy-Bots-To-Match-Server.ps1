@@ -12,7 +12,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$sourcePaths = ($IncludeTests ? @('source', 'tests') : @('source')) | ForEach-Object { Join-Path $PSScriptRoot '..' $_ 'bots' }
+# On A Match Server, The Checks And Their Bots Share The Folder Of The Bots That Are Released
+$sourcePaths = @(Join-Path $PSScriptRoot '..' 'source' 'bots') + ($IncludeTests ? @(Join-Path $PSScriptRoot '..' 'tests') : @())
 $targetPath = Join-Path $MatchServerPath 'KONGOR' 'extensions' 'bots'
 $markerPath = Join-Path $targetPath '.copied-from-bots'
 

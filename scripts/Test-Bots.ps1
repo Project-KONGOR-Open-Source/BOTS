@@ -1,4 +1,4 @@
-# Plays Short Matches On Match Servers Without A Client, In Which The Checks In "tests/bots/checks" Run, And Prints Whether Each Of Them Passed
+# Plays Short Matches On Match Servers Without A Client, In Which The Checks In "tests/checks" Run, And Prints Whether Each Of Them Passed
 
 #Requires -Version 7.0
 
@@ -482,10 +482,10 @@ function Get-MatchResult {
 }
 
 $executablePath = Find-MatchServer -MatchServerPath $MatchServerPath
-$checksFolder = Join-Path $PSScriptRoot '..' 'tests' 'bots' 'checks'
+$checksFolder = Join-Path $PSScriptRoot '..' 'tests' 'checks'
 $checkFiles = Get-ChildItem -LiteralPath $checksFolder -File -Recurse -Filter '*.lua'
 $brainFolder = Join-Path $PSScriptRoot '..' 'source' 'bots' 'brain'
-$explanationsFolder = Join-Path $PSScriptRoot '..' 'tests' 'bots' 'explanations'
+$explanationsFolder = Join-Path $PSScriptRoot '..' 'tests' 'explanations'
 $readmePath = Join-Path $PSScriptRoot '..' 'readme.md'
 $checks = @(Get-Check)
 $chosenChecks = @($Check ? ($checks | Where-Object Name -eq $Check) : $checks)
@@ -493,7 +493,7 @@ $chosenChecks = @($Check ? ($checks | Where-Object Name -eq $Check) : $checks)
 if ($ScenePath) {
     $scene = Get-Content -LiteralPath $ScenePath -Raw
     $Check = $sceneCheckName
-    $chosenChecks = @([pscustomobject] @{ Name = $sceneCheckName; Settings = Get-SceneSettings -Text $scene -DefinitionsPath (Join-Path $PSScriptRoot '..' 'tests' 'bots' 'definitions'); Part = '' })
+    $chosenChecks = @([pscustomobject] @{ Name = $sceneCheckName; Settings = Get-SceneSettings -Text $scene -DefinitionsPath (Join-Path $PSScriptRoot '..' 'tests' 'definitions'); Part = '' })
 }
 
 # These Checks Read Files Instead Of Playing A Match, Since A Script In A Match Cannot List A Folder
@@ -508,7 +508,7 @@ $fileChecks = [ordered] @{
 $chosenFileChecks = @($fileChecks.Keys | Where-Object { -not $Check -or $_ -eq $Check })
 
 if (-not $chosenChecks -and -not $chosenFileChecks) {
-    throw $Check ? "There Is No Check Named ""$Check"" In ""tests/bots/checks""" : 'There Is No Check In "tests/bots/checks"'
+    throw $Check ? "There Is No Check Named ""$Check"" In ""tests/checks""" : 'There Is No Check In "tests/checks"'
 }
 
 if ($PSBoundParameters.ContainsKey('Seed')) {

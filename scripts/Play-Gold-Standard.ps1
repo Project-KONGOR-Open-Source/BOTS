@@ -1,4 +1,4 @@
-# Plays The Matches Of The Gold Standard, Which "tests/bots/gold_standard.psd1" Describes, And Tells Whether The Bots Take As Many Creeps As It Asks For
+# Plays The Matches Of The Gold Standard, Which "tests/gold_standard.psd1" Describes, And Tells Whether The Bots Take As Many Creeps As It Asks For
 # It Exits With 0 When They Have Passed, With 1 When They Have Failed Or When The Tool Itself Could Not Go On, And With 2 When The Matches Do Not Decide It
 
 #Requires -Version 7.0
@@ -20,7 +20,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$standard = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot '..' 'tests' 'bots' 'gold_standard.psd1')
+$standard = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot '..' 'tests' 'gold_standard.psd1')
 $countedMinutes = 10
 # Every Pair Of Bots Plays On Both Sides
 $smallestCount = 2 * $standard.Pairs.Count

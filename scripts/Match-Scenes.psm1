@@ -73,7 +73,7 @@ function Get-ScriptWord {
     return $Word
 }
 
-# Returns A Picture As A Script That Holds Everything Which "tests/bots/scene.lua" Needs To Put It On The Map, With What The Bot Decided Then As Comments At Its Beginning
+# Returns A Picture As A Script That Holds Everything Which "tests/scene.lua" Needs To Put It On The Map, With What The Bot Decided Then As Comments At Its Beginning
 function Get-Scene {
     param([object] $Match, [object] $Player, [long] $Time)
 
@@ -193,7 +193,7 @@ function Get-SceneSettings {
     $definition = Get-ChildItem -LiteralPath $DefinitionsPath -File -Filter '*.bot' | Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match "heroname=""$($scene.hero)""" } | Select-Object -First 1
 
     if (-not $definition) {
-        throw "No Bot In ""tests/bots/definitions"" Plays ""$($scene.hero)"", So The Scene Has Nobody To Decide In It"
+        throw "No Bot In ""tests/definitions"" Plays ""$($scene.hero)"", So The Scene Has Nobody To Decide In It"
     }
 
     $bot = [regex]::Match((Get-Content -LiteralPath $definition.FullName -Raw), '\sname="([^"]+)"').Groups[1].Value
