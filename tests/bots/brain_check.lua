@@ -258,7 +258,7 @@ local function ResetHeroes(options)
     end
 
     for _, bot in ipairs(bots) do
-        local hasSold = false
+        local hasOffered, hasSold = false, false
 
         -- Only The Bot Itself Knows What Its Hero Carries, Which It Can Sell Only At Its Base
         Replace(bot.brain, 'Act', function()
@@ -271,9 +271,16 @@ local function ResetHeroes(options)
             hasSold = next(hero:GetInventory()) == nil
             sellerCount = sellerCount + (hasSold and 1 or 0)
 
-            for slot in pairs(hero:GetInventory()) do
+            for slot, item in pairs(hero:GetInventory()) do
                 hero:SellBySlot(slot)
+
+                -- What Is Still There After It Was Offered Cannot Be Sold, Such As What Some Maps Give Away
+                if hasOffered then
+                    bot:OrderPosition(hero, 'DropItem', hero:GetPosition(), 'none', item)
+                end
             end
+
+            hasOffered = true
         end)
 
         Testing.Kill(GetHeroID(bot))
@@ -296,7 +303,14 @@ local function ResetHeroes(options)
         Testing.ResetExperience(GetHeroID(bot))
     end
 
-    WaitFor('the heroes to sell what they carry', 10, function() return sellerCount == #bots end)
+    WaitFor('the heroes to sell or drop what they carry', 10, function() return sellerCount == #bots end)
+
+    -- What A Hero Drops Lies There In A Chest
+    for _, entity in pairs(Testing.GetWorldEntityList()) do
+        if Testing.GetEntityInfo(entity.entityID).typeName == 'Entity_Chest' then
+            Testing.Delete(entity.entityID)
+        end
+    end
 
     for _, bot in ipairs(bots) do
         for _, itemName in ipairs(bot.brain.startingItems) do

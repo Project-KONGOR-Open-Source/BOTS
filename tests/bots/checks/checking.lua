@@ -3,7 +3,8 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, ClearMap, ResetHeroes, GetBots, GetEnemyTeam, GetHeroID, arena = checking.Expect, checking.ClearMap, checking.ResetHeroes, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
+local Expect, ReplaceSetting, ClearMap, ResetHeroes = checking.Expect, checking.ReplaceSetting, checking.ClearMap, checking.ResetHeroes
+local GetBots, GetEnemyTeam, GetHeroID, arena = checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.Whatever_Fights_For_A_Hero_Is_Gone_After_A_Reset()
@@ -47,4 +48,35 @@ function checks.Whatever_Fights_For_A_Hero_Is_Gone_After_A_Reset()
     end
 
     Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.What_A_Hero_Cannot_Sell_Is_Gone_After_A_Reset()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes({ items = {} })
+
+    -- Returns The Slot Of The Item, Or Nothing Once The Hero Does Not Carry It Any More
+    local function FindItem()
+        for slot, item in pairs(hero:GetInventory()) do
+            if item:GetTypeName() == 'Item_FortunasDice' then
+                return slot
+            end
+        end
+    end
+
+    -- What Has Just Been Bought Can Be Given Back Even If It Cannot Be Sold
+    ReplaceSetting('g_itemSellBackGracePeriod', '0')
+    Testing.GiveItem(heroID, 'Item_FortunasDice')
+    coroutine.yield()
+    hero:SellBySlot(FindItem())
+    coroutine.yield()
+    Expect('whether the hero carries what it cannot sell', FindItem() ~= nil, true)
+
+    ResetHeroes({ items = {} })
+    Expect('whether the hero carries anything', next(hero:GetInventory()) ~= nil, false)
+
+    for _, entity in pairs(Testing.GetWorldEntityList()) do
+        Expect('whether an item lies about', Testing.GetEntityInfo(entity.entityID).typeName == 'Entity_Chest', false)
+    end
 end
