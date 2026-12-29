@@ -33,6 +33,8 @@ DECISION time:70000 player:0 hero:"Hero_Frosty" health hide expected:100 worth:-
 DECISION time:71000 player:0 hero:"Hero_Frosty" creep guard#4 creeps:Creep_LegionMelee,300,560,107,0,1000 health:100/600
 DECISION time:72100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
 DECISION time:74000 player:0 hero:"Hero_Frosty" creep none refused:none health:600/600
+DECISION time:74000 player:0 hero:"Hero_Frosty" hindered frozen held:1000
+DECISION time:75000 player:0 hero:"Hero_Frosty" hindered frozen,silenced held:1000
 DECISION time:76100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
 DECISION time:78100 player:0 hero:"Hero_Frosty" mistake creep#5 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:take hit:charging late:400
 DECISION time:79100 player:0 hero:"Hero_Frosty" mistake creep#6 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:take late:400

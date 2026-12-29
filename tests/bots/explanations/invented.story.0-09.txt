@@ -36,8 +36,10 @@
 1:11  Glacius (Legion) wants to "guard" the Legion melee creep with 300 health (worth 107 gold) in 1.0 seconds. [It has 100 of 600 health]
 1:12  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
 1:12  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus.
+1:13  Glacius (Legion) is frozen for 1.00 seconds.
 1:14  Glacius (Legion) takes no creep, because it sees none that gets weak enough soon. [It has 600 of 600 health]
+1:14  Glacius (Legion) is frozen and silenced for 1.00 seconds.
 1:16  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
-1:16  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus.
+1:16  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus. It was silenced or frozen from 3.00 to 1.00 seconds before its death.
 1:18  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. Its own hit would have landed 0.50 seconds later, and had come as far as "charging", which this tool does not know.
 1:19  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. Its own hit would have landed 0.50 seconds later, and this log does not tell how far it had come.

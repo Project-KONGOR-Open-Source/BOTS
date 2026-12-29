@@ -666,12 +666,14 @@ function Get-LastHindrancePhrase {
     }
 
     $periods = [System.Collections.Generic.List[object]]::new()
+    $knownNames = 'stunned', 'silenced', 'disarmed', 'immobilised'
 
     foreach ($hindrance in $hindrances) {
         # The Log Tells Each Change, And The Reader Wants To Know From When To When The Hero Was Not Free
         if ($periods.Count -gt 0 -and $periods[-1].End -eq $hindrance.Start) {
             $periods[-1].End = $hindrance.End
-            $periods[-1].Names = @('stunned', 'silenced', 'disarmed', 'immobilised' | Where-Object { $_ -in $periods[-1].Names -or $_ -in $hindrance.Names })
+            $names = @($periods[-1].Names) + $hindrance.Names | Select-Object -Unique
+            $periods[-1].Names = @($knownNames | Where-Object { $_ -in $names }) + @($names | Where-Object { $_ -notin $knownNames })
             $periods[-1].Conjunction = 'or'
         }
 
