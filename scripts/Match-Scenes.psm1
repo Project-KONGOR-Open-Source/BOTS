@@ -118,7 +118,7 @@ function Get-Scene {
     $lasting = @(
         foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Scene -eq 'Told' -or ($subjects[$_].Scene -eq 'Compared' -and $isPlanTold) }) {
             # As In The Story, What A Hero Decided Long Ago About Its Place Or Its Health Gives No Reason Any More
-            if ($decisions[$name] -and (& $subjects[$name].Holds -Decision $decisions[$name] -Time $picture.Time -Latest $decisions)) {
+            if ($decisions[$name] -and $subjects[$name].Holds -and (& $subjects[$name].Holds -Decision $decisions[$name] -Time $picture.Time -Latest $decisions)) {
                 $decisions[$name]
             }
         }

@@ -383,6 +383,10 @@ function Get-SubjectProblem {
             @{ Name = 'a scene'; Told = Get-Scene -Match $match -Player $players[0] -Time 10000; Expected = '--     At 0:08: It dances. [It has 590 of 600 health]' }
             @{ Name = 'a played scene'; Told = (Get-SceneOutcome -Match $match).Sentences; Expected = 'It dances.' }
         )
+
+        # An Entry Needs Only What It Has Something To Say About
+        $subjects.dance = @{ Scene = 'Told' }
+        $places += @{ Name = 'a scene without anything else in it'; Told = Get-Scene -Match $match -Player $players[0] -Time 10000; Expected = '-- What It Had Decided:' }
     }
 
     finally {
