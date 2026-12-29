@@ -82,15 +82,19 @@ local function DoubleCreeps()
     end
 end
 
+local function IsInCamp(creepID, camp)
+    local position = Testing.GetEntityInfo(creepID).position
+
+    return Vector3.Distance2D(Vector3.Create(position.x, position.y), camp.position) <= camp.radius
+end
+
 -- Returns The Kinds Of The Creeps That Are In A Camp, Whether Or Not Anybody Sees Them
 local function GetTrueKinds(camp)
     local kinds = {}
 
     for _, creepID in ipairs(GetCreepIDs()) do
-        local info = Testing.GetEntityInfo(creepID)
-
-        if Vector3.Distance2D(Vector3.Create(info.position.x, info.position.y), camp.position) <= camp.radius then
-            table.insert(kinds, info.typeName)
+        if IsInCamp(creepID, camp) then
+            table.insert(kinds, Testing.GetEntityInfo(creepID).typeName)
         end
     end
 
@@ -99,10 +103,18 @@ local function GetTrueKinds(camp)
     return table.concat(kinds, ' ')
 end
 
--- Takes All Creeps Of The Jungle Away, And Leaves No Corpses
-local function EmptyCamps()
+-- Takes All Creeps Of The Jungle Away, Except For Those In Some Camps, And Leaves No Corpses
+local function EmptyCamps(keptCamps)
     for _, creepID in ipairs(GetCreepIDs()) do
-        Testing.Delete(creepID)
+        local isKept = false
+
+        for _, camp in ipairs(keptCamps or {}) do
+            isKept = isKept or IsInCamp(creepID, camp)
+        end
+
+        if not isKept then
+            Testing.Delete(creepID)
+        end
     end
 
     coroutine.yield()
@@ -1765,6 +1777,15 @@ local function ClearCamps(bots, places, level, roundCount, done, options)
                 break
             end
         end
+
+        local camps = {}
+
+        for _, fighter in ipairs(fighters) do
+            table.insert(camps, fighter.camp)
+        end
+
+        -- A Hero That Waits Between Two Camps Would Shoot At The Creeps Of The Other One, Which No Forecast Reckons With
+        EmptyCamps(camps)
 
         if options.Change ~= nil then
             options.Change()
