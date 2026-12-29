@@ -229,7 +229,7 @@ end
 -- What The Hero Has Only Lent, From A Well, A Rune, A Potion, Or A Friend, Does Not Count, And Neither Does Anybody Else Who Hits The Creeps Or The Hero, Such As A Hero Of The Enemy
 -- After A Hero Has Got Stronger, It Takes A Few Seconds Until The Answer Goes By That; Once It Is Weaker, The Answer Does So Within A Second
 -- No Frame Plays Through More Than A Few Fights, So Whoever Asks For Many At Once After A Hero Has Got Weaker Can Get Nothing, And TRUE As A Second Answer: Then Nobody Knows Yet Whether The Hero Can Do It; Of A Camp That Is Guessed, The Answer Can Leave Out Some Of The Groups Until Then
--- Where Two Camps Are Near Each Other, The Creeps Of The One Can Join The Fight Of A Hero Who Stands Between Them, Which The Answer Does Not Reckon With
+-- The Answer Knows Only This Camp: Where Another One Is Near, Its Creeps Can Join The Fight And Kill A Hero That Is Told To Live, So Whoever Asks Has To Keep The Hero Out Of Their Reach, Or Must Not Go By The Answer
 -- If The Camp "isGuessed", So Is The Answer: Each Number Is The Average Over All That The Camp Can Hold, Where A Group That Is Too Strong Costs And Brings Nothing, Since The Hero Leaves It Alone
 function income.GetClearing(hero, camp)
     if not hero:IsAlive() then
@@ -482,6 +482,7 @@ end
 
 -- Returns The "gold" And The "experience" That A Hero Gets In The Next So Many Seconds If It Goes Now To A Place, Which Is The Name Of A Lane Or One Of The Camps, Or Nothing For A Dead Hero And For A Lane That There Is Not
 -- "isGuessed" Is TRUE If The Hero Would Fight Creeps That Nobody Has Seen Yet; A Fight That "GetClearing" Does Not Know Yet Brings Nothing, And Where Nobody Has Measured The Way Yet, An Estimate Of It Counts
+-- In A Camp, It Goes By The Same Fights As "GetClearing", So What That Does Not Reckon With, Such As The Creeps Of A Near Camp, Can Kill The Hero Here As Well
 -- Without "allyCount", All Heroes Share Who Are There Now, Or Whose Lane It Is; In A Camp, The Hero Still Has To Win The Fight By Itself
 function income.GetEarnings(hero, place, seconds, allyCount)
     local count = 1 + (allyCount or CountAllies(hero, place))
