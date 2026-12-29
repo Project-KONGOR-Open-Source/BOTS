@@ -33,9 +33,9 @@ local weights = {
     -- All The Ways To One Lane: A Hero Who Sees An Enemy Come In Time Does Not Die, And A Death Costs The Gold Of The Kill, The Hero's Own Gold, And Its Time; One Ward In A Few Saves A Hero
     way = 150,
 
-    -- All The Places Of Runes Together: The Team Knows Which Rune Is Where, And Who Comes For It
-    -- They Should Count For More Shortly Before The Next Runes Appear, But No Call Of The Bot API Tells When That Is, So Until There Is One, They Are Always Worth The Same
-    rune = 120,
+    -- All The Places Of Runes Together, When The Next Runes Are Just About To Appear: The Team Knows Which Rune Is Where, And Who Comes For It
+    -- The Longer They Still Take, The Less Of Them The Ward Shows, Down To Nothing When They Come After Its End, Or Never
+    rune = 150,
 
     -- One Boss, Once The Heroes Are Strong Enough For It: It Is Worth More Than Anything Else On The Map, But Hardly Anybody Goes There In The Time Of One Ward
     boss = 150,
@@ -375,6 +375,8 @@ end
 -- Returns What Each Kind Of Subject Is Worth To A Side At The Moment
 local function GetKindWorths(side)
     local ownLevel, enemyLevel = GetLevels()
+    local ward, nextRuneTime = wards.GetKind('sight') or wards.GetKind('revelation'), HoN.GetNextRuneTime()
+    local runeShare = nextRuneTime ~= nil and max(0, min(1, 1 - (nextRuneTime - HoN.GetMatchTime()) / ward.lifetime)) or 0
 
     if side == 'enemy' then
         ownLevel, enemyLevel = enemyLevel, ownLevel
@@ -387,7 +389,7 @@ local function GetKindWorths(side)
 
     return {
         way = weights.way,
-        rune = weights.rune,
+        rune = weights.rune * runeShare,
         boss = weights.boss * bossStrength,
         ownSideCamp = side == 'own' and ownCamp or enemyCamp,
         enemySideCamp = side == 'own' and enemyCamp or ownCamp,

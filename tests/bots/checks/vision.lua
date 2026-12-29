@@ -122,6 +122,9 @@ local function LeaveOnly(sights)
     Replace(HoN, 'GetBossSpots', function() return sights.bosses or {} end)
     Replace(HoN, 'GetRuneSpots', function() return sights.runes or {} end)
 
+    -- What The Runes Are Worth Would Change With The Time Until They Come
+    Replace(HoN, 'GetNextRuneTime', HoN.GetMatchTime)
+
     -- Without Ways, Nobody Comes To The Lanes
     Replace(HoN, 'GetPath', function() end)
 end
@@ -526,6 +529,29 @@ function checks.First_List_Leaves_Out_What_The_Team_Sees()
 
     SpawnCreep(object:GetTeam(), 'Melee', rune.position)
     Expect('how many places are worth a ward for a rune that a creep sees', CountFirstSpots(), 0)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Rune_Counts_As_Long_As_Runes_Come_Before_The_Ward_Ends()
+    local remainingTime
+
+    BeginAnew()
+    LeaveOnly { runes = { HoN.GetRuneSpots()[1] } }
+    Replace(HoN, 'GetNextRuneTime', function() return remainingTime ~= nil and HoN.GetMatchTime() + remainingTime or nil end)
+
+    local lifetime = GetVision().GetWard('sight').lifetime
+
+    Expect('how many places are worth a ward when no rune will come any more', #WaitForSurvey('sight'), 0)
+
+    remainingTime = 2 * lifetime
+    Expect('how many places are worth a ward that is gone when the runes come', #WaitForSurvey('sight'), 0)
+
+    remainingTime = lifetime / 2
+
+    local worth = WaitForSurvey('sight')[1].worth
+
+    remainingTime = 0
+    Expect('whether the place is worth more shortly before the runes come', WaitForSurvey('sight')[1].worth > 1.5 * worth, true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
