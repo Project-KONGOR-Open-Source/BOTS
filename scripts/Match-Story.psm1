@@ -89,7 +89,7 @@ $teammateHeading = 'Creeps That A Teammate Took Instead'
 # ---------------------------------------------------------------------------
 
 # All That The Tools Know About What A Line Of The Log Is About, In The Order In Which A Scene Tells It, So That Whoever Adds A Subject Has To Look Nowhere Else; An Entry Needs Only What It Has Something To Say About
-# Each Kind Of Mistake Is A Subject Of Its Own, Named As Its Lines Begin, Such As "mistake death"
+# Each Kind Of Mistake Is A Subject Of Its Own, Named As Its Lines Begin, Such As "mistake death"; It Can Have "Tell", "HappenedAt", "Heading", And "Counted", And The Other Keys Have No Effect There, Because They Are About What A Bot Decides
 # Tell: Returns The Line As A Sentence That Begins With What The Hero Does, Or Nothing If It Has Nothing To Say To A Reader; Without This, The Line Is Told As The Bot Wrote It
 # HappenedAt: Returns When That Was Of Which The Line Tells, If The Bot Has Noticed It Only Later
 # Holds: Returns Whether The Last Decision Before A Time Still Tells Then What The Hero Does; Without This, A Decision Is Over At Once; "$Latest" Has The Last Ones About Other Subjects, But Only About Those With "Holds" Since The Hero Last Died, And In A Scene Only About Those With "Scene"
