@@ -90,7 +90,7 @@ $intentions = @{
 # Holds: Returns Whether The Last Decision Before A Time Still Tells Then What The Hero Does, Given The Last Ones About All Subjects; Without This, A Decision Is Over At Once
 # Unrepeated: The Choice That Is Not Worth Telling Again At A Later Time, Although It Holds
 # Ends: Returns When Something Is Over That Ends By Itself, Whatever The Hero Decides
-# Blame: Returns What A Death Is Blamed On When This Was The Last Decision Before It, As A Part Of A Sentence About Many Deaths, Or Nothing; Of Several, The One With The Lowest "BlameRank" Counts
+# Blame: Returns What A Death Is Blamed On When This Was The Last Decision Since The Hero's Death Before It, As A Part Of A Sentence About Many Deaths, Or Nothing; It Can Be Asked Long After The Decision, So One That Can Be Over By Then, Such As A Fight, Has To Compare Its Own Time With "$Time", When The Hero Died; Of Several, The One With The Lowest "BlameRank" Counts
 # Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"
 # Scene: "Told" If A Scene Tells The Decision That Held Then, By "Holds", "Compared" If It Does So Only When The Picture Has The Same, And "Restored" If The Scene Puts It Back Without A Word
 $subjects = [ordered] @{
@@ -937,14 +937,17 @@ function Get-KillerPhrase {
     return $total -gt 0 ? (Join-Words -Words @($byKind.Keys | Where-Object { $byKind[$_] -ge $total * $leastKillerShare } | Sort-Object)) : 'something the bot did not notice'
 }
 
-# Returns What The Death Of A Hero Is Blamed On, As A Part Of A Sentence About Many Deaths: What Speaks First Of All That The Bot Had Decided Last, With What The Table Of The Subjects Lacks Beside It, Because Nobody Knows Which Of Them Counts For More
+# Returns What The Death Of A Hero Is Blamed On, As A Part Of A Sentence About Many Deaths: What Speaks First Of All That The Bot Had Decided Last In This Life Of The Hero, With What The Table Of The Subjects Lacks Beside It, Because Nobody Knows Which Of Them Counts For More
 function Get-DeathCause {
     param([object] $Match, [object] $Player, [long] $Time)
+
+    $lastDeath = Find-LastDeath -Match $Match -Player $Player -Time $Time
+    $lastDeathTime = $lastDeath ? $lastDeath.Time : -1
 
     $causes = @(
         foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Blame } | Sort-Object { $subjects[$_].BlameRank }) {
             $decision = Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $name -Time $Time
-            $cause = $decision ? (& $subjects[$name].Blame -Match $Match -Player $Player -Decision $decision -Time $Time) : $null
+            $cause = $decision -and $decision.Time -gt $lastDeathTime ? (& $subjects[$name].Blame -Match $Match -Player $Player -Decision $decision -Time $Time) : $null
 
             if ($cause) {
                 $cause

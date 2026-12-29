@@ -351,7 +351,7 @@ function Get-SubjectProblem {
             @{ Name = 'the story'; Told = Get-MatchStory @everything; Expected = '0:08  Glacius (Legion) dances. [It has 590 of 600 health]' }
             @{ Name = 'the story of a lost creep'; Told = Get-MatchStory @everything; Expected = '0:22  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It danced instead.' }
             @{ Name = 'what still holds at a time'; Told = Get-MatchStory -Match $match -Players $players -From 45000 -To 45000; Expected = '0:01  Magmus (Hellbourne) dances. [It has 600 of 600 health]' }
-            @{ Name = 'the causes of deaths'; Told = $summary; Expected = '    4: while the bot danced' }
+            @{ Name = 'the causes of deaths'; Told = $summary; Expected = '    3: while the bot danced' }
             @{ Name = 'the causes of lost creeps'; Told = $summary; Expected = '    2: because the bot danced' }
             @{ Name = 'what the bots had decided before'; Told = $summary; Expected = '        What They Had Decided Before: dancing (twice)' }
             @{ Name = 'a scene'; Told = Get-Scene -Match $match -Player $players[0] -Time 10000; Expected = '--     At 0:08: It dances. [It has 590 of 600 health]' }
