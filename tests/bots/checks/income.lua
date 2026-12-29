@@ -207,6 +207,9 @@ function checks.Camp_Is_Known_As_It_Was_Last_Seen()
     local position = wounded:GetPosition()
     local woundedID
 
+    -- Between Two Looks Of The Team, A Creep Gets Back No More Than This, Which Is Far Less Than It Loses Here
+    local regainedHealth = 10
+
     for _, creepID in ipairs(GetCreepIDs()) do
         local creepPosition = Testing.GetEntityInfo(creepID).position
 
@@ -225,7 +228,7 @@ function checks.Camp_Is_Known_As_It_Was_Last_Seen()
 
     Testing.DamageEntity(woundedID, 100)
     WaitForLooks()
-    ExpectNear('the health of a creep in sight', GetKnownHealth(), wounded:GetHealth(), 10)
+    ExpectNear('the health of a creep in sight', GetKnownHealth(), wounded:GetHealth(), regainedHealth)
 
     local knownHealth, creepCount = GetKnownHealth(), #camp.creeps
 
@@ -233,7 +236,7 @@ function checks.Camp_Is_Known_As_It_Was_Last_Seen()
     WaitFor('the creep to be out of sight', 5, function() return wounded:GetHealth() == nil end)
     Testing.DamageEntity(woundedID, 100)
     WaitForLooks()
-    ExpectNear('the health of a creep out of sight', GetKnownHealth(), knownHealth, 2)
+    ExpectNear('the health of a creep out of sight', GetKnownHealth(), knownHealth, regainedHealth)
 
     local seenTime = camp.seenTime
 
