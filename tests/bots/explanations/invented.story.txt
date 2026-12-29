@@ -6,6 +6,7 @@
 0:12  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
 0:12  Glacius (Legion) has died. In its last 10 seconds, it took 590 damage from Magmus.
 0:14  Glacius (Legion) writes: dance rest
+0:18  Glacius (Legion) tells that something went wrong: stumble over:Creep_HellbourneMelee health:600/600 [It has 600 of 600 health]
 0:20  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 2.0 seconds. [It has 600 of 600 health]
 0:21  Glacius (Legion) writes: dance jump partner:Hero_Magmar,200 health:600/600
 0:22  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, for a reason that this tool does not know: "dance".

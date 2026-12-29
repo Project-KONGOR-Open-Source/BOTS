@@ -286,7 +286,8 @@ function Get-LogProblem {
         }
     }
 
-    foreach ($subject in $logDescription.Keys -cmatch '^[a-z]' -replace ' .*' | Select-Object -Unique) {
+    # Each Kind Of Mistake Has An Entry Of Its Own
+    foreach ($subject in $logDescription.Keys -cmatch '^[a-z]' -replace '^(?!mistake )(\w+) .*', '$1' | Select-Object -Unique) {
         if (-not $subjects.Contains($subject)) {
             "Match-Story.psm1: the table of the subjects lacks ""$subject"", which the readme describes"
         }
@@ -324,7 +325,7 @@ function Get-LogProblem {
     }
 }
 
-# Returns Where The Tools Do Not Go By An Entry In The Table Of The Subjects, Since Whoever Adds A Subject Should Have To Look Nowhere Else; The Entry Is About A Subject That No Bot Knows, And The Files Beside Its Log Say What Is Told Without It
+# Returns Where The Tools Do Not Go By An Entry In The Table Of The Subjects, Since Whoever Adds A Subject Should Have To Look Nowhere Else; The Entries Are About A Subject And A Kind Of Mistake That No Bot Knows, And The Files Beside Their Log Say What Is Told Without Them
 function Get-SubjectProblem {
     $match = Read-BotMatch -LogPath (Join-Path $explanationsFolder 'invented.bots.log')
     $players = @(Find-Player -Match $match)
@@ -344,6 +345,12 @@ function Get-SubjectProblem {
         Scene     = 'Told'
     }
 
+    $subjects['mistake stumble'] = @{
+        Tell    = { 'stumbles.' }
+        Heading = 'Stumbles'
+        Counted = { @{ Cause = 'because the bot did not look'; Details = @{ 'What They Stumbled Over' = 'a creep' } } }
+    }
+
     try {
         $summary = Get-MistakeSummary -Mistakes @(Get-Mistakes @everything)
 
@@ -354,6 +361,11 @@ function Get-SubjectProblem {
             @{ Name = 'the causes of deaths'; Told = $summary; Expected = '    3: while the bot danced' }
             @{ Name = 'the causes of lost creeps'; Told = $summary; Expected = '    2: because the bot danced' }
             @{ Name = 'what the bots had decided before'; Told = $summary; Expected = '        What They Had Decided Before: dancing (twice)' }
+            @{ Name = 'the story of a mistake'; Told = Get-MatchStory @everything; Expected = '0:18  Glacius (Legion) stumbles. [It has 600 of 600 health]' }
+            @{ Name = 'the count of a mistake'; Told = $summary; Expected = 'Stumbles: 1' }
+            @{ Name = 'the causes of a mistake'; Told = $summary; Expected = '    1: because the bot did not look' }
+            @{ Name = 'what else is counted about a mistake'; Told = $summary; Expected = '        What They Stumbled Over: a creep (once)' }
+            @{ Name = 'a mistake after a scene'; Told = Get-Scene -Match $match -Player $players[0] -Time 10000; Expected = '--     8.0 seconds later, it stumbles.' }
             @{ Name = 'a scene'; Told = Get-Scene -Match $match -Player $players[0] -Time 10000; Expected = '--     At 0:08: It dances. [It has 590 of 600 health]' }
             @{ Name = 'a played scene'; Told = (Get-SceneOutcome -Match $match).Sentences; Expected = 'It dances.' }
         )
@@ -361,6 +373,7 @@ function Get-SubjectProblem {
 
     finally {
         $subjects.Remove('dance')
+        $subjects.Remove('mistake stumble')
     }
 
     foreach ($place in $places | Where-Object { $_.Told -cnotcontains $_.Expected }) {

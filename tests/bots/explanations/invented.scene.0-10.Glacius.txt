@@ -2,6 +2,7 @@
 -- What Happened Then:
 --     1.0 seconds later, it loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, for a reason that this tool does not know: "dance".
 --     2.0 seconds later, it has died. In its last 10 seconds, it took 590 damage from Magmus.
+--     8.0 seconds later, it tells that something went wrong: stumble over:Creep_HellbourneMelee health:600/600
 -- What It Had Decided:
 --     At 0:06: It takes no creep, because it sees none that gets weak enough soon. [It has 600 of 600 health]
 --     At 0:05: It has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]

@@ -99,7 +99,8 @@ function Get-Scene {
         $duration = (Get-MistakeTime -Match $Match -Decision $mistake) - $picture.Time
 
         if ($duration -ge 0 -and $duration -le $lastSeconds * 1000) {
-            $sentence = Get-MistakeSentence -Match $Match -Player $Player -Decision $mistake
+            $tell = (Find-Subject -Decision $mistake).Tell
+            $sentence = $tell ? (& $tell -Match $Match -Player $Player -Decision $mistake) : "writes: $($mistake.Text)"
             $sentence ? "--     $(Format-Seconds $duration) later, it $sentence" : $null
         }
     }) | Where-Object { $_ }

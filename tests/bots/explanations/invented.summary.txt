@@ -23,3 +23,7 @@ Creeps That The Bots Had Planned For And Did Not Get: 3
         Taken By: other creeps (once)
         What They Had Decided Before: something that this tool does not know: "dance" (once)
         When: Glacius (Legion) At 0:23
+Other Mistakes: 1
+    1: stumble
+        What They Had Decided Before: something that this tool does not know (once)
+        When: Glacius (Legion) At 0:18

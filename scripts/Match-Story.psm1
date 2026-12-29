@@ -80,11 +80,15 @@ $intentions = @{
     none    = 'taking no creep'
 }
 
+# A Creep That A Teammate Has Taken Is Not Lost To The Team, So It Is Only Counted
+$teammateHeading = 'Creeps That A Teammate Took Instead'
+
 # ---------------------------------------------------------------------------
 # The Subjects Of The Log
 # ---------------------------------------------------------------------------
 
 # All That The Tools Know About What A Line Of The Log Is About, In The Order In Which A Scene Tells It, So That Whoever Adds A Subject Has To Look Nowhere Else; An Entry Needs Only What It Has Something To Say About
+# Each Kind Of Mistake Is A Subject Of Its Own, Named As Its Lines Begin, Such As "mistake death"
 # Tell: Returns The Line As A Sentence That Begins With What The Hero Does, Or Nothing If It Has Nothing To Say To A Reader; Without This, The Line Is Told As The Bot Wrote It
 # HappenedAt: Returns When That Was Of Which The Line Tells, If The Bot Has Noticed It Only Later
 # Holds: Returns Whether The Last Decision Before A Time Still Tells Then What The Hero Does, Given The Last Ones About All Subjects; Without This, A Decision Is Over At Once
@@ -93,6 +97,8 @@ $intentions = @{
 # Blame: Returns What A Death Is Blamed On When This Was The Last Decision Since The Hero's Death Before It, As A Part Of A Sentence About Many Deaths, Or Nothing; It Can Be Asked Long After The Decision, So One That Can Be Over By Then, Such As A Fight, Has To Compare Its Own Time With "$Time", When The Hero Died
 # BlameRank: Which Blame Counts If Several Speak, The Lowest First, And Those Without This Last
 # Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"
+# Heading: Under Which Heading A Summary Counts A Kind Of Mistake
+# Counted: Returns What A Summary Counts About Such A Mistake, Or Nothing If It Went Well After All: Its "Cause", As A Part Of A Sentence About Many, How Much Too "Late" The Hit Of The Bot Would Have Landed, If It Was About One, And The "Details" That Stand Below The Cause, By Their Names, Each As A Text, Or As Whether It Was So
 # Scene: "Told" If A Scene Tells The Decision That Held Then, By "Holds", "Compared" If It Does So Only When The Picture Has The Same, And "Restored" If The Scene Puts It Back Without A Word
 $subjects = [ordered] @{
     creep    = @{
@@ -149,9 +155,25 @@ $subjects = [ordered] @{
         Scene = 'Restored'
     }
 
+    'mistake death' = @{
+        Tell       = { param($Match, $Player, $Decision) Get-DeathSentence -Match $Match -Player $Player -Decision $Decision }
+        HappenedAt = { param($Match, $Decision) (Find-Death -Match $Match -Decision $Decision).Time ?? $Decision.Time }
+        Heading    = 'Deaths'
+        Counted    = { param($Match, $Player, $Decision) Get-CountedDeath -Match $Match -Player $Player -Decision $Decision }
+    }
+
+    'mistake creep' = @{
+        Tell       = { param($Match, $Player, $Decision) Get-LossSentence -Match $Match -Player $Player -Decision $Decision }
+        HappenedAt = { param($Match, $Decision) (Find-Kill -Match $Match -Decision $Decision).Time ?? $Decision.Time }
+        Heading    = 'Creeps That The Bots Had Planned For And Did Not Get'
+        Counted    = { param($Match, $Player, $Decision) Get-CountedLoss -Match $Match -Player $Player -Decision $Decision }
+    }
+
+    # A Kind Of Mistake Without An Entry Of Its Own Is Told And Counted By This One
     mistake  = @{
-        Tell       = { param($Match, $Player, $Decision) Get-MistakeSentence -Match $Match -Player $Player -Decision $Decision }
-        HappenedAt = { param($Match, $Decision) Get-MistakeTime -Match $Match -Decision $Decision }
+        Tell    = { param($Decision) "tells that something went wrong: $($Decision.Text -replace '^mistake ', '')" }
+        Heading = 'Other Mistakes'
+        Counted = { param($Decision) @{ Cause = Get-ChoiceKind $Decision.Choice; Details = @{ 'What They Had Decided Before' = 'something that this tool does not know' } } }
     }
 
     # These Are For The Tools, And Say Nothing To A Reader
@@ -160,6 +182,13 @@ $subjects = [ordered] @{
 
     # What A Played Scene Has Led To Is Told By "Match-Scenes.psm1"
     scene    = @{ }
+}
+
+# Returns The Entry Of The Table For What A Line Is About, Or Nothing If It Lacks That
+function Find-Subject {
+    param([object] $Decision)
+
+    return ($Decision.Subject -eq 'mistake' ? $subjects["mistake $(Get-ChoiceKind $Decision.Choice)"] : $null) ?? $subjects[$Decision.Subject]
 }
 
 # Returns Whether A Line Has A Subject That The Table Lacks, Which One That Is Empty, Cut, Left Out, Or Damaged Has Not
@@ -635,12 +664,9 @@ function Get-LastHindrancePhrase {
 function Get-MistakeTime {
     param([object] $Match, [object] $Decision)
 
-    $kill = switch -Regex ($Decision.Choice) {
-        '^creep#' { Find-Kill -Match $Match -Decision $Decision }
-        '^death$' { Find-Death -Match $Match -Decision $Decision }
-    }
+    $happenedAt = (Find-Subject -Decision $Decision).HappenedAt
 
-    return $kill ? $kill.Time : $Decision.Time
+    return $happenedAt ? (& $happenedAt -Match $Match -Decision $Decision) : $Decision.Time
 }
 
 # Returns What The Table Of The Subjects Says About What A Bot Did Instead Of Taking A Creep, Given The Word For It In The Log, Or Nothing If That Was Something About The Creeps
@@ -718,41 +744,29 @@ function Get-LossSentence {
     return "loses $creep, which was worth $(Format-Worth (ConvertTo-Number (Get-Field -Text $Decision.Text -Name 'worth'))) to it$($taker ? ", to $taker$($loss.Taker -eq 'denier' ? ', who denies it' : '')" : ''). $reason$order$hits"
 }
 
-# Returns What A Bot Wrote When Something Went Otherwise Than Planned, As A Sentence, Or Nothing If It Went Well After All
-function Get-MistakeSentence {
+# Returns How A Hero Has Died, In A Sentence
+function Get-DeathSentence {
     param([object] $Match, [object] $Player, [object] $Decision)
 
-    switch (Get-ChoiceKind $Decision.Choice) {
-        'creep' {
-            return Get-LossSentence -Match $Match -Player $Player -Decision $Decision
-        }
+    $damages = Get-LastDamage -Match $Match -Decision $Decision
+    $deathTime = Get-MistakeTime -Match $Match -Decision $Decision
+    $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $deathTime
+    $damage = $damages.Count -gt 0 ? "has died. In its last $lastSeconds seconds, it took $(Format-Damage -Match $Match -Player $Player -Damages $damages -Taken)." : 'has died, and did not notice who hurt it.'
 
-        'death' {
-            $damages = Get-LastDamage -Match $Match -Decision $Decision
-            $deathTime = Get-MistakeTime -Match $Match -Decision $Decision
-            $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $deathTime
-            $damage = $damages.Count -gt 0 ? "has died. In its last $lastSeconds seconds, it took $(Format-Damage -Match $Match -Player $Player -Damages $damages -Taken)." : 'has died, and did not notice who hurt it.'
+    # What Kept The Hero From Acting Is Often Half Of The Reason Why It Did Not Get Away
+    $hindrance = Get-LastHindrancePhrase -Match $Match -PlayerNumber $Player.Number -DeathTime $deathTime
 
-            # What Kept The Hero From Acting Is Often Half Of The Reason Why It Did Not Get Away
-            $hindrance = Get-LastHindrancePhrase -Match $Match -PlayerNumber $Player.Number -DeathTime $deathTime
-
-            if (-not $retreat) {
-                return $damage + $hindrance
-            }
-
-            $since = $retreat.Duration -gt 0 ? "$(Format-Seconds $retreat.Duration -Exact) before its death" : 'at the moment of its death'
-            $freeTime = "$(Format-Seconds $retreat.FreeTime -Exact) of that time"
-            $outcome = $retreat.Reason -eq 'held' ? ($retreat.FreeTime -gt 0 ? ", but could move for only $freeTime" : ', but could not move any more')
-                : "$($retreat.Reason -eq 'late' ? ', which was too late' : '')$($retreat.IsHeld ? ", and could move for $freeTime" : '')"
-
-            # The Log Tells What The Hero Decided, And Not Whether It Got Anywhere
-            return "$damage It decided to go home $since$($retreat.IsDeadly ? ', when it already expected to die on the way' : '')$outcome.$hindrance"
-        }
-
-        default {
-            return "tells that something went wrong: $($Decision.Text -replace '^mistake ', '')"
-        }
+    if (-not $retreat) {
+        return $damage + $hindrance
     }
+
+    $since = $retreat.Duration -gt 0 ? "$(Format-Seconds $retreat.Duration -Exact) before its death" : 'at the moment of its death'
+    $freeTime = "$(Format-Seconds $retreat.FreeTime -Exact) of that time"
+    $outcome = $retreat.Reason -eq 'held' ? ($retreat.FreeTime -gt 0 ? ", but could move for only $freeTime" : ', but could not move any more')
+        : "$($retreat.Reason -eq 'late' ? ', which was too late' : '')$($retreat.IsHeld ? ", and could move for $freeTime" : '')"
+
+    # The Log Tells What The Hero Decided, And Not Whether It Got Anywhere
+    return "$damage It decided to go home $since$($retreat.IsDeadly ? ', when it already expected to die on the way' : '')$outcome.$hindrance"
 }
 
 # Returns Who Has Taken How Much Health From A Hero In The Last Seconds Before A Mistake, By The Names In The Game's Files
@@ -782,7 +796,7 @@ function Get-DecisionSentence {
         'DECISIONS_LEFT_OUT' { return "has written $(Get-Field -Text $Decision.Text -Name 'count') lines before this moment that had no room in the log, and are missing here." }
     }
 
-    $tell = $subjects[$Decision.Subject].Tell
+    $tell = (Find-Subject -Decision $Decision).Tell
 
     # Other Bots Write What They Like, And A Team Brain Can Use The Same Words For Something Else
     if (-not $tell -or -not $Player) {
@@ -886,7 +900,7 @@ function Get-MatchStory {
 
     $lines = @(
         foreach ($decision in $Match.Decisions) {
-            $happenedAt = $subjects[$decision.Subject].HappenedAt
+            $happenedAt = (Find-Subject -Decision $decision).HappenedAt
             $time = $happenedAt ? (& $happenedAt -Match $Match -Decision $decision) : $decision.Time
             $player = $null -ne $decision.Player ? $byNumber[$decision.Player] : $null
             $writer = $player ? $player.Label : $null -ne $decision.Team -and $WithTeams ? "The team brain of the $($teamNames[$decision.Team])" : $null
@@ -962,7 +976,53 @@ function Get-DeathCause {
     return $causes ? $causes -join ', and ' : 'while the bot waited for creeps'
 }
 
-# Returns A Mistake As A Row, With Its Kind, What Caused It, Who Killed The Hero Or Took The Creep, What The Bot Had Decided Before, When It Was, And Whose It Was, Or Nothing If It Went Well After All, Or At Another Time
+# Returns What A Summary Counts About A Lost Creep, Or Nothing If The Bot Took It Itself After All
+function Get-CountedLoss {
+    param([object] $Match, [object] $Player, [object] $Decision)
+
+    $loss = Get-Loss -Match $Match -Player $Player -Decision $Decision
+
+    if (-not $loss) {
+        return
+    }
+
+    return @{
+        Heading = $loss.Taker -eq 'teammate' ? $teammateHeading : $null
+        Cause   = (Get-LossReason $loss.Reason).Cause
+        # A Hit That Was Given Up, Or May Have Been, Would Not Have Come At All
+        Late    = $loss.IsGivenUp -or $loss.Reason -eq 'unplanned' ? $null : [Math]::Max(0, $loss.Late)
+        Details = [ordered] @{
+            'Taken By'                     = @{ enemy = 'an enemy hero'; denier = 'an enemy hero with a deny'; teammate = 'a teammate'; tower = 'a tower'; creeps = 'other creeps'; unknown = 'somebody that the log does not tell' }[$loss.Taker]
+            'What They Had Decided Before' = $intentions["$($loss.Plan)"] ?? (Find-Instead $loss.Plan).Intention ?? ($loss.Plan ? "something that this tool does not know: ""$($loss.Plan)""" : 'something that the log does not tell')
+        }
+    }
+}
+
+# Returns What A Summary Counts About The Death Of A Hero
+function Get-CountedDeath {
+    param([object] $Match, [object] $Player, [object] $Decision)
+
+    $time = Get-MistakeTime -Match $Match -Decision $Decision
+    $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $time
+    $before = 'not to go home'
+
+    if ($retreat) {
+        $health = Get-Row -Text $retreat.Start.Text -Name 'health'
+        $share = $health.Maximum ? [int] $health.Current / [int] $health.Maximum : 1
+        $before = "$(Get-HealthPhrase $retreat.Start.Choice) with $($share -lt 0.25 ? 'less than a quarter' : $share -lt 0.5 ? 'a quarter to a half' : 'more than half') of their health left"
+    }
+
+    return @{
+        Cause   = Get-DeathCause -Match $Match -Player $Player -Time $time
+        Details = [ordered] @{
+            'Killed By' = Get-KillerPhrase -Damages (Get-LastDamage -Match $Match -Decision $Decision)
+            'Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds' = (Get-HeldTime -Match $Match -PlayerNumber $Player.Number -From ($time - $lastMoments) -To $time) -ge $leastHeldTime
+            'What They Had Decided Before' = $before
+        }
+    }
+}
+
+# Returns A Mistake As A Row, With What A Summary Counts About It, When It Was, And Whose It Was, Or Nothing If It Went Well After All, Or At Another Time
 function Get-Mistake {
     param([object] $Match, [object] $Player, [object] $Decision, [long] $From, [long] $To)
 
@@ -972,51 +1032,12 @@ function Get-Mistake {
         return
     }
 
-    $kind = Get-ChoiceKind $Decision.Choice
-    $loss = $kind -eq 'creep' ? (Get-Loss -Match $Match -Player $Player -Decision $Decision) : $null
+    $subject = Find-Subject -Decision $Decision
+    $counted = & ($subject.Counted ?? $subjects.mistake.Counted) -Match $Match -Player $Player -Decision $Decision
 
-    # The Bot Took The Creep Itself After All
-    if ($kind -eq 'creep' -and -not $loss) {
-        return
+    if ($counted) {
+        return [pscustomobject] @{ Heading = $counted.Heading ?? $subject.Heading ?? $subjects.mistake.Heading; Cause = $counted.Cause; Late = $counted.Late; Details = $counted.Details; Time = $time; Player = $Player; Match = $Match }
     }
-
-    $row = [pscustomobject] @{ Kind = $kind; Cause = $null; By = $null; WasHeld = $false; Before = $null; Late = $null; Time = $time; Player = $Player; Match = $Match; Decision = $Decision }
-
-    switch ($kind) {
-        'creep' {
-            $row.Kind = $loss.Taker -eq 'teammate' ? 'teammate' : 'creep'
-            $row.Cause = (Get-LossReason $loss.Reason).Cause
-            $row.By = @{ enemy = 'an enemy hero'; denier = 'an enemy hero with a deny'; teammate = 'a teammate'; tower = 'a tower'; creeps = 'other creeps'; unknown = 'somebody that the log does not tell' }[$loss.Taker]
-            # A Hit That Was Given Up, Or May Have Been, Would Not Have Come At All
-            $row.Late = $loss.IsGivenUp -or $loss.Reason -eq 'unplanned' ? $null : [Math]::Max(0, $loss.Late)
-            $row.Before = $intentions["$($loss.Plan)"] ?? (Find-Instead $loss.Plan).Intention ?? ($loss.Plan ? "something that this tool does not know: ""$($loss.Plan)""" : 'something that the log does not tell')
-        }
-
-        'death' {
-            $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $time
-
-            $row.Cause = Get-DeathCause -Match $Match -Player $Player -Time $time
-            $row.By = Get-KillerPhrase -Damages (Get-LastDamage -Match $Match -Decision $Decision)
-            $row.WasHeld = (Get-HeldTime -Match $Match -PlayerNumber $Player.Number -From ($time - $lastMoments) -To $time) -ge $leastHeldTime
-
-            if ($retreat) {
-                $health = Get-Row -Text $retreat.Start.Text -Name 'health'
-                $share = $health.Maximum ? [int] $health.Current / [int] $health.Maximum : 1
-                $row.Before = "$(Get-HealthPhrase $retreat.Start.Choice) with $($share -lt 0.25 ? 'less than a quarter' : $share -lt 0.5 ? 'a quarter to a half' : 'more than half') of their health left"
-            }
-
-            else {
-                $row.Before = 'not to go home'
-            }
-        }
-
-        default {
-            $row.Cause = $kind
-            $row.Before = 'something that this tool does not know'
-        }
-    }
-
-    return $row
 }
 
 # Returns A Row For Each Mistake Of The Given Players
@@ -1047,25 +1068,24 @@ function Join-Counts {
     return ($Phrases | Group-Object | Sort-Object @{ Expression = 'Count'; Descending = $true }, Name | ForEach-Object { "$($_.Name) ($(Format-Count $_.Count))" }) -join ', '
 }
 
-# Returns The Lines That Tell What Went Wrong, The Commonest Cause First, Each With How Often It Happened, Who Did It, What The Bots Had Decided Before, And When It Was
+# Returns The Lines That Tell What Went Wrong, The Commonest Cause First, Each With How Often It Happened, What Else Is Counted About It, And When It Was
 function Get-MistakeSummary {
     param([object[]] $Mistakes, [int] $CauseLimit = [int]::MaxValue, [int] $TimeLimit = 12, [switch] $Short)
 
     $matchCount = @($Mistakes.Match.Name | Select-Object -Unique).Count
-    $headings = [ordered] @{ death = 'Deaths'; creep = 'Creeps That The Bots Had Planned For And Did Not Get'; other = 'Other Mistakes' }
 
-    foreach ($kind in $headings.Keys) {
-        $rows = @($Mistakes | Where-Object { $_ -and ($headings.Contains($_.Kind) ? $_.Kind -eq $kind : $kind -eq 'other' -and $_.Kind -ne 'teammate') })
+    foreach ($heading in $subjects.Values.Heading | Where-Object { $_ } | Select-Object -Unique) {
+        $rows = @($Mistakes | Where-Object { $_ -and $_.Heading -eq $heading })
 
         if ($rows.Count -eq 0) {
-            if ($kind -in 'death', 'creep') {
-                "$($headings[$kind]): None"
+            if ($heading -ne $subjects.mistake.Heading) {
+                "${heading}: None"
             }
 
             continue
         }
 
-        "$($headings[$kind]): $($rows.Count)"
+        "${heading}: $($rows.Count)"
         $causes = @($rows | Group-Object Cause | Sort-Object @{ Expression = 'Count'; Descending = $true }, Name)
 
         foreach ($cause in $causes | Select-Object -First $CauseLimit) {
@@ -1077,15 +1097,10 @@ function Get-MistakeSummary {
                 continue
             }
 
-            if ($kind -ne 'other') {
-                "        $($kind -eq 'death' ? 'Killed' : 'Taken') By: $(Join-Counts $cause.Group.By)"
+            foreach ($name in $cause.Group.Details.Keys | Select-Object -Unique) {
+                $details = @($cause.Group | ForEach-Object { $_.Details[$name] } | Where-Object { $null -ne $_ })
+                "        ${name}: $($details[0] -is [bool] ? "$(@($details -eq $true).Count) of $($cause.Count)" : (Join-Counts $details))"
             }
-
-            if ($kind -eq 'death') {
-                "        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: $(@($cause.Group | Where-Object WasHeld).Count) of $($cause.Count)"
-            }
-
-            "        What They Had Decided Before: $(Join-Counts $cause.Group.Before)"
 
             $times = $cause.Group | Select-Object -First $TimeLimit | Group-Object { "$($matchCount -gt 1 ? "$($_.Match.Name), " : '')$($_.Player.Label)" } | ForEach-Object { "$($_.Name) At $(($_.Group | ForEach-Object { ConvertTo-MatchClock $_.Time }) -join ', ')" }
             "        When: $($times -join '; ')$($cause.Count -gt $TimeLimit ? "; And $($cause.Count - $TimeLimit) More" : '')"
@@ -1096,10 +1111,10 @@ function Get-MistakeSummary {
         }
     }
 
-    $teammateCount = @($Mistakes | Where-Object { $_ -and $_.Kind -eq 'teammate' }).Count
+    $teammateCount = @($Mistakes | Where-Object { $_ -and $_.Heading -eq $teammateHeading }).Count
 
     if ($teammateCount -gt 0) {
-        "Creeps That A Teammate Took Instead: $teammateCount"
+        "${teammateHeading}: $teammateCount"
     }
 }
 

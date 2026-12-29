@@ -180,9 +180,9 @@ Some checks read files instead of playing a match. They run before all other che
 - **`Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings`** fails when a file of the brain mentions `Testing`, `Cmd`, `Exec`, or `Cvar`, with which a script could change the match or the match server, as no player can.
 - **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a match otherwise than the files in `tests/bots/explanations/` do.
 - **`Log_Is_Written_And_Read_As_Described`** fails when the brain writes a line or a field that [the list of them](#what-the-lines-of-the-log-hold) lacks, when the tools read such a field, when a field of the list is written by nobody, and when the tools do not know what a line of the list is about.
-- **`One_Entry_Makes_A_Subject_Known_Everywhere`** fails when [adding a subject](#having-the-bots-tell-something-new) takes more in the tools than one entry in their table. It adds an entry for the subject in the logs named `invented`, and looks for it in the story, in the summary, and in the scenes.
+- **`One_Entry_Makes_A_Subject_Known_Everywhere`** fails when [adding a subject](#having-the-bots-tell-something-new) takes more in the tools than one entry in their table. It adds an entry for the subject and one for the kind of mistake in the logs named `invented`, and looks for them in the story, in the summary, and in the scenes.
 
-The logs named `match` in that folder come from a real match. The logs named `written` are written by hand, for the sentences that no line of that match leads to, and so are those named `damaged`, which hold what a log should not, and those named `invented`, which have a subject that neither a bot nor the tool knows. The files beside them say what the tool has to tell about each log:
+The logs named `match` in that folder come from a real match. The logs named `written` are written by hand, for the sentences that no line of that match leads to, and so are those named `damaged`, which hold what a log should not, and those named `invented`, which have a subject and a kind of mistake that neither a bot nor the tool knows. The files beside them say what the tool has to tell about each log:
 
 | File                             | What The Tool Has To Tell |
 |:---------------------------------|:--|
@@ -255,7 +255,7 @@ A scene can become a check. Choose one that the brain decides in the same way ev
 1. Call `object.journal.Note(subject, choice, GetReasons)` in the brain where something is decided, or `object.journal.Tell(what, GetDetails)` where something has gone otherwise than planned.
 2. Describe the line in [the list below](#what-the-lines-of-the-log-hold), with each of its fields.
 3. Name the values of a field that has several in `$valueNames`, in `scripts/Match-Logs.psm1`.
-4. Add the subject to the table `$subjects`, in `scripts/Match-Story.psm1`: how it is told, how long it lasts, what a death or a lost creep is blamed on meanwhile, and what a scene shows of it.
+4. Add the subject to the table `$subjects`, in `scripts/Match-Story.psm1`: how it is told, how long it lasts, what a death or a lost creep is blamed on meanwhile, and what a scene shows of it. For something that has gone otherwise than planned, add the kind of mistake, such as `mistake death`: how it is told, and what a summary counts about it.
 5. Add such lines to a log in `tests/bots/explanations/`, and write into the files beside it what the tool has to tell about them.
 
 ### What The Lines Of The Log Hold

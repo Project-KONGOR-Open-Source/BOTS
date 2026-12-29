@@ -7,6 +7,7 @@ DECISION time:11100 player:0 hero:"Hero_Frosty" mistake creep#1 of:Creep_Hellbou
 DECISION time:12100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,590 health:0/600
 DECISION time:12100 player:0 hero:"Hero_Frosty" pictures names:-Creep_HellbourneMelee / at:10000 me:1000,1000,590,600,1 to:0,0 meeting:0,0 units:1=300,0,560
 DECISION time:14000 player:0 hero:"Hero_Frosty" dance rest
+DECISION time:18000 player:0 hero:"Hero_Frosty" mistake stumble over:Creep_HellbourneMelee health:600/600
 DECISION time:20000 player:0 hero:"Hero_Frosty" creep take#2 creeps:Creep_HellbourneMelee,120,560,107,0,2000 health:600/600
 DECISION time:21000 player:0 hero:"Hero_Frosty" dance jump partner:Hero_Magmar,200 health:600/600
 DECISION time:22100 player:0 hero:"Hero_Frosty" mistake creep#2 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:dance hit:none late:500
