@@ -62,27 +62,6 @@ end
 -- What It Costs To Clear Them
 -----------------------------------------------------------------------------
 
--- Returns A Text That Is Another One As Soon As Something About A Hero Changes That Counts In A Fight
-local function GetSignature(description)
-    -- Where The Hero Is Hardly Counts, And Would Be Another Place Each Time; Its Regeneration Changes A Little With Every Point Of Strength
-    local values = {
-        description.damage, description.cooldown, description.attackRange, description.speed, description.maximumHealth, description.resistance, floor(description.healthRegen + 0.5),
-        description.evasionMelee, description.evasionRanged, description.lifeSteal, description.criticalFactor, description.deflection, description.deflectionChance
-    }
-
-    for _, list in ipairs { description.strikes, description.heals } do
-        for _, effect in ipairs(list) do
-            table.insert(values, effect.amount)
-            table.insert(values, effect.share)
-            table.insert(values, effect.chance)
-            table.insert(values, effect.cooldown or 0)
-            table.insert(values, effect.duration or 0)
-        end
-    end
-
-    return table.concat(values, ' ')
-end
-
 local function GetHeight(x, y)
     return HoN.GetGroundHeight(Vector3.Create(x, y)) or 0
 end
@@ -100,15 +79,13 @@ local function GetFighter(hero)
 
     description.health = description.maximumHealth
 
-    local signature = GetSignature(description)
-
-    -- Another Hero Makes All Fights Of The Former One Worthless
-    if fighter == nil or fighter.signature ~= signature then
-        fighter = { signature = signature }
+    -- Another Hero Makes All Fights Of The Former One Worthless, But Where It Is Hardly Counts
+    if fighter == nil or clearing.Compare(description, fighter.description) then
+        fighter = { description = description }
         fighters[uniqueID] = fighter
     end
 
-    fighter.description, fighter.time = description, time
+    fighter.time = time
 
     return fighter
 end
@@ -154,6 +131,13 @@ local function GetFights(hero, camp)
         -- Playing Through All Of Them Takes Time, So Those Of The Hero As It Was Before Are The Answer Until Then, Unless There Are Other Creeps Now
         if fights ~= nil and fights.campVersion == camp.version then
             former = fights.playedCount == #fights.contents and fights or fights.former
+        end
+
+        -- A Fight That The Hero Won When It Was Stronger, Or While The Creeps Slept, Can Kill It Now
+        if former ~= nil then
+            local _, isWeaker = clearing.Compare(fighter.description, former.fighter.description)
+
+            former = not isWeaker and (isNight or not former.isNight) and former or nil
         end
 
         fighter.description.x, fighter.description.y = position.x, position.y
@@ -234,7 +218,8 @@ end
 -- Returns What It Costs A Hero To Clear A Camp By Itself, And What It Gets For It, Or Nothing If The Hero Cannot Do That And Live, If The Camp Is Empty, Or If The Team Has Never Seen What It Can Hold
 -- The Answer Has The "duration" In Milliseconds, From Where The Fight Begins; The "healthCost", Which Is How Much Less Health The Hero Has Afterwards; The "manaCost"; The "gold"; And The "experience"
 -- Further "endings", A List Of The Fights Behind These Numbers, Each As "clearing.Play" Returns It, With Its "creeps", And More Than One Only For A Camp That Is Guessed; And "share", How Likely Each Of Them Is
--- After A Hero Has Changed, It Takes A Few Seconds Until The Answer Goes By What The Hero Is Now
+-- "duration" And "healthCost" Are Those Of The Hero With All Its Health, While Whoever Has Lost Some Gets More Of It Back On The Way; Whether It Lives Is Told For The Health That It Has Now
+-- After A Hero Has Got Stronger, It Takes A Few Seconds Until The Answer Goes By That; Once It Is Weaker, The Answer Does So Within A Second
 -- Where Two Camps Are Near Each Other, The Creeps Of The One Can Join The Fight Of A Hero Who Stands Between Them, Which The Answer Does Not Reckon With
 -- If The Camp "isGuessed", So Is The Answer: Each Number Is The Average Over All That The Camp Can Hold, Where A Group That Is Too Strong Costs And Brings Nothing, Since The Hero Leaves It Alone
 function income.GetClearing(hero, camp)

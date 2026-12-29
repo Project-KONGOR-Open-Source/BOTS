@@ -528,6 +528,59 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
     Expect('how many fights were played through for the answers', askedCount, 0)
 end
 
+function checks.Hero_That_Has_Got_Weaker_Is_Never_Told_What_It_Could_Do_Before()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local clearing, income = HoN.GetTeamBotBrain().clearing, GetIncome()
+    local DescribeHero = clearing.DescribeHero
+    local isNight = true
+    local strikes = { { source = 'First', amount = 10, share = 0, chance = 1, isPure = true }, { source = 'Second', amount = 300, share = 0, chance = 1, isPure = true } }
+
+    Replace(clearing, 'DescribeHero', function(who)
+        local description = DescribeHero(who)
+
+        description.strikes = strikes
+
+        return description
+    end)
+    Replace(HoN, 'IsNight', function() return isNight end)
+
+    Testing.LevelMax(heroID)
+    Testing.Refresh(heroID)
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+    WaitForLooks()
+
+    -- From Now On, Nothing Is Played Through But What Somebody Asks For
+    Replace(income, 'Update', function() end)
+
+    local former = income.GetClearing(hero, found.camp)
+
+    -- The Hero Has Sold One Thing, And What It Has Bought For That Does Not Make Up For It
+    strikes = { strikes[1], { source = 'Third', amount = 10, share = 0, chance = 1, isPure = true } }
+    WaitForLooks()
+
+    local weaker = income.GetClearing(hero, found.camp)
+
+    Expect('whether the weaker hero needs longer', weaker.duration > former.duration, true)
+
+    isNight = false
+    Expect('whether the answer for the night still holds by day', income.GetClearing(hero, found.camp).endings[1] == weaker.endings[1], false)
+
+    -- A Stronger Hero Does Not Have To Wait For Its Answer
+    local day = income.GetClearing(hero, found.camp)
+
+    strikes = { { source = 'First', amount = 100, share = 0, chance = 1, isPure = true }, strikes[2] }
+    WaitForLooks()
+    Expect('whether the answer for a stronger hero is the former one at first', income.GetClearing(hero, found.camp).endings[1] == day.endings[1], true)
+end
+
 function checks.Nobody_Who_Describes_A_Hero_Waits_Until_Its_Items_Have_Been_Read()
     ClearMap()
 

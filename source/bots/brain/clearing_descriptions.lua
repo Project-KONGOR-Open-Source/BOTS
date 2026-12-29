@@ -13,10 +13,20 @@ local object = getfenv(0).object
 
 local attack, clearing, knowledge = object.attack, object.clearing, object.knowledge
 
-local huge, max = math.huge, math.max
+local abs, huge, max = math.abs, math.huge, math.max
 
 -- The Last Place Of An Ability Of A Hero
 local lastAbilitySlot = 8
+
+-- Which Share Of A Value Of A Hero Can Change Before Its Fights Are Others, Where Values Below One Count Like One
+local valueTolerance = 0.01
+
+-- What Counts Of A Hero In A Fight, With 1 Where More Of It Is Better And -1 Where Less Of It Is, And The Same For Each Of Its Strikes And Heals
+local worths = {
+    damage = 1, cooldown = -1, duration = -1, actionTime = -1, attackRange = 1, speed = 1, maximumHealth = 1, healthRegen = 1, resistance = 1, evasionMelee = 1, evasionRanged = 1,
+    lifeSteal = 1, criticalFactor = 1, deflection = 1, deflectionChance = 1
+}
+local strikeWorths = { amount = 1, share = 1, chance = 1, cooldown = -1, duration = -1 }
 
 -- What The Abilities Of Each Kind Of Creep Do To Its Attacks And To Its Friends
 local talents = {}
@@ -261,4 +271,45 @@ function clearing.DescribeHero(hero)
     end
 
     return description
+end
+
+-- Returns Whether A Hero Fights In Another Way Than It Did, And Whether It Is Weaker In Anything
+function clearing.Compare(description, former)
+    local hasChanged, isWeaker = false, false
+
+    local function CompareValues(values, formerValues, signs)
+        for name, sign in pairs(signs) do
+            local value, formerValue = values[name] or 0, formerValues[name] or 0
+
+            if abs(value - formerValue) > valueTolerance * max(1, abs(formerValue)) then
+                hasChanged, isWeaker = true, isWeaker or value * sign < formerValue * sign
+            end
+        end
+    end
+
+    CompareValues(description, former, worths)
+
+    for _, list in ipairs { 'strikes', 'heals' } do
+        local places, count = {}, 0
+
+        for _, strike in ipairs(description[list]) do
+            places[strike.source] = places[strike.source] or {}
+            table.insert(places[strike.source], strike)
+        end
+
+        for _, formerStrike in ipairs(former[list]) do
+            local strike = table.remove(places[formerStrike.source] or {}, 1)
+
+            if strike == nil then
+                hasChanged, isWeaker = true, true
+            else
+                count = count + 1
+                CompareValues(strike, formerStrike, strikeWorths)
+            end
+        end
+
+        hasChanged = hasChanged or count < #description[list]
+    end
+
+    return hasChanged, isWeaker
 end
