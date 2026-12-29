@@ -1446,6 +1446,40 @@ function checks.Stepping_Back_Saves_Health_Only_Where_The_Hero_Reaches_Farther()
     Expect('what a hero that reaches as far as the creeps loses when it steps back', GetHealthCost(130, true), GetHealthCost(130, false))
 end
 
+-- Match From Its Beginning: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainMagmusBot@5
+function checks.Lane_Is_Worth_As_Much_Before_The_First_Wave_As_Afterwards()
+    Expect('the time of the match, before the first wave', HoN.GetMatchTime(), 0)
+
+    local hero, income = object:GetHeroUnit(), GetIncome()
+    local lanes = object.map.GetLanes()
+    local firstWorths = {}
+
+    -- Returns What Ten Waves On A Lane Bring To One Hero, And The Experience Of Each Of Two
+    local function GetWorth(lane)
+        local interval = HoN.GetCreepWaveSpawnInterval() / 1000
+        local short, long = income.GetEarnings(hero, lane, 600, 0), income.GetEarnings(hero, lane, 600 + 10 * interval, 0)
+        local shared, longShared = income.GetEarnings(hero, lane, 600, 1), income.GetEarnings(hero, lane, 600 + 10 * interval, 1)
+
+        return { gold = long.gold - short.gold, experience = long.experience - short.experience, shared = longShared.experience - shared.experience }
+    end
+
+    for _, lane in ipairs(lanes) do
+        firstWorths[lane] = GetWorth(lane)
+        Expect('whether ' .. lane .. ' is worth something before anybody has seen a creep', firstWorths[lane].gold > 0 and firstWorths[lane].experience > 0, true)
+        Expect('whether the hero gets nothing before the first creeps can meet', income.GetEarnings(hero, lane, 10, 0).gold, 0)
+    end
+
+    WaitFor('the first waves to meet', 180, function() return HoN.GetMatchTime() > 40000 end)
+
+    for _, lane in ipairs(lanes) do
+        local worth = GetWorth(lane)
+
+        for name, value in pairs(worth) do
+            ExpectNear('the ' .. name .. ' on ' .. lane .. ' as it was told before the first wave', firstWorths[lane][name], value, 0.02 * value)
+        end
+    end
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5|BrainGlaciusBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5 bots2:BrainLegionnaireBot@5|BrainSwiftbladeBot@5|BrainMoonQueenBot@5|BrainParasiteBot@5|BrainOpheliaBot@5
 function checks.Lane_Shared_By_Two_Is_Worth_Less_To_Each()
     ResetHeroes()

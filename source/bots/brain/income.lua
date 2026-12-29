@@ -55,8 +55,8 @@ local playedTime, playedCount = -1, 0
 -- The Heroes Of The Team As They Are Now, By Their Unique IDs, Each With Its "description"
 local fighters = {}
 
--- The Last Waves Of Each Lane, For Both Teams
-local waves = {}
+-- The Last Waves Of The Enemy On Each Lane, And The Next One That Its Spawner Told Of
+local waves, toldWaves = {}, {}
 local countedTime = -1
 
 local ways = {}
@@ -253,24 +253,23 @@ local function GetWayDuration(hero, name, position)
     return way.length / GetFighter(hero).description.speed * 1000
 end
 
--- Notes The Creeps Of The Lanes That The Team Has Seen For The First Time Since The Last Look
+-- Notes The Creeps Of The Enemy On The Lanes That The Team Has Seen For The First Time Since The Last Look
 local function CountWaves()
     local hero, heroCount
     local newestTime = countedTime
 
     for _, creep in pairs(map.GetCreeps()) do
-        if creep.firstTime > countedTime then
+        if not creep.isOwn and creep.firstTime > countedTime then
             if hero == nil then
                 hero, heroCount = camps.FindHero()
             end
 
-            local side = creep.isOwn and 'own' or 'enemy'
             local lane = creep.lane.name
             local gold, experience = attack.GetBounty(creep.unit)
 
-            waves[lane] = waves[lane] or { own = {}, enemy = {} }
+            waves[lane] = waves[lane] or {}
 
-            local list = waves[lane][side]
+            local list = waves[lane]
             local wave = list[#list]
 
             if wave == nil or creep.firstTime - wave.time > waveShare * HoN.GetCreepWaveSpawnInterval() then
@@ -285,8 +284,8 @@ local function CountWaves()
             wave.gold = wave.gold + gold
 
             for count = 1, heroCount or 0 do
-                -- The Game Tells What A Death Brings Only For An Enemy In Sight
-                local shared = not creep.isOwn and creep.unit:GetHealth() ~= nil and creep.unit:GetDeathExperience(hero, count) or nil
+                -- The Game Tells What A Death Brings Only For A Creep In Sight
+                local shared = creep.unit:GetHealth() ~= nil and creep.unit:GetDeathExperience(hero, count) or nil
 
                 wave.experience[count] = (wave.experience[count] or 0) + (shared ~= nil and shared.killed or experience / count)
             end
@@ -298,10 +297,44 @@ local function CountWaves()
     countedTime = newestTime
 end
 
--- Returns What A Wave Of The Enemy On A Lane Is Worth On Average, And The Experience Of It For Each Of So Many Heroes; Until One Has Been Seen, It Is As Good As One Of The Team's Own
+-- Returns What The Definitions Tell Of The Next Wave Of The Enemy On A Lane, As A List Of Waves, Which Is Empty If None Will Come
+local function GetToldWaves(lane)
+    local time, told = HoN.GetMatchTime(), toldWaves[lane]
+
+    -- Before The Heroes Stand On The Map, Nobody Tells What Will Come
+    if told ~= nil and #told > 0 and time < told.time + HoN.GetCreepWaveSpawnInterval() then
+        return told
+    end
+
+    local _, heroCount = camps.FindHero()
+
+    told = { time = time }
+    toldWaves[lane] = told
+
+    for _, spawner in ipairs(HoN.GetCreepSpawners()) do
+        if spawner.lane == lane and spawner.team ~= object:GetTeam() and spawner.creeps ~= nil then
+            local wave = { gold = 0, experience = {} }
+
+            for _, creeps in ipairs(spawner.creeps) do
+                local gold, experience = attack.GetKindBounty(creeps.name, creeps.level)
+
+                wave.gold = wave.gold + creeps.count * gold
+
+                for count = 1, heroCount do
+                    wave.experience[count] = (wave.experience[count] or 0) + creeps.count * experience / count
+                end
+            end
+
+            table.insert(told, wave)
+        end
+    end
+
+    return told
+end
+
+-- Returns What A Wave Of The Enemy On A Lane Is Worth On Average, And The Experience Of It For Each Of So Many Heroes; Until The Team Has Seen One, The Next One Counts
 local function GetWaveWorth(lane, count)
-    local sides = waves[lane]
-    local list = sides ~= nil and (#sides.enemy > 0 and sides.enemy or sides.own) or {}
+    local list = waves[lane] or GetToldWaves(lane)
     local gold, experience = 0, 0
 
     for _, wave in ipairs(list) do
@@ -314,7 +347,7 @@ end
 
 -- Returns How Long It Takes Until The First Creeps Of The Match Fight On A Lane, In Milliseconds
 local function GetTimeUntilFight(hero, lane, meeting)
-    if waves[lane] ~= nil and #waves[lane].enemy > 0 then
+    if waves[lane] ~= nil then
         return 0
     end
 
