@@ -190,19 +190,22 @@ local function Average(hero, contents, contentShares, health)
     local knownShare = 0
 
     for index, creeps in ipairs(contents) do
-        local fight = GetFight(hero, creeps)
+        -- A Group That Cannot Be There, Such As The One That Came Last, Is No Fight That The Hero Can Win
+        if contentShares[index] > 0 then
+            local fight = GetFight(hero, creeps)
 
-        if fight.former ~= nil then
-            fight = fight.former
-        elseif not fight.isPlayed and Spend('fights', mostCounts) then
-            PlayThrough(fight, creeps)
-        end
+            if fight.former ~= nil then
+                fight = fight.former
+            elseif not fight.isPlayed and Spend('fights', mostCounts) then
+                PlayThrough(fight, creeps)
+            end
 
-        knownShare = knownShare + (fight.isPlayed and contentShares[index] or 0)
+            knownShare = knownShare + (fight.isPlayed and contentShares[index] or 0)
 
-        if fight.ending ~= nil and fight.ending.neededHealth < health then
-            table.insert(average.endings, fight.ending)
-            table.insert(average.shares, contentShares[index])
+            if fight.ending ~= nil and fight.ending.neededHealth < health then
+                table.insert(average.endings, fight.ending)
+                table.insert(average.shares, contentShares[index])
+            end
         end
     end
 

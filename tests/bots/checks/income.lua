@@ -411,6 +411,21 @@ local function FindGroup(camp, kinds)
     end
 end
 
+-- Waits Until It Is Known How The Fights Of A Hero With All Groups Of A Camp End
+local function WaitForFights(hero, camp)
+    WaitFor('the fights with all groups to be played through', 60, function()
+        for _, creeps in ipairs(GetIncome().camps.GetFillings(camp)) do
+            local fight = creeps.fights[hero:GetUniqueID()]
+
+            if #creeps > 0 and (fight == nil or not fight.isPlayed) then
+                return false
+            end
+        end
+
+        return true
+    end)
+end
+
 function checks.Next_Group_Of_A_Camp_Comes_As_Often_As_Told()
     ClearMap()
 
@@ -646,17 +661,7 @@ function checks.Camp_Is_Full_Again_After_The_Minute()
 
     -- Returns What The Clearing Of A Camp Is Worth That Nobody Sees, Once All Fights Have Been Played Through
     local function GetGuess()
-        WaitFor('the fights with all groups to be played through', 30, function()
-            for _, creeps in ipairs(income.camps.GetFillings(camp)) do
-                local fight = creeps.fights[hero:GetUniqueID()]
-
-                if #creeps > 0 and (fight == nil or not fight.isPlayed) then
-                    return false
-                end
-            end
-
-            return true
-        end)
+        WaitForFights(hero, camp)
 
         return income.GetClearing(hero, camp)
     end
@@ -1018,6 +1023,90 @@ function checks.Camp_That_Is_Too_Strong_Has_No_Clearing()
     Expect('whether the hero is hurt', hero:GetHealth() < 0.9 * neededHealth, true)
     Expect('whether a hurt hero clears the camp', income.GetClearing(hero, camp), nil)
     Expect('what a hurt hero gets there', income.GetEarnings(hero, camp, 60).gold, 0)
+end
+
+function checks.Group_That_Came_Last_Does_Not_Count_Among_Those_That_Can_Be_There()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+
+    EmptyCamps()
+    WaitForLooks()
+
+    local clearing, income = HoN.GetTeamBotBrain().clearing, GetIncome()
+    local list, DescribeHero = income.GetCamps(), clearing.DescribeHero
+    local strike = { source = 'Strike', amount = 10, share = 0, chance = 1, isPure = true }
+
+    -- As If An Ability Added This To Each Hit, Which Shows In None Of The Hero's Values
+    Replace(clearing, 'DescribeHero', function(who)
+        local description = DescribeHero(who)
+
+        description.strikes = { strike }
+
+        return description
+    end)
+
+    Testing.ResetExperience(heroID)
+    Testing.GiveExperience(heroID, HoN.GetExperienceForLevel(16))
+    Testing.Refresh(heroID)
+
+    -- The Hero Wins Only Against The First Group Of Each Camp; The Others Are Of Another Size In Each, So That No Fight Counts For Two Camps
+    for index, camp in ipairs(list) do
+        local groups, counts = { { 'Neutral_Goat' } }, { { Neutral_Goat = 1 } }
+
+        for place, kind in ipairs { 'Neutral_Dragon', 'Neutral_DragonMaster' } do
+            groups[place + 1], counts[place + 1] = {}, { [kind] = 20 + index }
+
+            for _ = 1, 20 + index do
+                table.insert(groups[place + 1], kind)
+            end
+        end
+
+        Replace(camp, 'groups', groups)
+        Replace(camp, 'counts', counts)
+        Replace(camp, 'fillings', nil)
+        Replace(camp, 'version', camp.version + 1)
+
+        -- The Team Has Seen The First Group, And Nobody Has Seen What Came After It
+        Replace(camp, 'shares', income.camps.GetNextShares(camp, { 1, 0, 0 }))
+        Replace(camp, 'isGuessed', true)
+        Replace(camp, 'isEmpty', false)
+        Replace(camp, 'stacks', 1)
+    end
+
+    -- Expects That No Camp Is Worth Anything To The Hero, And Returns Of How Many It Is Not Known Yet
+    local function CountUnknown()
+        local unknownCount = 0
+
+        for index, camp in ipairs(list) do
+            local told, isUnknown = income.GetClearing(hero, camp)
+            local earnings = income.GetEarnings(hero, camp, 120, 0)
+
+            Expect('what it costs to clear camp ' .. index, told, nil)
+            Expect('the gold in camp ' .. index, earnings.gold, 0)
+            Expect('the experience in camp ' .. index, earnings.experience, 0)
+            unknownCount = unknownCount + (isUnknown and 1 or 0)
+        end
+
+        return unknownCount
+    end
+
+    for _, camp in ipairs(list) do
+        WaitForFights(hero, camp)
+    end
+
+    Expect('of how many camps it is not known what they cost once all fights have been played through', CountUnknown(), 0)
+
+    -- What A Hero Won Before, It Also Wins Once It Is Stronger, So That Only The Fights That It Lost Are Not Known Then
+    strike = { source = 'Strike', amount = 20, share = 0, chance = 1, isPure = true }
+    WaitFor('the fights to be unknown', 5, function() return CountUnknown() > 0 end)
+    WaitFor('the fights to be known again', 60, function() return CountUnknown() == 0 end)
+
+    -- If The First Group Is Gone, One Of The Others Comes Next, And Keeps The First One From Coming After It
+    local camp = list[1]
+
+    camp.isGuessed, camp.isEmpty, camp.stacks, camp.shares, camp.version = false, true, 0, { 1, 0, 0 }, camp.version + 1
+    Expect('the gold of the groups that will come', income.GetEarnings(hero, camp, 240, 0).gold, 0)
 end
 
 function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits_For_It()
