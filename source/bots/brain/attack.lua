@@ -193,12 +193,17 @@ local function CountTurningSteps(angle, allowedAngle, turningPerStep)
     return math.max(0, math.ceil((angle - allowedAngle) / turningPerStep - 0.001))
 end
 
+-- Returns How Many Degrees Lie Between Two Directions
+local function GetAngleBetween(headingX, headingY, directionX, directionY)
+    return math.deg(math.abs(math.atan2(headingX * directionY - headingY * directionX, headingX * directionX + headingY * directionY)))
+end
+
 -- Returns How Many Degrees Lie Between Where A Unit Looks And Where The Target Is
 local function GetAngle(unit, position, targetPosition)
     local heading = unit:GetHeading()
     local direction = targetPosition - position
 
-    return math.deg(math.abs(math.atan2(heading.x * direction.y - heading.y * direction.x, heading.x * direction.x + heading.y * direction.y)))
+    return GetAngleBetween(heading.x, heading.y, direction.x, direction.y)
 end
 
 -- Returns The Speed Of A Unit's Projectile, In Game Units Per Second, Or Nothing For A Unit Without One And If The Bot Cannot Know It
@@ -269,6 +274,21 @@ function attack.CountStepsOfTurning(attacker, target)
     end
 
     return CountTurningSteps(GetAngle(attacker, position, targetPosition), attacker:GetActionAngle(), unitAttack.turningPerStep)
+end
+
+-- Returns A Function That Tells In How Many Steps A Unit, From How It Stands Now, Has Turned Far Enough To Do Something At A Place, Which Is None If The Bot Cannot Know It
+function attack.GetTurningCounter(unit)
+    local unitAttack, position, heading = GetUnitAttack(unit), unit:GetPosition(), unit:GetHeading()
+
+    if unitAttack == nil or position == nil or unitAttack.turningPerStep <= 0 then
+        return function() return 0 end
+    end
+
+    local x, y, headingX, headingY, allowedAngle = position.x, position.y, heading.x, heading.y, unit:GetActionAngle()
+
+    return function(targetX, targetY)
+        return CountTurningSteps(GetAngleBetween(headingX, headingY, targetX - x, targetY - y), allowedAngle, unitAttack.turningPerStep)
+    end
 end
 
 -- Returns When A Hit Would Do Its Damage If The Attack Were Ordered Now And The Target Stayed Where It Is, Or Nothing If The Bot Cannot Know It

@@ -136,6 +136,21 @@ function Get-JournalProblem {
     }
 }
 
+# Returns Where A File Of The Brain Gives The Hero An Order Itself, Since "orders.lua" Has To Count Every One For Whoever Waits For An Order To Be Carried Out
+function Get-OrderProblem {
+    foreach ($file in Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua' | Where-Object Name -NE 'orders.lua') {
+        $lineNumber = 0
+
+        foreach ($line in Get-Content -LiteralPath $file.FullName) {
+            $lineNumber++
+
+            if ($line -cmatch '[:.]Order|\bobject\s*\[') {
+                "$($file.Name):${lineNumber}: only ""orders.lua"" may give the hero an order"
+            }
+        }
+    }
+}
+
 # Returns Where A File Of The Brain Uses What Any Script Of A Match Could, But No Player Can: Changing The Match With "Testing", And The Match Server With Its Commands And Settings
 function Get-FairnessProblem {
     foreach ($file in Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua') {
@@ -500,6 +515,7 @@ if ($ScenePath) {
 $fileChecks = [ordered] @{
     No_Other_File_Knows_A_Level                          = 'Get-LevelProblem'
     No_Other_File_Reads_The_Journal                      = 'Get-JournalProblem'
+    No_Other_File_Gives_An_Order                         = 'Get-OrderProblem'
     Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings = 'Get-FairnessProblem'
     Match_Is_Explained_With_The_Reasons_Of_The_Bots      = 'Get-ExplanationProblem'
     Log_Is_Written_And_Read_As_Described                 = 'Get-LogProblem'

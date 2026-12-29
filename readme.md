@@ -160,8 +160,9 @@ The first bot of the match runs the checks one after another, in the order of th
 - **`Replace(owner, field, value)`** gives a field of a table another value until the check is over, such as a part of the brain that the check wants to watch or to keep still.
 - **`ReplaceSetting(name, value)`** does the same with a setting of the match server.
 - **`ReplaceHealth(healths)`** has the forecast of this bot tell healths that the check chooses. The table `healths` has a function for each creep, which takes a time and returns the lowest and the highest health at that time, or one for both.
+- **`ReplaceHero(bot, heroName)`** gives a bot a hero of another type until the check is over, and after that a new one of the type that it had before. The new hero stands in its base, at the first level, and the bot has it from the next frame on. Call `ResetHeroes` before it, so that all other heroes begin anew as well.
 - **`ClearMap()`** leaves the map to a check that puts its own creeps somewhere. It lets the match begin, takes away all other creeps, keeps new waves and the creeps of the jungle from coming until the check is over, and begins a new day. Call it before the check creates anything.
-- **`ResetHeroes(options)`** has every hero begin anew in its base, at the first level, unhurt, and with nothing but its starting items. It keeps all bots still until the check is over, and returns the hero of this bot and its number for `Testing`. The table `options` can be left out. Its `player` is a bot that goes on playing, and whose hero is returned instead, its `position` is where that hero then stands, and its `items` are the names of what it carries.
+- **`ResetHeroes(options)`** has every hero begin anew in its base, at the first level, unhurt, and with nothing but its starting items. It takes away whatever fights for a hero, such as a copy, a summoned unit, or a ward. It keeps all bots still until the check is over, and returns the hero of this bot and its number for `Testing`. The table `options` can be left out. Its `player` is a bot that goes on playing, and whose hero is returned instead, its `position` is where that hero then stands, and its `items` are the names of what it carries.
 - **`SpawnCreeps(descriptions)`** puts creeps on the map, each described by its `team`, its `kind`, such as `Melee`, and its `position`. They stay there until something else is ordered. It returns the creeps once the bot sees them, and their numbers for `Testing`. **`SpawnCreep(team, kind, position)`** does so with a single one.
 - **`LowerHealth(unit, entityID, health)`** takes health from a unit until it has hardly more than that.
 - **`WaitForLook(bot)`** lets the match go on until the bot has weighed anew where its hero is, and who could attack it there.
@@ -177,6 +178,7 @@ Some checks read files instead of playing a match. They run before all other che
 
 - **`No_Other_File_Knows_A_Level`** fails when a file of the brain other than `levels.lua` mentions the difficulty, so that only that file knows what a level means.
 - **`No_Other_File_Reads_The_Journal`** fails when a file of the brain does more with the journal than to tell it something, so that no bot goes by what is written down about it.
+- **`No_Other_File_Gives_An_Order`** fails when a file of the brain other than `orders.lua` gives the hero an order itself, so that whoever waits for an order to be carried out can tell whether another has come since.
 - **`Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings`** fails when a file of the brain mentions `Testing`, `Cmd`, `Exec`, or `Cvar`, with which a script could change the match or the match server, as no player can.
 - **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a match otherwise than the files in `tests/explanations/` do.
 - **`Log_Is_Written_And_Read_As_Described`** fails when the brain writes a line or a field that [the list of them](#what-the-lines-of-the-log-hold) lacks, when the tools read such a field, when a field of the list is written by nobody, and when the tools do not know what a line of the list is about, or what the values of its fields are called.
@@ -335,6 +337,22 @@ A field has a name, a colon, and its values, of which the list has the names in 
 - **`items`** is what the hero carries, each as `<type>,<charges>` without the charges if it has none, with semicolons in between, or `nothing`.
 - **`heroes`** is always `named`, and tells what players call the heroes of the match.
   - `<type>:"<name>"`: one of them, with a field for each
+- **`ability`** is how the hero uses an ability or an item, by its name in the game's files.
+  - `way:<way>,<off>`: how it is ordered: `unit`, `position`, `line`, `unitAndLine`, `self`, or `toggle`, and `off` if that switches something off
+  - `cost:<mana>`: what it costs in mana
+  - `impact:<time>`: when it meets the first hero, on the clock of the game
+  - `at:<x>,<y>`: the place it is used at, if it is used at one
+  - `angle:<angle>`: the direction of a line that does not begin at the hero, in degrees
+  - `target:<type>`: the unit it is used on, if it is used on one
+  - `hits:<type>,<chance>,<movement>,<damage>,<healing>,<note>;…`: whom it is expected to meet, how likely that is in percent, how that hero is expected to go on, and how much health it then loses or gets back. The last value is `guess` for an enemy that can be a copy of the hero, and `harmed` for one of the own team that the use does more harm than good.
+  - `disabled:<type>,<disable>,<duration>;…`: whom of these it disables, in which way, and for how long, in milliseconds, or 0 if nobody knows, if it disables anybody
+  - `noticed:<answer>`: `yes` if the enemies see the cast from its beginning, otherwise `no`
+  - `goal:<x>,<y>`: where the hero is afterwards, if the use moves it
+  - `summons:yes`: if somebody comes to help
+  - `later:<count>`: how many effects something else has to set off soon afterwards, if any
+  - `unread:<name>;…`: what else the ability does that nobody has read, if anything
+  - `doubts:<kind>,<field>,<reason>;…`: what is not known of its effects, if anything
+  - `state:<state>,<reason>`: how far the use has come: `waiting`, `casting`, `done`, or `failed`, and why it has failed
 - **`mistake creep#<unit>`** is a creep that the bot meant to take, and that somebody else took.
   - `of:<type>`: what kind of creep it was
   - `at:<x>,<y>`: where it died

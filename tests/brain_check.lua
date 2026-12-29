@@ -51,7 +51,7 @@ end
 -----------------------------------------------------------------------------
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
-local units, alive = 0x01, 0x20
+local units, heroes, gadgets, alive = 0x01, 0x04, 0x10, 0x20
 
 -- Longer Than Any Hero Needs From One Swing To The Next, In Milliseconds
 local longestSwingInterval = 2000
@@ -184,6 +184,58 @@ local function GetHeroID(bot)
     return Testing.GetPlayerHeroIndex(bot:GetPlayerID())
 end
 
+-- Puts A New Hero Of This Type Into The Base Of A Bot, In The Place Of The One That It Has
+local function ExchangeHero(bot, heroName)
+    local playerID, formerID = bot:GetPlayerID(), GetHeroID(bot)
+    local heroID = Testing.SpawnUnit(heroName, playerID, bot:GetTeam(), arena.x, arena.y)
+
+    Testing.SetPlayerHero(playerID, heroID)
+    Testing.RespawnHero(heroID)
+    Testing.Delete(formerID)
+end
+
+-- Gives A Bot Another Hero Until The Check Is Over, Whether Or Not It Passes; After That, It Has A New One Of The Type That It Had Before
+local function ReplaceHero(bot, heroName)
+    local formerName = bot:GetHeroUnit():GetTypeName()
+
+    table.insert(BrainCheck.replaced, function() ExchangeHero(bot, formerName) end)
+    ExchangeHero(bot, heroName)
+end
+
+-- Takes Away Whatever Fights For A Hero, Such As A Copy, A Summoned Unit, Or A Ward, Which Would Go On Fighting When The Hero Has Died; Until The Check Is Over, No Bot Gives Its Hero An Order Any More
+local function DeleteFollowers(bots)
+    local isHeroID, isTypeOfPlayers, lookCount = {}, {}, 0
+
+    for _, bot in ipairs(bots) do
+        local hasLooked = false
+
+        isHeroID[GetHeroID(bot)] = true
+
+        -- "Testing" Does Not Tell Whom Something Belongs To, And The Game Shows All That A Team Has Only To The Bots Of That Team
+        Replace(bot.brain, 'Act', function()
+            if hasLooked then
+                return
+            end
+
+            for _, unit in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, units + heroes + gadgets + alive)) do
+                if unit:GetOwnerPlayerID() ~= nil then
+                    isTypeOfPlayers[unit:GetTypeName()] = true
+                end
+            end
+
+            hasLooked, lookCount = true, lookCount + 1
+        end)
+    end
+
+    WaitFor('the bots to look for what fights for their heroes', 5, function() return lookCount == #bots end)
+
+    for _, entity in pairs(Testing.GetWorldEntityList()) do
+        if not isHeroID[entity.entityID] and isTypeOfPlayers[Testing.GetEntityInfo(entity.entityID).typeName] then
+            Testing.Delete(entity.entityID)
+        end
+    end
+end
+
 -- Has Every Hero Begin Anew In Its Base, At The First Level, Unhurt, And Ready, So That Nothing Is Left Of What Earlier Checks Did To It Or Had It Do; Until The Check Is Over, No Bot Gives Its Hero An Order Any More
 -- What "options" Can Have: "player" Is A Bot That Goes On Playing, "position" Is Where Its Hero Stands Then, And "items" Are The Names Of All That The Hero Carries, Which Otherwise Is What A Hero Buys At The Beginning Of A Match
 -- Returns The Hero Of The Player, Or The One Of This Bot If Nobody Goes On Playing, And The Number By Which "Testing" Knows It
@@ -192,27 +244,21 @@ local function ResetHeroes(options)
 
     -- After "ReloadScripts", This Bot Is Another One
     local player = options.player or BrainCheck.bots[BrainCheck.playerID]
-    local bots, heroIDs, sellerCount = {}, {}, 0
+    local bots, sellerCount = {}, 0
 
     for _, bot in pairs(BrainCheck.bots) do
         table.insert(bots, bot)
         WaitFor('the hero of ' .. bot:GetName(), 30, function() return bot:GetHeroUnit() end)
-        heroIDs[GetHeroID(bot)] = true
     end
 
-    -- A Copy Of A Hero Goes On Fighting When The Hero Has Died
-    for _, entity in pairs(Testing.GetWorldEntityList()) do
-        if not heroIDs[entity.entityID] and Testing.GetEntityInfo(entity.entityID).typeName:find('^Hero_') then
-            Testing.Delete(entity.entityID)
-        end
-    end
+    DeleteFollowers(bots)
 
     if options.items ~= nil then
         Replace(player.brain, 'startingItems', options.items)
     end
 
     for _, bot in ipairs(bots) do
-        local hasSold = false
+        local hasOffered, hasSold = false, false
 
         -- Only The Bot Itself Knows What Its Hero Carries, Which It Can Sell Only At Its Base
         Replace(bot.brain, 'Act', function()
@@ -225,9 +271,16 @@ local function ResetHeroes(options)
             hasSold = next(hero:GetInventory()) == nil
             sellerCount = sellerCount + (hasSold and 1 or 0)
 
-            for slot in pairs(hero:GetInventory()) do
+            for slot, item in pairs(hero:GetInventory()) do
                 hero:SellBySlot(slot)
+
+                -- What Is Still There After It Was Offered Cannot Be Sold, Such As What Some Maps Give Away
+                if hasOffered then
+                    bot:OrderPosition(hero, 'DropItem', hero:GetPosition(), 'none', item)
+                end
             end
+
+            hasOffered = true
         end)
 
         Testing.Kill(GetHeroID(bot))
@@ -250,7 +303,14 @@ local function ResetHeroes(options)
         Testing.ResetExperience(GetHeroID(bot))
     end
 
-    WaitFor('the heroes to sell what they carry', 10, function() return sellerCount == #bots end)
+    WaitFor('the heroes to sell or drop what they carry', 10, function() return sellerCount == #bots end)
+
+    -- What A Hero Drops Lies There In A Chest
+    for _, entity in pairs(Testing.GetWorldEntityList()) do
+        if Testing.GetEntityInfo(entity.entityID).typeName == 'Entity_Chest' then
+            Testing.Delete(entity.entityID)
+        end
+    end
 
     for _, bot in ipairs(bots) do
         for _, itemName in ipairs(bot.brain.startingItems) do
@@ -359,6 +419,7 @@ object.checking = {
     Replace = Replace,
     ReplaceSetting = ReplaceSetting,
     ReplaceHealth = ReplaceHealth,
+    ReplaceHero = ReplaceHero,
     ClearMap = ClearMap,
     ResetHeroes = ResetHeroes,
     SpawnCreeps = SpawnCreeps,

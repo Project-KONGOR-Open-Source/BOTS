@@ -191,6 +191,9 @@ $subjects = [ordered] @{
     heroes   = @{ Tell = { } }
     pictures = @{ Tell = { } }
 
+    # As Long As Nothing Says How It Is Told, It Is Told As It Stands In The Log
+    ability  = @{ }
+
     # What A Played Scene Has Led To Is Told By "Match-Scenes.psm1"
     scene    = @{ }
 }

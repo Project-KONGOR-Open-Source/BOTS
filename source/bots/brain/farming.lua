@@ -834,7 +834,7 @@ function farming.Act(plan)
 
     if IsDue(swing) then
         if behaviour == nil or behaviour:GetType() ~= 'Attack' or behaviour:GetTarget() ~= swing.target then
-            object:OrderEntity(hero, 'Attack', swing.target)
+            object.orders.Give('OrderEntity', hero, 'Attack', swing.target)
         end
 
         return true
@@ -842,7 +842,7 @@ function farming.Act(plan)
 
     -- A Swing That Is Of No Use Any More Is Broken Off
     if IsAttackingCreep(behaviour) then
-        object:Order(hero, 'Hold')
+        object.orders.Give('Order', hero, 'Hold')
 
         return true
     end
