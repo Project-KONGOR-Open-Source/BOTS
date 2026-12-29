@@ -49,6 +49,27 @@ function checks.Scene_Is_Decided_As_In_Its_Match()
     end
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Scene_Has_The_Bot_Tell_Again_What_It_Had_Decided_Before()
+    -- Neither The Brain Nor The Scene Knows This Subject
+    local subject, choice = 'dance', 'rest'
+
+    for _, bot in ipairs(checking.GetBots(lostCreep.team)) do
+        local Plan = bot.brain.Plan
+
+        bot.journal.Note(subject, choice)
+        checking.Replace(bot.brain, 'Plan', function()
+            bot.journal.Note(subject, choice)
+
+            return Plan()
+        end)
+    end
+
+    local _, _, player = checking.PlayScene(lostCreep)
+
+    Expect('what the bot tells in the scene', checking.GetSceneChoice(player, subject), choice)
+end
+
 -- The Team With Two Bots Plays The Scene
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainWitchSlayerBot@5|BrainGlaciusBot@5 bots2:BrainMagmusBot@5
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainMagmusBot@5 bots2:BrainWitchSlayerBot@5|BrainGlaciusBot@5

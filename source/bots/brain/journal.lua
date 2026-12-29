@@ -177,6 +177,12 @@ local function EndDecision(subject)
     end
 end
 
+-- Ends Everything That Was Decided, So That The Bot Tells Whatever It Decides From Now On, As A Scene Needs It That Is About To Begin
+function journal.EndDecisions()
+    TellSettled(HoN.GetGameTime(), true)
+    decisions = {}
+end
+
 -- Returns Which Errors The Level Of The Bot Makes It Commit At A Creep, If Any: How Many Milliseconds Late Its Swing Begins, By How Many Percent Its Damage Is Higher Than It Takes It To Be, And By How Many Percent It Takes The Worth Of The Creep For Too High
 local function DescribeErrors(unit)
     local delay, damageError, judgementError = object.levels.GetErrors(unit)
