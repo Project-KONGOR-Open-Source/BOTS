@@ -224,7 +224,7 @@ local function FindCreepLane(isOwnCreep, position)
 end
 
 -- Returns How Far Along A Lane A Creep Of The Enemy Is, Which Is Less Than Nothing Behind The Spawner Of The Bot's Own Team, And How Far It Has Walked On Its Own Line
-local function FindEnemyDistance(lane, position)
+local function LocateEnemyCreep(lane, position)
     local walkedDistance = FindOnLine(lane.enemyLine, position)
 
     if walkedDistance > lane.ownStart then
@@ -304,7 +304,7 @@ local function LookAtCreeps()
             else
                 local walkedDistance
 
-                creep.distance, walkedDistance = FindEnemyDistance(lane, position)
+                creep.distance, walkedDistance = LocateEnemyCreep(lane, position)
 
                 if IsAttackingBase(creep, unit:GetAttackTarget()) or creep.distance < 0 then
                     lane.isInOwnBase = true
@@ -359,7 +359,7 @@ local function LookAtCreeps()
 end
 
 -- Returns How Far Along A Lane Creeps Of The Enemy Are That Have Walked This Far On Their Own Line, Which Is At Their Spawner If They Are Still To Leave It
-local function GetEnemyDistance(lane, walkedDistance)
+local function ConvertWalkedDistance(lane, walkedDistance)
     return (FindOnLine(lane.ownLine, GetPoint(lane.enemyLine, walkedDistance)))
 end
 
@@ -372,7 +372,7 @@ local function GuessEnemyWalkedDistance(lane, own, untilNextWave)
 
     -- Creeps That Would Be In Sight In Spite Of A Delay Are Gone
     local function CanHaveWalked(distance)
-        return distance < farthest and GetEnemyDistance(lane, distance) > own and not HoN.CanSeePosition(GetPoint(lane.enemyLine, distance - creepSpeed * delaySeconds))
+        return distance < farthest and ConvertWalkedDistance(lane, distance) > own and not HoN.CanSeePosition(GetPoint(lane.enemyLine, distance - creepSpeed * delaySeconds))
     end
 
     -- The Next Wave Is Yet To Come, And Each Wave Before It Has Walked For Longer
@@ -421,7 +421,7 @@ local function ForecastMeeting(lane)
 
     if enemy == nil then
         enemyWalkedDistance = GuessEnemyWalkedDistance(lane, own, untilNextWave)
-        enemy = GetEnemyDistance(lane, enemyWalkedDistance)
+        enemy = ConvertWalkedDistance(lane, enemyWalkedDistance)
     end
 
     if own == -math.huge and enemyWalkedDistance == -math.huge then

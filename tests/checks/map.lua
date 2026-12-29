@@ -498,7 +498,7 @@ function checks.Unseen_Creeps_Are_Expected_On_Their_Own_Line()
     Replace(HoN, 'GetTimeUntilCreepWaveSpawn', function() return untilNextWave end)
 
     -- Returns How Far Along The Lane Creeps Of The Enemy Are That Have Walked This Far
-    local function GetEnemyDistance(lane, walkedDistance)
+    local function ConvertWalkedDistance(lane, walkedDistance)
         return map.GetLaneDistance(lane, enemyMap.GetLanePosition(lane, walkedDistance))
     end
 
@@ -509,7 +509,7 @@ function checks.Unseen_Creeps_Are_Expected_On_Their_Own_Line()
 
     for _, lane in ipairs(map.GetLanes()) do
         for _, share in ipairs { 0.3, 0.7 } do
-            local place = map.GetLanePosition(lane, GetEnemyDistance(lane, 0) * share)
+            local place = map.GetLanePosition(lane, ConvertWalkedDistance(lane, 0) * share)
 
             Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), place.x, place.y)
 
@@ -518,11 +518,11 @@ function checks.Unseen_Creeps_Are_Expected_On_Their_Own_Line()
             local waveDistance = creepSpeed * interval / 1000
             local walkedDistance, restOfWay = 0, 0
 
-            while GetEnemyDistance(lane, walkedDistance + 10) > own + gap do
+            while ConvertWalkedDistance(lane, walkedDistance + 10) > own + gap do
                 walkedDistance = walkedDistance + 10
             end
 
-            while GetEnemyDistance(lane, walkedDistance + restOfWay) > own + restOfWay do
+            while ConvertWalkedDistance(lane, walkedDistance + restOfWay) > own + restOfWay do
                 restOfWay = restOfWay + 10
             end
 
@@ -533,7 +533,7 @@ function checks.Unseen_Creeps_Are_Expected_On_Their_Own_Line()
         end
 
         untilNextWave = interval / 1000 / 2
-        ExpectMeeting('when the creeps have come to the end of their way', lane, GetEnemyDistance(lane, math.huge))
+        ExpectMeeting('when the creeps have come to the end of their way', lane, ConvertWalkedDistance(lane, math.huge))
     end
 end
 
