@@ -226,7 +226,7 @@ end
 -- The Answer Has The "duration" In Milliseconds, From Where The Fight Begins; The "healthCost", Which Is How Much Less Health The Hero Has Afterwards; The "manaCost"; The "gold"; And The "experience"
 -- Further "endings", A List Of The Fights Behind These Numbers, Each As "clearing.Play" Returns It, With Its "creeps", And More Than One Only For A Camp That Is Guessed; And "shares", How Likely Each Of Them Is
 -- "duration" And "healthCost" Are Those Of The Hero With All Its Health, While Whoever Has Lost Some Gets More Of It Back On The Way; Whether It Lives Is Told For The Health That It Has Now
--- What The Hero Has Only Lent, From A Well, A Rune, A Potion, Or A Friend, Does Not Count, And Neither Does Anybody Else Who Hits The Creeps
+-- What The Hero Has Only Lent, From A Well, A Rune, A Potion, Or A Friend, Does Not Count, And Neither Does Anybody Else Who Hits The Creeps Or The Hero, Such As A Hero Of The Enemy
 -- After A Hero Has Got Stronger, It Takes A Few Seconds Until The Answer Goes By That; Once It Is Weaker, The Answer Does So Within A Second
 -- No Frame Plays Through More Than A Few Fights, So Whoever Asks For Many At Once After A Hero Has Got Weaker Can Get Nothing, And TRUE As A Second Answer: Then Nobody Knows Yet Whether The Hero Can Do It; Of A Camp That Is Guessed, The Answer Can Leave Out Some Of The Groups Until Then
 -- Where Two Camps Are Near Each Other, The Creeps Of The One Can Join The Fight Of A Hero Who Stands Between Them, Which The Answer Does Not Reckon With
