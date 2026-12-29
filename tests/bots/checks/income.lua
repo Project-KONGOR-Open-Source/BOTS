@@ -1268,15 +1268,19 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
         return ending
     end)
 
-    -- Returns How Many Times The Brain Plays Through A Fight Because Somebody Asks For Every Camp, And How Many Of These Fights The Hero Had Won Before
+    -- Returns How Many Times The Brain Plays Through A Fight Because Somebody Asks For Every Camp, How Many Of These Fights The Hero Had Won Before, And For How Many Camps The Brain Does Not Know The Answer Yet
     local function CountPlays()
+        local unknownEarningsCount = 0
+
         playCount, renewedCount = 0, 0
 
         for _, camp in ipairs(income.GetCamps()) do
-            income.GetEarnings(hero, camp, 120)
+            local _, isUnknown = income.GetEarnings(hero, camp, 120)
+
+            unknownEarningsCount = unknownEarningsCount + (isUnknown and 1 or 0)
         end
 
-        return playCount, renewedCount
+        return playCount, renewedCount, unknownEarningsCount
     end
 
     Testing.LevelMax(heroID)
@@ -1308,10 +1312,16 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
 
     local mostPlays, unknownCount = 0, 0
 
+    local function NotePlays()
+        local count, _, unknownEarningsCount = CountPlays()
+
+        mostPlays, unknownCount = math.max(mostPlays, count), unknownCount + unknownEarningsCount
+    end
+
     strike = { source = 'Strike', amount = 10, share = 0, chance = 1, isPure = true }
 
     WaitFor('the hero to need more time', 5, function()
-        mostPlays = math.max(mostPlays, CountPlays())
+        NotePlays()
 
         local present, isUnknown = income.GetClearing(hero, found.camp)
 
@@ -1319,7 +1329,7 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
     end)
 
     WaitFor('every camp to have an answer', 60, function()
-        mostPlays = math.max(mostPlays, CountPlays())
+        NotePlays()
 
         local isOver = true
 
