@@ -268,6 +268,9 @@ function Get-LogProblem {
     # The Brain Puts The Names Of These Fields Together, Or Writes Them Into Several Lines With The Same Text, So These Texts Have To Be There
     $textsByField = @{ 'here' = 'here'; 'here-damage' = 'here', '-damage:'; 'there' = 'there'; 'there-damage' = 'there', '-damage:'; 'errors' = ' errors:' }
 
+    # One Line Writes These Fields In Two Places, So They Take One Text More Than They Have Descriptions
+    $fieldsWithTwoTexts = 'at', 'refused'
+
     # A Scene Is The Only Thing That A Check Writes Down For The Tools
     foreach ($file in @(Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua') + (Get-Item -LiteralPath (Join-Path $checksFolder 'scene.lua'))) {
         $script = Get-Content -LiteralPath $file.FullName -Raw
@@ -331,10 +334,11 @@ function Get-LogProblem {
     # The Match Server Writes Some Lines Itself; A Field Of The Same Name In Another Line Has A Text Of Its Own
     foreach ($field in $logDescription.Keys -cnotlike 'DECISION*' | ForEach-Object { $logDescription[$_].Name } | Where-Object { $_ -ne '<type>' } | Group-Object -CaseSensitive) {
         $parts = $textsByField[$field.Name]
-        $count = $parts ? (($parts | Where-Object { $_ -cnotin $texts }) ? 0 : $field.Count) : @($texts -cmatch "(?:^| )$($field.Name):").Count
+        $count = $parts ? (($parts | Where-Object { $_ -cnotin $texts }) ? 0 : $field.Count) : @($texts -cmatch "(?:^| )$($field.Name):(?! )").Count
+        $neededCount = $field.Count + ($field.Name -cin $fieldsWithTwoTexts ? 1 : 0)
 
-        if ($count -lt $field.Count) {
-            "readme.md: the field ""$($field.Name)"" is described $(Format-Count $field.Count), but written $(Format-Count $count)"
+        if ($count -lt $neededCount) {
+            "readme.md: the field ""$($field.Name)"" is described $(Format-Count $field.Count), so the brain has to write it $(Format-Count $neededCount), but writes it $(Format-Count $count)"
         }
     }
 
