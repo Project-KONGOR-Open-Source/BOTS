@@ -573,6 +573,10 @@ function checks.Wave_That_Is_Due_Leaves_The_Forecast_As_It_Is()
     -- A Wave That Leaves Between Two Looks At The Creeps Moves The Meeting, So The Check Begins Just After One Has Left, With A Whole Interval In Hand
     WaitForWaveToLeave()
 
+    -- For A Moment, The Team Would Still Expect Creeps That It Has Just Seen Fight To Walk On From There
+    Testing.KillCreeps()
+    ReloadScripts()
+
     -- The Next Wave Counts Only Once The Team Has Seen How Fast Creeps Walk
     Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), spawner.x, spawner.y)
     WaitForNextLook()
