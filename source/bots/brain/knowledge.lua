@@ -168,12 +168,25 @@ function knowledge.ReadAhead(typeName, modifiers)
     GetReadings().wanted[GetTitle(typeName, keys)] = { typeName = typeName, keys = keys }
 end
 
--- Returns The Reading For An Ability Or An Item As It Is Now, With The Modifiers That Hold
-local function ReadPresent(ability)
+-- Returns A Reading If It Is There, And Otherwise Has It Read Ahead
+local function ReadOrAsk(typeName, keys)
+    if knowledge.IsRead(typeName, keys) then
+        return GetReading(typeName, keys)
+    end
+
+    knowledge.ReadAhead(typeName, keys)
+
+    return nil
+end
+
+-- Returns The Reading For An Ability Or An Item As It Is Now, With The Modifiers That Hold; With "ReadOrAsk" In The Place Of "GetReading", It Is Nothing Until All Of It Has Been Read
+local function ReadPresent(ability, Read)
+    Read = Read or GetReading
+
     local typeName = ability:GetTypeName()
-    local reading = GetReading(typeName, {})
+    local reading = Read(typeName, {})
     local keys = {}
-    local hasNew = reading ~= false
+    local hasNew = reading ~= false and reading ~= nil
 
     -- What A Modifier Brings With It Can Ask For Other Modifiers
     while hasNew do
@@ -202,7 +215,8 @@ local function ReadPresent(ability)
         end
 
         if hasNew then
-            reading = GetReading(typeName, keys)
+            reading = Read(typeName, keys)
+            hasNew = reading ~= nil
         end
     end
 
@@ -338,6 +352,11 @@ local function TakeLevel(value, level)
     end
 
     return taken
+end
+
+-- Returns Whether "GetEffects" Would Answer At Once, And Has What Is Missing Read Ahead If Not
+function knowledge.HasEffects(ability)
+    return ReadPresent(ability, ReadOrAsk) ~= nil
 end
 
 -- Returns The Effects Of An Ability Or An Item Of The Bot As It Is Now, With One Number In The Place Of Each List, And None At All If It Is Not Learned Yet

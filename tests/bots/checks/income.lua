@@ -525,6 +525,43 @@ function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits
     Expect('how many fights were played through for the answers', askedCount, 0)
 end
 
+function checks.Nobody_Who_Describes_A_Hero_Waits_Until_Its_Items_Have_Been_Read()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+    local teamBrain, itemName = HoN.GetTeamBotBrain(), 'Item_IronBuckler'
+    local GetDefinition, Update = HoN.GetDefinition, object.knowledge.Update
+    local readCount = 0
+
+    Testing.GiveItem(heroID, itemName)
+    WaitFor('the item', 5, function() return hero:FindItemInInventory(itemName)[1] end)
+
+    for _, team in ipairs { HoN.GetLegionTeam(), HoN.GetHellbourneTeam() } do
+        for _, bot in ipairs(GetBots(team)) do
+            Replace(bot.knowledge, 'Update', function() end)
+        end
+    end
+
+    -- A Reading That Has Begun Already Can Be Past The Item
+    Replace(object.knowledge.shared, 'readingAhead', nil)
+    Replace(teamBrain, 'readings', {})
+
+    Replace(HoN, 'GetDefinition', function(typeName)
+        readCount = readCount + (typeName == itemName and 1 or 0)
+
+        return GetDefinition(typeName)
+    end)
+
+    Expect('the deflection before the item has been read', teamBrain.clearing.DescribeHero(hero).deflection, 0)
+    Expect('how often somebody waited for the item', readCount, 0)
+
+    WaitFor('the item to be read ahead', 10, function()
+        Update()
+
+        return teamBrain.clearing.DescribeHero(hero).deflection > 0
+    end)
+end
+
 function checks.Order_Of_The_Targets_Can_Be_Given()
     ClearMap()
 

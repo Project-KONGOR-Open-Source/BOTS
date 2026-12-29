@@ -128,7 +128,12 @@ local function GetChance(effect)
 end
 
 -- Adds What An Ability Or An Item Of The Hero Does To The Attacks Of The Hero And To Those Of The Creeps; What Stands In The Hero's Values Already, Such As More Damage, Is Not Counted Again
+-- Reading It Can Take Longer Than A Frame Should, So Until It Has Been Read, It Does Nothing
 local function AddTalents(description, ability)
+    if not knowledge.HasEffects(ability) then
+        return
+    end
+
     for _, effect in ipairs(knowledge.GetEffects(ability)) do
         local chance, strengths = GetChance(effect), effect.strengthens or {}
         local comesWithAttack = effect.trigger == 'attack' or effect.trigger == 'hitting'
