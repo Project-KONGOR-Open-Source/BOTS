@@ -1,0 +1,9 @@
+-- Glacius (Legion) At 0:09
+-- What Happened Then:
+--     2.0 seconds later, it loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, for a reason that this tool does not know: "dance".
+--     3.0 seconds later, it has died. In its last 10 seconds, it took 590 damage from Magmus.
+--     9.0 seconds later, it tells that something went wrong: stumble over:Creep_HellbourneMelee health:600/600
+-- What It Had Decided:
+--     At 0:09: It was set on "flank" for the Hellbourne melee creep with the number 1. The log does not say why, because it wanted this only for a moment, or was changing its mind.
+--     At 0:05: It has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]
+--     At 0:08: It writes: dance round#7 partner:Hero_Magmar,300 health:590/600

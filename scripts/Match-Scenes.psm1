@@ -57,7 +57,8 @@ function Get-SceneCreepPhrase {
     switch ($Choice) {
         'take'    { return "taking $creep" }
         'prepare' { return "wounding $creep, to take it with a later hit" }
-        default   { return 'taking no creep' }
+        'none'    { return 'taking no creep' }
+        default   { return """$Choice""$($Number ? " for $creep" : '')" }
     }
 }
 

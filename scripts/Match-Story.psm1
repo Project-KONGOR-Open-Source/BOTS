@@ -323,6 +323,7 @@ function Get-RefusalSentence {
             'late'   { "$phrase will be dead before its own hit can land" }
             'strong' { "$phrase does not get weak enough to be taken soon" }
             'unsure' { "its hit would take $phrase too seldom to be worth what it costs" }
+            default  { "$phrase has something against it that this tool does not know (""$_"")" }
         }
     })
 
@@ -333,11 +334,12 @@ function Get-RefusalSentence {
 function Get-InabilitySentence {
     param([object] $Decision)
 
-    switch (Get-Field -Text $Decision.Text -Name 'by') {
+    switch ((Get-Field -Text $Decision.Text -Name 'by') ?? 'unable') {
         'stunned'     { return 'cannot attack any creep, because it is stunned.' }
         'disarmed'    { return 'cannot attack any creep, because it is disarmed.' }
         'immobilised' { return 'cannot attack any creep that gets weak enough soon, because it is immobilised, and has none of them in its reach.' }
-        default       { return 'cannot attack any creep, but this log does not tell what keeps it from that.' }
+        'unable'      { return 'cannot attack any creep, but this log does not tell what keeps it from that.' }
+        default       { return "cannot attack any creep, for a reason that this tool does not know: ""$_""." }
     }
 }
 
@@ -352,10 +354,11 @@ function Get-CreepSentence {
         'home'   { return 'leaves the creeps alone, because it wants to go home.' }
     }
 
+    $kind = Get-ChoiceKind $Decision.Choice
     $creeps = @(Get-Rows -Text $Decision.Text -Name 'creeps')
 
     if ($creeps.Count -eq 0) {
-        return 'has another creep in mind.'
+        return $kind -in 'take', 'prepare' ? 'has another creep in mind.' : "decides ""$($Decision.Choice)"" about the creeps."
     }
 
     $landing = [Math]::Max(0, [int] $creeps[0].Landing)
@@ -364,8 +367,12 @@ function Get-CreepSentence {
     # The Bot Looks Ahead In Steps, So It Cannot Tell Such Times Apart
     $order = [Math]::Abs([int] $rival - $landing) -le 100 ? 'at about the same time' : [int] $rival -lt $landing ? 'first' : 'only later'
 
-    if ((Get-ChoiceKind $Decision.Choice) -eq 'prepare') {
+    if ($kind -eq 'prepare') {
         "wants to hit $creep, to take it with a later hit.$($rival ? " An enemy hero could take it in $(Format-Seconds $rival)." : '')"
+    }
+
+    elseif ($kind -ne 'take') {
+        "wants to ""$kind"" $creep.$($rival ? " An enemy hero could take it in $(Format-Seconds $rival)." : '')"
     }
 
     else {
@@ -465,7 +472,11 @@ function Get-HealthSentence {
 function Get-WaySentence {
     param([object] $Decision)
 
-    $way = $Decision.Choice -eq 'around' ? 'wants to go home around the danger' : 'wants to go straight home'
+    $way = switch ($Decision.Choice) {
+        'around'   { 'wants to go home around the danger' }
+        'straight' { 'wants to go straight home' }
+        default    { "wants to go home by the way ""$_""" }
+    }
 
     switch (Get-Field -Text $Decision.Text -Name 'cost') {
         'unknown' { return "$way, because it is chased, and every other way leads back." }

@@ -5,7 +5,7 @@ DECISION time:6000 player:0 hero:"Hero_Frosty" creep none refused:none health:60
 DECISION time:8000 player:0 hero:"Hero_Frosty" dance round#7 partner:Hero_Magmar,300 health:590/600
 DECISION time:11100 player:0 hero:"Hero_Frosty" mistake creep#1 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:dance hit:none dropped:dance late:500
 DECISION time:12100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,590 health:0/600
-DECISION time:12100 player:0 hero:"Hero_Frosty" pictures names:-Creep_HellbourneMelee / at:10000 me:1000,1000,590,600,1 to:0,0 meeting:0,0 units:1=300,0,560
+DECISION time:12100 player:0 hero:"Hero_Frosty" pictures names:-Creep_HellbourneMelee / at:10000 me:1000,1000,590,600,1 to:0,0 meeting:0,0 units:1=300,0,560 / at:9000 me:1000,1000,590,600,1 plan:flank,1 to:0,0 meeting:0,0 units:1=300,0,560
 DECISION time:14000 player:0 hero:"Hero_Frosty" dance rest
 DECISION time:18000 player:0 hero:"Hero_Frosty" mistake stumble over:Creep_HellbourneMelee health:600/600
 DECISION time:20000 player:0 hero:"Hero_Frosty" creep take#2 creeps:Creep_HellbourneMelee,120,560,107,0,2000 health:600/600
@@ -16,6 +16,12 @@ DECISION time:24100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,6
 DECISION time:30000 player:0 hero:"Hero_Frosty" creep none refused:none health:600/600
 DECISION time:45100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
 DECISION time:50100 player:1 hero:"Hero_Magmar" mistake death hurt:Hero_Frosty,600 health:0/600
+DECISION time:55000 player:0 hero:"Hero_Frosty" creep none refused:Creep_HellbourneMelee,120,560,107,0,bored;Creep_HellbourneRanged,90,300,86,0,late health:600/600
+DECISION time:56000 player:0 hero:"Hero_Frosty" creep unable by:frozen health:600/600
+DECISION time:57000 player:0 hero:"Hero_Frosty" creep flank#3 creeps:Creep_HellbourneMelee,120,560,107,0,1000 health:600/600
+DECISION time:57500 player:0 hero:"Hero_Frosty" creep wait
+DECISION time:58000 player:0 hero:"Hero_Frosty" health home expected:100 worth:200 health:100/600
+DECISION time:58000 player:0 hero:"Hero_Frosty" way zigzag cost:45 health:100/600
 DECISION time:60000 player:1 hero:"Hero_Magmar" scene begins
 DECISION time:60100 player:1 hero:"Hero_Magmar" dance swing
 DECISION time:60500 player:1 hero:"Hero_Magmar" scene ends creep:none;none distance:0 health:stay;stay
