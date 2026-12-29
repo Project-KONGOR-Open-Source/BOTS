@@ -324,6 +324,50 @@ function Get-LogProblem {
     }
 }
 
+# Returns Where The Tools Do Not Go By An Entry In The Table Of The Subjects, Since Whoever Adds A Subject Should Have To Look Nowhere Else; The Entry Is About A Subject That No Bot Knows, And The Files Beside Its Log Say What Is Told Without It
+function Get-SubjectProblem {
+    $match = Read-BotMatch -LogPath (Join-Path $explanationsFolder 'invented.bots.log')
+    $players = @(Find-Player -Match $match)
+    $everything = @{ Match = $match; Players = $players; From = 0; To = [long]::MaxValue }
+
+    # Those Files Say Nothing About What A Played Scene Tells
+    if ((Get-SceneOutcome -Match $match).Sentences -cnotcontains 'It writes: dance swing') {
+        'a played scene leaves out a subject that the table lacks'
+    }
+
+    $subjects.dance = @{
+        Tell      = { 'dances.' }
+        Holds     = { $true }
+        Blame     = { 'while the bot danced' }
+        BlameRank = 0
+        Instead   = @{ Word = 'dance'; Intention = 'dancing'; Sentence = 'It danced instead.'; Cause = 'because the bot danced' }
+        Scene     = 'Told'
+    }
+
+    try {
+        $summary = Get-MistakeSummary -Mistakes @(Get-Mistakes @everything)
+
+        $places = @(
+            @{ Name = 'the story'; Told = Get-MatchStory @everything; Expected = '0:08  Glacius (Legion) dances. [It has 590 of 600 health]' }
+            @{ Name = 'the story of a lost creep'; Told = Get-MatchStory @everything; Expected = '0:22  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It danced instead.' }
+            @{ Name = 'what still holds at a time'; Told = Get-MatchStory -Match $match -Players $players -From 45000 -To 45000; Expected = '0:01  Magmus (Hellbourne) dances. [It has 600 of 600 health]' }
+            @{ Name = 'the causes of deaths'; Told = $summary; Expected = '    4: while the bot danced' }
+            @{ Name = 'the causes of lost creeps'; Told = $summary; Expected = '    2: because the bot danced' }
+            @{ Name = 'what the bots had decided before'; Told = $summary; Expected = '        What They Had Decided Before: dancing (twice)' }
+            @{ Name = 'a scene'; Told = Get-Scene -Match $match -Player $players[0] -Time 10000; Expected = '--     At 0:08: It dances. [It has 590 of 600 health]' }
+            @{ Name = 'a played scene'; Told = (Get-SceneOutcome -Match $match).Sentences; Expected = 'It dances.' }
+        )
+    }
+
+    finally {
+        $subjects.Remove('dance')
+    }
+
+    foreach ($place in $places | Where-Object { $_.Told -cnotcontains $_.Expected }) {
+        "one entry in the table of the subjects is not enough for $($place.Name), which should have the line ""$($place.Expected)"""
+    }
+}
+
 # Returns What The Checks Of A Match Reported, And What Else Went Wrong In It, Or Nothing While The Match Has To Go On
 function Get-MatchResult {
     param([object] $Server)
@@ -389,6 +433,7 @@ $fileChecks = [ordered] @{
     Brain_Uses_Neither_Testing_Nor_Commands_Nor_Settings = 'Get-FairnessProblem'
     Match_Is_Explained_With_The_Reasons_Of_The_Bots      = 'Get-ExplanationProblem'
     Log_Is_Written_And_Read_As_Described                 = 'Get-LogProblem'
+    One_Entry_Makes_A_Subject_Known_Everywhere           = 'Get-SubjectProblem'
 }
 $chosenFileChecks = @($fileChecks.Keys | Where-Object { -not $Check -or $_ -eq $Check })
 
