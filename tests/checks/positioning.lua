@@ -1008,7 +1008,7 @@ function checks.Weaker_Bot_Errs_In_Another_Way_After_A_Creep()
     Expect('whether the hero errs in the same way after the creep', GoTo(arena + east * 2000) == first, false)
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.No_Look_At_A_Former_Hero_Is_Kept()
     local staleCount, frameCount = 0, 0
 
