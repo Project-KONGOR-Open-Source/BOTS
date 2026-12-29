@@ -44,7 +44,9 @@ local isGoingHome = false
 -- Which Modules Have Made A Mistake In This Frame
 local failed = {}
 
-local loggedErrors = {}
+-- How Many Different Mistakes Are Logged At Most, Since One That Names A Number Can Be Another One In Every Frame
+local errorLimit = 50
+local loggedErrors, loggedErrorCount = {}, 0
 
 brain.startingItems = { 'Item_RunesOfTheBlight', 'Item_HealthPotion', 'Item_MinorTotem' }
 
@@ -54,13 +56,13 @@ brain.events = {}
 -- The Next Swings Of The Hero, Of Which There Is None As Long As Nobody Has Planned Any
 brain.plan = {}
 
--- Takes In A Mistake That A Module Has Made, Of Which Each Different One Is Logged Once, While The Journal Counts Them
+-- Takes In A Mistake That A Module Has Made, Of Which Each Different One Is Logged Once, Up To A Limit, While The Journal Counts Them All
 function brain.NoteError(name, message)
     message = tostring(message)
     failed[name] = true
 
-    if not loggedErrors[message] then
-        loggedErrors[message] = true
+    if not loggedErrors[message] and loggedErrorCount < errorLimit then
+        loggedErrors[message], loggedErrorCount = true, loggedErrorCount + 1
         Echo('Brain Error: ' .. message .. ' (' .. object:GetName() .. ')')
     end
 

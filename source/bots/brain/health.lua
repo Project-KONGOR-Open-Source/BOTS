@@ -50,8 +50,11 @@ local lastHitTime, hitInterval
 -- What The Hero Uses As Soon As It Is Not Busy, And For Which Item It Is On Its Way To A Tree
 local choice, trip
 
--- Trees That The Hero Has Not Reached In Time, And Does Not Try Again
-local lostTrees = {}
+-- After How Long All Felled Trees Have Grown Again, In Milliseconds
+health.growingTime = 300000
+
+-- Trees That The Hero Has Not Reached In Time, And Does Not Try Again Until All Trees Have Grown Again, And When It Has Lost The Last One
+local lostTrees, losingTime = {}, 0
 
 -- What Never Changes In A Match: The Healing Well Of The Team, And What Each Kind Of Item Does
 local well
@@ -217,6 +220,10 @@ local function FindTree(effect, now)
     local latestWalk = swing ~= nil and (swing.time - now - usingInterval) / 2 or math.huge
     local best, bestCost = nil, math.huge
 
+    if next(lostTrees) ~= nil and now - losingTime > health.growingTime then
+        lostTrees = {}
+    end
+
     for _, tree in pairs(HoN.GetTreesInRadius(position, searchingRadius)) do
         local walkingTime = Vector3.Distance2D(position, tree:GetPosition()) / speed
 
@@ -270,7 +277,7 @@ local function IsUsingItem(now)
     trip.nextTime = now + usingInterval
 
     if now > trip.latestTime then
-        lostTrees[trip.tree] = true
+        lostTrees[trip.tree], losingTime = true, now
     elseif GetWorthOfEffect(trip.effect, remaining + GetPendingHealth()) > GetCostOfTree(trip.place, trip.effect, now) then
         return true
     end
@@ -325,6 +332,10 @@ local homeWalk, detourWalk
 -- How Far Around The Well The Hero Looks For Its Goal, As A Share Of How Far Away The Well Works, And How Far Apart The Places Are That It Tries, In Game Units And In Degrees
 local goalShare, goalStep, goalAngle = 0.5, 100, 45
 
+-- When The Hero Looks For Its Goal Again After It Has Found None, And After How Long It Does So, In Milliseconds, Since Every Way That Does Not Exist Is Dear
+local nextGoalSearchingTime = 0
+local goalSearchingInterval = 10000
+
 -- Returns Where The Team Heals, With How Far Away That Works, As "radius", And Which Share Of All Its Health A Hero Gets There In A Second, As "rate", Or FALSE If There Is None
 function health.GetWell()
     if well ~= nil then
@@ -363,7 +374,7 @@ end
 -- Returns Where A Walk Home Ends, Since The Well Itself Can Stand On Ground Where Nobody Can Walk
 local function GetGoal(position)
     -- No Way Leads Anywhere From A Place Where Nobody Can Walk, Which Says Nothing About The Goal
-    if well.goal ~= nil or not HoN.IsWalkable(position) then
+    if well.goal ~= nil or HoN.GetGameTime() < nextGoalSearchingTime or not HoN.IsWalkable(position) then
         return well.goal or well.position
     end
 
@@ -378,6 +389,8 @@ local function GetGoal(position)
             end
         end
     end
+
+    nextGoalSearchingTime = HoN.GetGameTime() + goalSearchingInterval
 
     return well.position
 end

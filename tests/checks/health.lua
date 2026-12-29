@@ -526,6 +526,10 @@ function checks.Tree_Out_Of_Reach_Is_Given_Up()
         coroutine.yield()
         Expect('whether the hero tries it again', IsUsingItem(), false)
     end
+
+    -- As If All Trees Had Grown Again Meanwhile
+    Replace(object.health, 'growingTime', 1000)
+    WaitFor('the hero to try it again once the trees have grown again', 5, IsUsingItem)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -998,6 +1002,15 @@ function checks.Looks_For_Its_Goal_Until_It_Finds_One()
     GoHome(arena)
     Expect('whether it tries places when it can walk', count > 1, true)
     Expect('how many of them it tries again', repeated, 0)
+
+    -- Ways That Do Not Exist Are The Dearest To Look For
+    count = 0
+    GoHome(arena)
+    Expect('how many places it tries on the next trip, soon after it has found none', count, 0)
+
+    local nextTime = HoN.GetGameTime() + 15000
+
+    WaitFor('the time after which it looks for one again', 20, function() return HoN.GetGameTime() >= nextTime end)
 
     HoN.IsWalkable, HoN.GetPathLength = IsWalkable, GetPathLength
     GoHome(arena)

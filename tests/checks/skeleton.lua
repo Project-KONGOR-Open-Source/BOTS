@@ -247,6 +247,24 @@ function checks.Hero_Goes_To_Its_Lane_Whatever_Fails()
     end)
 end
 
+function checks.Mistakes_That_Are_Never_The_Same_Do_Not_Fill_The_Log()
+    local logged, failCount = CatchErrors(), 0
+
+    Replace(object.knowledge, 'Update', function()
+        failCount = failCount + 1
+        error('mistake number ' .. failCount .. ' made for this check')
+    end)
+
+    WaitFor('a hundred different mistakes', 30, function() return failCount >= 100 end)
+
+    if #logged < 10 or #logged > 60 then
+        error('of ' .. failCount .. ' different mistakes, ' .. #logged .. ' are in the log')
+    end
+
+    -- From Now On, This Bot Would Log No Mistake At All
+    ReloadScripts()
+end
+
 function checks.Combat_Event_Is_There_For_One_Frame()
     local Observe = object.brain.Observe
     local seen = 0
