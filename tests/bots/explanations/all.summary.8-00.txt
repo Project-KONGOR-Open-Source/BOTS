@@ -1,4 +1,5 @@
 The log of the match "damaged" ends at 1:20, so it tells nothing about 8:00.
+The log of the match "invented" ends at 1:10, so it tells nothing about 8:00.
 The log of the match "written" ends at 4:25, so it tells nothing about 8:00.
 Deaths: 1
     1: after the bot had decided to go home, but could not move for most or all of the time left

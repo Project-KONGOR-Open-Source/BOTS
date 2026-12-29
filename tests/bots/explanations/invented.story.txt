@@ -1,0 +1,22 @@
+0:01  Magmus (Hellbourne) writes: dance round#2 partner:Hero_Frosty,400 health:600/600
+0:05  Glacius (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]
+0:06  Glacius (Legion) takes no creep, because it sees none that gets weak enough soon. [It has 600 of 600 health]
+0:08  Glacius (Legion) writes: dance round#7 partner:Hero_Magmar,300 health:590/600
+0:11  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, for a reason that this tool does not know: "dance".
+0:12  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+0:12  Glacius (Legion) has died. In its last 10 seconds, it took 590 damage from Magmus.
+0:14  Glacius (Legion) writes: dance rest
+0:20  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 2.0 seconds. [It has 600 of 600 health]
+0:21  Glacius (Legion) writes: dance jump partner:Hero_Magmar,200 health:600/600
+0:22  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, for a reason that this tool does not know: "dance".
+0:23  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, because it expected the creep to be dead before its own hit could land.
+0:24  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+0:24  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus.
+0:30  Glacius (Legion) takes no creep, because it sees none that gets weak enough soon. [It has 600 of 600 health]
+0:45  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
+0:45  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus.
+0:50  Magmus (Hellbourne) IS KILLED by Glacius (Legion).
+0:50  Magmus (Hellbourne) has died. In its last 10 seconds, it took 600 damage from Glacius.
+1:00  Magmus (Hellbourne) writes: scene begins
+1:00  Magmus (Hellbourne) writes: dance swing
+1:00  Magmus (Hellbourne) writes: scene ends creep:none;none distance:0 health:stay;stay

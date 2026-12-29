@@ -113,16 +113,22 @@ function Get-Scene {
         "--     At $(ConvertTo-MatchClock $picture.Time): It was set on $(Get-SceneCreepPhrase -Match $Match -Choice $plan -Type "$targetName" -Number $target). The log does not say why, because it wanted this only for a moment, or was changing its mind."
     }
 
-    foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Scene -in 'Told', 'Compared' }) {
-        $decision, $isCompared = $decisions[$name], ($subjects[$name].Scene -eq 'Compared')
-
-        # As In The Story, What A Hero Decided Long Ago About Its Place Or Its Health Gives No Reason Any More
-        if ($decision -and ($isPlanTold -or -not $isCompared) -and (& $subjects[$name].Holds -Decision $decision -Time $picture.Time -Latest $decisions)) {
-            $sentence = Get-DecisionSentence -Match $Match -Player $Player -Decision $decision
-            $isSwaying = -not $isCompared -and (Test-Swaying -Match $Match -Player $Player -Subject $name -Time $picture.Time)
-
-            "--     At $(ConvertTo-MatchClock $decision.Time): It $sentence$($isSwaying ? ' It was changing its mind about this in the second of the scene, so it can have decided otherwise by then.' : '')"
+    $lasting = @(
+        foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Scene -eq 'Told' -or ($subjects[$_].Scene -eq 'Compared' -and $isPlanTold) }) {
+            # As In The Story, What A Hero Decided Long Ago About Its Place Or Its Health Gives No Reason Any More
+            if ($decisions[$name] -and (& $subjects[$name].Holds -Decision $decisions[$name] -Time $picture.Time -Latest $decisions)) {
+                $decisions[$name]
+            }
         }
+
+        Find-UnknownDecision -Match $Match -Player $Player -Time $picture.Time
+    )
+
+    foreach ($decision in $lasting) {
+        $sentence = Get-DecisionSentence -Match $Match -Player $Player -Decision $decision
+        $isSwaying = $subjects[$decision.Subject].Scene -ne 'Compared' -and (Test-Swaying -Match $Match -Player $Player -Subject $decision.Subject -Time $picture.Time)
+
+        "--     At $(ConvertTo-MatchClock $decision.Time): It $sentence$($isSwaying ? ' It was changing its mind about this in the second of the scene, so it can have decided otherwise by then.' : '')"
     }
 
     ''
@@ -215,7 +221,7 @@ function Get-SceneOutcome {
     $formerHealth, $health = (Get-Field -Text $end.Text -Name 'health') -split ';' | ForEach-Object { Get-HealthPhrase $_ }
 
     $sentences = foreach ($decision in $Match.Decisions.GetRange($Match.Decisions.IndexOf($begin), $Match.Decisions.IndexOf($end) - $Match.Decisions.IndexOf($begin))) {
-        if ($decision.Player -eq $player.Number -and $subjects[$decision.Subject].Scene -in 'Told', 'Compared') {
+        if ($decision.Player -eq $player.Number -and ($subjects[$decision.Subject].Scene -in 'Told', 'Compared' -or (Test-UnknownSubject $decision.Subject))) {
             "It $(Get-DecisionSentence -Match $Match -Player $player -Decision $decision)"
         }
     }

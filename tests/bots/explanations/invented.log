@@ -1,0 +1,13 @@
+INFO_MAP name:"caldavar" version:"0.0.0"
+PLAYER_TEAM_CHANGE player:0 team:1
+PLAYER_TEAM_CHANGE player:1 team:2
+PLAYER_SELECT player:0 hero:"Hero_Frosty"
+PLAYER_SELECT player:1 hero:"Hero_Magmar"
+KILL time:11000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:12000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+KILL time:22000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:23000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:24000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+KILL time:45000 x:1000 y:1000 z:128 player:1 team:2 target:"Hero_Frosty" attacker:"Hero_Magmar" owner:0
+KILL time:50000 x:1000 y:1000 z:128 player:0 team:1 target:"Hero_Magmar" attacker:"Hero_Frosty" owner:1
+GAME_END time:70000 winner:"2"

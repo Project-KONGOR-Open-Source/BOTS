@@ -84,8 +84,8 @@ $intentions = @{
 # The Subjects Of The Log
 # ---------------------------------------------------------------------------
 
-# All That The Tools Know About What A Line Of The Log Is About, In The Order In Which A Scene Tells It, So That Whoever Adds A Subject Has To Look Nowhere Else; Only "Tell" Is Needed
-# Tell: Returns The Line As A Sentence That Begins With What The Hero Does, Or Nothing If It Has Nothing To Say To A Reader
+# All That The Tools Know About What A Line Of The Log Is About, In The Order In Which A Scene Tells It, So That Whoever Adds A Subject Has To Look Nowhere Else; An Entry Needs Only What It Has Something To Say About
+# Tell: Returns The Line As A Sentence That Begins With What The Hero Does, Or Nothing If It Has Nothing To Say To A Reader; Without This, The Line Is Told As The Bot Wrote It
 # HappenedAt: Returns When That Was Of Which The Line Tells, If The Bot Has Noticed It Only Later
 # Holds: Returns Whether The Last Decision Before A Time Still Tells Then What The Hero Does, Given The Last Ones About All Subjects; Without This, A Decision Is Over At Once
 # Unrepeated: The Choice That Is Not Worth Telling Again At A Later Time, Although It Holds
@@ -158,7 +158,30 @@ $subjects = [ordered] @{
     pictures = @{ Tell = { } }
 
     # What A Played Scene Has Led To Is Told By "Match-Scenes.psm1"
-    scene    = @{ Tell = { param($Decision) "writes: $($Decision.Text)" } }
+    scene    = @{ }
+}
+
+# Returns Whether A Line Has A Subject That The Table Lacks, Which One That Is Empty, Cut, Left Out, Or Damaged Has Not
+function Test-UnknownSubject {
+    param([string] $Subject)
+
+    return $Subject -and $Subject -cnotlike 'DECISION*' -and -not $subjects.Contains($Subject)
+}
+
+# Returns The Last Decision Of A Hero About Each Subject That The Table Lacks, So That It Is Named Wherever It Could Matter: As Long As Other Reasons Hold, And Until The Hero Dies, Since Nobody Knows When It Is Over
+function Find-UnknownDecision {
+    param([object] $Match, [object] $Player, [long] $Time)
+
+    $death = Find-LastDeath -Match $Match -Player $Player -Time $Time
+    $firstTime = [Math]::Max($Time - $reasonLifetime, $death ? $death.Time + 1 : 0)
+
+    foreach ($key in $Match.DecisionsBySubject.Keys | Sort-Object) {
+        $number, $subject = $key -split ' ', 2
+
+        if ([int] $number -eq $Player.Number -and (Test-UnknownSubject $subject)) {
+            Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $subject -Time $Time | Where-Object Time -GE $firstTime
+        }
+    }
 }
 
 # ---------------------------------------------------------------------------
@@ -626,11 +649,14 @@ function Find-Instead {
     return $subjects.Values.Instead | Where-Object Word -EQ $Word
 }
 
-# Returns The Words For Why A Bot Has Lost A Creep, Or Nothing If The Log Gives A Reason That The Tools Do Not Know
+# Returns The Words For Why A Bot Has Lost A Creep, Which Name The Reason In The Log If The Tools Do Not Know It
 function Get-LossReason {
     param([string] $Reason)
 
-    return $lossReasons[$Reason] ?? (Find-Instead $Reason)
+    return $lossReasons[$Reason] ?? (Find-Instead $Reason) ?? @{
+        Sentence = "It had given this one up, for a reason that this tool does not know: ""$Reason""."
+        Cause    = "after the bot had given the creep up, for a reason that this tool does not know: ""$Reason"""
+    }
 }
 
 # Returns What Happened To A Creep That A Bot Has Lost: Who Took It, What The Bot Meant To Do, And How Far It Was With Its Own Hit, Or Nothing If The Match Server Says That The Bot Took It Itself
@@ -652,13 +678,13 @@ function Get-Loss {
     }
 
     # Whoever Has A Hit On The Way Has Not Given The Creep Up, Whatever It Plans Next
-    $isGivenUp = $hit -eq 'none' -and ($plan -in 'other', 'none' -or (Find-Instead $plan))
-    $obstacle = (Get-Field -Text $text -Name 'dropped') ?? ((Find-Instead $plan) ? $plan : 'untold')
+    $isGivenUp = $hit -eq 'none' -and $plan -and $plan -notin 'take', 'prepare', 'later'
+    $obstacle = (Get-Field -Text $text -Name 'dropped') ?? ($plan -in 'other', 'none' ? 'untold' : $plan)
 
     $taker = -not $kill ? 'unknown' : $null -ne $kill.Player ? ($Match.Players[$kill.Player].Team -eq $Player.Team ? 'teammate' : $kill.IsDeny ? 'denier' : 'enemy') : $kill.Attacker -match '^Building_' ? 'tower' : 'creeps'
 
     # The First Of These That Holds Is What Somebody Would Have To Change
-    $reason = $isGivenUp ? ((Get-LossReason $obstacle) ? $obstacle : 'untold')
+    $reason = $isGivenUp ? $obstacle
         : $hit -eq 'none' -and -not $plan ? 'unplanned'
         : $delay -gt 0 -and $late -gt 0 -and $late -le $delay ? 'level'
         : $hit -in 'flying', 'begun' ? $hit
@@ -755,15 +781,15 @@ function Get-DecisionSentence {
         'DECISIONS_LEFT_OUT' { return "has written $(Get-Field -Text $Decision.Text -Name 'count') lines before this moment that had no room in the log, and are missing here." }
     }
 
-    $subject = $subjects[$Decision.Subject]
+    $tell = $subjects[$Decision.Subject].Tell
 
     # Other Bots Write What They Like, And A Team Brain Can Use The Same Words For Something Else
-    if (-not $subject -or -not $Player) {
+    if (-not $tell -or -not $Player) {
         return "writes: $($Decision.Text)"
     }
 
     try {
-        $sentence = & $subject.Tell -Match $Match -Player $Player -Decision $Decision
+        $sentence = & $tell -Match $Match -Player $Player -Decision $Decision
 
         if ($sentence) {
             # A Dead Hero Has No Health, And Sees Nobody
@@ -797,11 +823,18 @@ function Get-KillSentence {
     }
 }
 
+# Returns The Last Death Of A Hero Before A Time
+function Find-LastDeath {
+    param([object] $Match, [object] $Player, [long] $Time)
+
+    return $Match.Kills | Where-Object { $_.Owner -eq $Player.Number -and $_.Target -match '^Hero_' -and $_.Time -lt $Time } | Select-Object -Last 1
+}
+
 # Returns The Decisions And The Death From Before A Time That Still Tell What A Hero Does Then: What It Decided Last, What Hinders It, And How It Died, As Long As It Has Decided Nothing Since
 function Find-LastingEvent {
     param([object] $Match, [object] $Player, [long] $Time)
 
-    $death = $Match.Kills | Where-Object { $_.Owner -eq $Player.Number -and $_.Target -match '^Hero_' -and $_.Time -lt $Time } | Select-Object -Last 1
+    $death = Find-LastDeath -Match $Match -Player $Player -Time $Time
     $deathTime = $death ? $death.Time : -1
     $latest = @{}
 
@@ -827,6 +860,9 @@ function Find-LastingEvent {
     foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Ends }) {
         $Match.DecisionsBySubject["$($Player.Number) $name"] | Where-Object { $_ -and $_.Time -lt $Time -and (& $subjects[$name].Ends -Decision $_) -gt $Time }
     }
+
+    # These Do Not Show That The Hero Is Alive Again, So Its Death Is Told Beside Them
+    Find-UnknownDecision -Match $Match -Player $Player -Time $Time
 }
 
 # Returns The Lines That Tell What Bots Decided, And What Died, In The Order In Which It Happened, With What Began Before And Still Lasts At The Beginning; With "WithTeams" Also What The Team Brains Wrote
@@ -901,20 +937,25 @@ function Get-KillerPhrase {
     return $total -gt 0 ? (Join-Words -Words @($byKind.Keys | Where-Object { $byKind[$_] -ge $total * $leastKillerShare } | Sort-Object)) : 'something the bot did not notice'
 }
 
-# Returns What The Death Of A Hero Is Blamed On, As A Part Of A Sentence About Many Deaths: What Speaks First Of All That The Bot Had Decided Last
+# Returns What The Death Of A Hero Is Blamed On, As A Part Of A Sentence About Many Deaths: What Speaks First Of All That The Bot Had Decided Last, With What The Table Of The Subjects Lacks Beside It, Because Nobody Knows Which Of Them Counts For More
 function Get-DeathCause {
     param([object] $Match, [object] $Player, [long] $Time)
 
-    foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Blame } | Sort-Object { $subjects[$_].BlameRank }) {
-        $decision = Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $name -Time $Time
-        $cause = $decision ? (& $subjects[$name].Blame -Match $Match -Player $Player -Decision $decision -Time $Time) : $null
+    $causes = @(
+        foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Blame } | Sort-Object { $subjects[$_].BlameRank }) {
+            $decision = Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $name -Time $Time
+            $cause = $decision ? (& $subjects[$name].Blame -Match $Match -Player $Player -Decision $decision -Time $Time) : $null
 
-        if ($cause) {
-            return $cause
+            if ($cause) {
+                $cause
+                break
+            }
         }
-    }
 
-    return 'while the bot waited for creeps'
+        Find-UnknownDecision -Match $Match -Player $Player -Time $Time | ForEach-Object { "after a decision about ""$($_.Subject)"", which this tool does not know" }
+    )
+
+    return $causes ? $causes -join ', and ' : 'while the bot waited for creeps'
 }
 
 # Returns A Mistake As A Row, With Its Kind, What Caused It, Who Killed The Hero Or Took The Creep, What The Bot Had Decided Before, When It Was, And Whose It Was, Or Nothing If It Went Well After All, Or At Another Time
@@ -944,7 +985,7 @@ function Get-Mistake {
             $row.By = @{ enemy = 'an enemy hero'; denier = 'an enemy hero with a deny'; teammate = 'a teammate'; tower = 'a tower'; creeps = 'other creeps'; unknown = 'somebody that the log does not tell' }[$loss.Taker]
             # A Hit That Was Given Up, Or May Have Been, Would Not Have Come At All
             $row.Late = $loss.IsGivenUp -or $loss.Reason -eq 'unplanned' ? $null : [Math]::Max(0, $loss.Late)
-            $row.Before = $intentions["$($loss.Plan)"] ?? (Find-Instead $loss.Plan).Intention ?? 'something that the log does not tell'
+            $row.Before = $intentions["$($loss.Plan)"] ?? (Find-Instead $loss.Plan).Intention ?? ($loss.Plan ? "something that this tool does not know: ""$($loss.Plan)""" : 'something that the log does not tell')
         }
 
         'death' {

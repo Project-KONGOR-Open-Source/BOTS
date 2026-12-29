@@ -181,7 +181,7 @@ Some checks read files instead of playing a match. They run before all other che
 - **`Match_Is_Explained_With_The_Reasons_Of_The_Bots`** fails when `Explain-Bot-Match.ps1` tells a match otherwise than the files in `tests/bots/explanations/` do.
 - **`Log_Is_Written_And_Read_As_Described`** fails when the brain writes a line or a field that [the list of them](#what-the-lines-of-the-log-hold) lacks, when the tools read such a field, when a field of the list is written by nobody, and when the tools do not know what a line of the list is about.
 
-The logs named `match` in that folder come from a real match. The logs named `written` are written by hand, for the sentences that no line of that match leads to, and so are those named `damaged`, which hold what a log should not. The files beside them say what the tool has to tell about each log:
+The logs named `match` in that folder come from a real match. The logs named `written` are written by hand, for the sentences that no line of that match leads to, and so are those named `damaged`, which hold what a log should not, and those named `invented`, which have a subject that neither a bot nor the tool knows. The files beside them say what the tool has to tell about each log:
 
 | File                             | What The Tool Has To Tell |
 |:---------------------------------|:--|
@@ -216,7 +216,7 @@ A bot plans several hits at once, and takes the order that brings the most in al
 
 A bot often gives up a creep before somebody else takes it. The tool then tells what the bot had found against the creep at that moment: that its own hit would come too late, that the creep would not get weak enough, that it would cost more than it brings, that the hero could not attack, or that another creep was the better choice.
 
-The tool also tells when a hero was stunned, silenced, disarmed, or immobilised, and for how long, and repeats this at a death that comes soon afterwards. If the hero had decided to go home, but was stunned or immobilised, the tool says for how much of the time until its death it could move at all. When a log lacks a reason, as an older one can, the tool says that the log does not tell it.
+The tool also tells when a hero was stunned, silenced, disarmed, or immobilised, and for how long, and repeats this at a death that comes soon afterwards. If the hero had decided to go home, but was stunned or immobilised, the tool says for how much of the time until its death it could move at all. When a log lacks a reason, as an older one can, the tool says that the log does not tell it. When a log has a subject or a reason that the tool does not know, as one of another bot can, the tool calls it by its name in the log, and puts nothing else in its place.
 
 The bots compare everything they could do by its worth in gold. A creep is worth the gold and the experience that it gives, and health, a walk, and a death cost what the bot could have earned otherwise. So these figures say what a bot expected, and not what it got.
 
