@@ -17,7 +17,7 @@
 -- "Update" Goes On With The Work, And The Team's Brain Calls It In Every Frame
 --
 -- The Place Of A Ward That Stands Is Worth Nothing, And Gets Its Worth Back As Long Before The End As Somebody Needs To Walk There; When A Ward Appears Or Ends, The Lists Are Right Again After A Few Seconds
--- What Changes Slowly, Such As Felled Trees, Fallen Towers, And Where The Creeps Meet, Is In The Lists After About A Minute
+-- Felled Trees And Fallen Towers Are In The Lists After A Minute Or Two, And It Takes A Few Minutes Until They Have Forgotten Where The Creeps Met Before, And What The Heroes Saw
 -- Neither List Says How Dangerous It Is To Go There, Nor Whether Anybody Has The Time For It
 -- "vision_subjects.lua" Has What Is Worth Seeing, With All Weights In One Table, And "vision_wards.lua" Has The Wards
 

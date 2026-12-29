@@ -12,12 +12,15 @@
 -- Each Is Asked For A Side, Which Is "own" For The Bot's Team And "enemy" For What The Other Team Would Think, As Far As The Bot's Team Can Know That
 
 local object = getfenv(0).object
+local enemyTeam = object:GetTeam() == HoN.GetLegionTeam() and HoN.GetHellbourneTeam() or HoN.GetLegionTeam()
 local knowledge, map, memory = object.knowledge, object.map, object.memory
 local wards = object.vision.wards
 
 local subjects = {}
 
 object.vision.subjects = subjects
+
+local sides = { [object:GetTeam()] = 'own', [enemyTeam] = 'enemy' }
 
 local floor, huge, max, min = math.floor, math.huge, math.max, math.min
 local Distance2D = Vector3.Distance2D
@@ -71,7 +74,7 @@ local extraUse, extraStretches = 0.2, 2
 -- An Enemy Comes More Likely From A Near Place Than From A Far One, But From All That Are Nearer Than This Equally Likely
 local nearOrigin = 2000
 
--- Whether A Point Is Seen Is Remembered For Squares Of This Size, As A Mean Of About The Last Looks
+-- Whether A Point Is Seen Is Remembered For Squares Of This Size, As A Mean Of About The Last Looks, So What Was Seen Once Fades Within A Few Minutes
 local cellSize, rememberedLooks = 128, 90
 
 -- How Far From The Place Where The Creeps Meet The Heroes Of A Lane Stand
@@ -86,7 +89,7 @@ local meetings = {}
 -- How Much Longer The Way To A Camp Has To Be For One Team Than For The Other Before The Camp Belongs To The Other
 local clearlyFarther = 1.2
 
--- The Squares Of The Newest Survey, Each With How Often The Team Sees It Without A Ward
+-- The Squares Of The Newest Survey, Each With How Often The Team Sees It Without A Ward Or A Building
 local cells = {}
 
 -- The Lane On Which The Team Has Last Seen Each Enemy, By The Name Of The Hero
@@ -266,34 +269,45 @@ local function AddWays(survey, laneName, Work)
     end
 end
 
--- Returns How Far A Building Sees, Which The Game Tells Only About Units Of The Own Team
-local function GetSightRange(typeName)
+-- Returns How Far A Building Sees At This Time Of The Day, Which The Game Tells Only About Units Of The Own Team
+local function GetSightRange(typeName, Work)
     if sightRanges[typeName] == nil then
         local attributes = HoN.GetDefinition(typeName).attributes
 
-        sightRanges[typeName] = min(tonumber(attributes.sightrangeday) or 0, tonumber(attributes.sightrangenight) or 0)
+        sightRanges[typeName] = { day = tonumber(attributes.sightrangeday) or 0, night = tonumber(attributes.sightrangenight) or 0 }
+        Work(400)
     end
 
-    return sightRanges[typeName]
+    return sightRanges[typeName][HoN.IsNight() and 'night' or 'day']
 end
 
--- Notes Which Points The Towers Of The Enemy See, Since It Needs No Ward There Either
-local function LookFromEnemyTowers(survey, Work)
-    local positions = {}
+-- Notes Which Squares The Buildings Of Each Side See, Since It Needs No Ward There
+local function LookFromBuildings(survey, Work)
+    local squares, positions, watching, isSeenBy = {}, {}, {}, { own = {}, enemy = {} }
 
-    for index, point in ipairs(survey.points) do
-        positions[index] = point.position
+    for _, cell in pairs(survey.cells) do
+        table.insert(squares, cell)
+        table.insert(positions, cell.position)
     end
 
-    for _, tower in ipairs(map.GetEnemyTowers()) do
-        local sightRange = GetSightRange(tower.unit:GetTypeName())
-        local isSeen = sightRange > 0 and HoN.WouldSee(tower.position, sightRange, positions) or {}
+    for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), huge, buildings + alive)) do
+        if sides[building:GetTeam()] ~= nil then
+            table.insert(watching, { isSeen = isSeenBy[sides[building:GetTeam()]], typeName = building:GetTypeName(), position = building:GetPosition() })
+        end
+    end
 
-        for index, point in ipairs(survey.points) do
-            point.isSeenByEnemy = point.isSeenByEnemy or isSeen[index] or false
+    for _, building in ipairs(watching) do
+        local sightRange = GetSightRange(building.typeName, Work)
+
+        for index, isSeen in ipairs(sightRange > 0 and HoN.WouldSee(building.position, sightRange, positions) or {}) do
+            building.isSeen[index] = building.isSeen[index] or isSeen
         end
 
         Work(100)
+    end
+
+    for index, cell in ipairs(squares) do
+        cell.isSeenByOwn, cell.isSeenByEnemy = isSeenBy.own[index], isSeenBy.enemy[index]
     end
 end
 
@@ -331,7 +345,7 @@ function subjects.Collect(Work)
         survey.points[#survey.points].camp = camp
     end
 
-    LookFromEnemyTowers(survey, Work)
+    LookFromBuildings(survey, Work)
 
     -- From Now On The Team Looks At These Squares, While The Places Are Still Being Compared
     cells = survey.cells
@@ -392,11 +406,11 @@ function subjects.Weigh(survey, side)
     end
 
     for index, point in ipairs(survey.points) do
-        local seenShare = side == 'own' and point.cell.share or point.isSeenByEnemy and 1 or 0
+        local cell, seenShare = point.cell, 0
 
         -- Nobody Closes A Camp By Looking At It
-        if point.camp ~= nil then
-            seenShare = 0
+        if point.camp == nil then
+            seenShare = side == 'own' and (cell.isSeenByOwn and 1 or cell.share) or cell.isSeenByEnemy and 1 or 0
         end
 
         weighed.subjectOf[index] = point.subject
@@ -505,11 +519,11 @@ function subjects.Update()
         end
     end
 
-    -- What Only A Ward Sees Is Dark Again When The Ward Is Gone
+    -- Where A Ward Or A Building Sees Something, Nobody Can Tell Whether Anybody Else Does Too, So It Counts As Dark, And What Was Seen There Before Fades
     for _, cell in pairs(cells) do
-        if not IsNearWard(cell.position) then
-            cell.count = min(cell.count + 1, rememberedLooks)
-            cell.share = cell.share + ((HoN.CanSeePosition(cell.position) and 1 or 0) - cell.share) / cell.count
-        end
+        local isSeen = HoN.CanSeePosition(cell.position) and not cell.isSeenByOwn and not IsNearWard(cell.position)
+
+        cell.count = min(cell.count + 1, rememberedLooks)
+        cell.share = cell.share + ((isSeen and 1 or 0) - cell.share) / cell.count
     end
 end

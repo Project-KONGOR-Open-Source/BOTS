@@ -450,6 +450,39 @@ function checks.Place_That_Only_A_Ward_Sees_Is_Dark_Without_It()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Place_That_A_Tower_Sees_Is_Dark_Once_The_Tower_Has_Fallen_Beside_A_Ward()
+    local rune = HoN.GetRuneSpots()[1]
+    local typeName = object:GetTeam() == HoN.GetLegionTeam() and 'Building_LegionTower' or 'Building_HellbourneTower'
+
+    BeginAnew()
+    LeaveOnly { runes = { rune } }
+
+    local towerID = Testing.SpawnUnit(typeName, -1, object:GetTeam(), rune.position.x + 300, rune.position.y)
+
+    Expect('how many places are worth a ward beside the tower', #WaitForSurvey('sight'), 0)
+
+    local wardID = PlaceWard('sight', rune.position)
+
+    WaitForSurvey('sight')
+    WaitForSurvey('sight')
+    Testing.Delete(wardID)
+
+    -- What A Ward Has Seen For Minutes Is Still Nothing That Only A Ward Sees
+    Expect('how many places are worth a ward when the first one is gone', #WaitForSurvey('sight'), 0)
+
+    wardID = PlaceWard('sight', rune.position)
+    WaitFor('the next ward to be noticed', 5, function() return next(GetVision().GetStandingWards()) ~= nil end)
+    Testing.Delete(towerID)
+    WaitForSurvey('sight')
+    WaitForSurvey('sight')
+    Testing.Delete(wardID)
+
+    local worth = WaitForSpots('sight')[1].worth
+
+    Expect('whether the place was worth as much at once', worth > 0.8 * WaitForSurvey('sight')[1].worth, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.Ward_Is_Told_Once_All_Items_Are_Read()
     local itemNames = {}
 
