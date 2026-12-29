@@ -29,7 +29,10 @@ local Distance2D = Vector3.Distance2D
 local buildings, alive = 0x02, 0x20
 
 -- What It Is Worth In Gold To See Something For As Long As A Ward Of Sight Stands; These Are Estimates, Which Whole Matches Have To Correct
-local weights = {
+subjects.weights = {
+    -- For Less Than This, Nobody Has To Walk Anywhere: A Ward Costs Gold As Well, And Whoever Brings It Earns Nothing On The Way
+    least = 10,
+
     -- All The Ways To One Lane: A Hero Who Sees An Enemy Come In Time Does Not Die, And A Death Costs The Gold Of The Kill, The Hero's Own Gold, And Its Time; One Ward In A Few Saves A Hero
     way = 150,
 
@@ -53,10 +56,12 @@ local weights = {
     hidden = 150
 }
 
--- How Many Levels A Team Has To Be Ahead On Average To Count As Far Ahead
+local weights = subjects.weights
+
+-- How Many Levels A Team Has To Be Ahead On Average To Count As Far Ahead: With So Many, Each Of Its Heroes Has One More Level Of All Its Basic Abilities, And Wins Nearly Every Fight
 local farAhead = 3
 
--- From Which Level On Heroes Think Of A Boss, And From Which On They Can Surely Kill It
+-- From Which Level On Heroes Think Of A Boss, And From Which On They Can Surely Kill It: They Learn Their Strongest Ability At The First, And Have All Of It At The Second
 local earliestBossLevel, surestBossLevel = 6, 16
 
 -- How Many Of Its Best Places The Enemy Is Taken To Have Warded, Spread Over The Places By What They Are Worth To It

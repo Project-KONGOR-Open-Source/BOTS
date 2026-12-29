@@ -47,9 +47,6 @@ local lookingInterval, surveyingInterval = 1000, 60000
 -- How Many Places There Are In A List At Most, And How Many Of The Enemy's Are Looked At
 local spotCount, enemySpotCount = 20, 10
 
--- For Less Gold Than This, Nobody Has To Walk Anywhere
-local leastWorth = 10
-
 -- A Ward That Reveals Has To Do So Even If What Is Hidden Stands A Little Farther Than Expected
 local revealMargin = spacing
 
@@ -235,7 +232,7 @@ local function Choose(weighed, places, side, count)
     end
 
     while #chosen < count do
-        local bestIndex, bestGain = nil, leastWorth
+        local bestIndex, bestGain = nil, subjects.weights.least
 
         -- A Ward More Never Makes A Place Better, So Nobody Has To Look Again At A Place That Was Not Good Enough Before
         for index, place in ipairs(places) do
