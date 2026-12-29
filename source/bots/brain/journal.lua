@@ -1,4 +1,5 @@
 -- Why The Bot Does What It Does, Written Down For Whoever Looks Into The Match Later: Each Decision With Its Reasons, And The Last Seconds Before Something Went Otherwise Than Planned
+-- The Readme Lists Everything That Is Written Here, And Says What Has To Be Done For Something New
 -- The Brain Only Tells The Journal, And Never Asks It Anything; The Journal Never Asks The Brain For Anything That Changes What The Bot Does Next, Such As A Random Number
 
 local object = getfenv(0).object

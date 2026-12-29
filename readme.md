@@ -182,7 +182,7 @@ Some checks read files instead of playing a match. They run before all other che
 - **`Log_Is_Written_And_Read_As_Described`** fails when the brain writes a line or a field that [the list of them](#what-the-lines-of-the-log-hold) lacks, when the tools read such a field, when a field of the list is written by nobody, and when the tools do not know what a line of the list is about, or what the values of its fields are called.
 - **`One_Entry_Makes_A_Subject_Known_Everywhere`** fails when [adding a subject](#having-the-bots-tell-something-new) takes more in the tools than one entry in their table. It adds an entry for the subject and one for the kind of mistake in the logs named `invented`, and looks for them in the story, in the summary, and in the scenes.
 
-The logs named `match` in that folder come from a real match. The logs named `written` are written by hand, for the sentences that no line of that match leads to, and so are those named `damaged`, which hold what a log should not, and those named `invented`, which have a subject and a kind of mistake that neither a bot nor the tool knows. The files beside them say what the tool has to tell about each log:
+The logs named `match` in that folder come from a real match. The logs named `written` are written by hand, for the sentences that no line of that match leads to, and so are those named `damaged`, which hold what a log should not, and those named `invented`, which have a subject, a kind of mistake, and reasons that neither a bot nor the tool knows. The files beside them say what the tool has to tell about each log:
 
 | File                             | What The Tool Has To Tell |
 |:---------------------------------|:--|
@@ -252,11 +252,46 @@ A scene can become a check. Choose one that the brain decides in the same way ev
 
 ### Having The Bots Tell Something New
 
-1. Call `object.journal.Note(subject, choice, GetReasons)` in the brain where something is decided, or `object.journal.Tell(what, GetDetails)` where something has gone otherwise than planned.
+1. Call `object.journal.Note(subject, choice, GetReasons)` in the brain where something is decided, or `object.journal.Tell(what, GetDetails)` where something has gone otherwise than planned. The call has to stand on a line of its own. The function that you give it returns the fields of the line as one text, and gets whatever stands behind it in the call.
 2. Describe the line in [the list below](#what-the-lines-of-the-log-hold), with each of its fields.
 3. Name the values of a field that has several in `$valueNames`, in `scripts/Match-Logs.psm1`.
-4. Add the subject to the table `$subjects`, in `scripts/Match-Story.psm1`: how it is told, how long it lasts, what a death or a lost creep is blamed on meanwhile, and what a scene shows of it. For something that has gone otherwise than planned, add the kind of mistake, such as `mistake death`: how it is told, and what a summary counts about it.
+4. Add the subject to the table `$subjects`, in `scripts/Match-Story.psm1`: how it is told, how long it lasts, what a death or a lost creep is blamed on meanwhile, and what a scene shows of it. For something that has gone otherwise than planned, add the kind of mistake, such as `mistake death`: how it is told, and what a summary counts about it. A lost creep is blamed on a subject only if the brain also writes the word for it into the fields `plan` and `dropped`, which `GetIntention` and `FollowPlan` in `source/bots/brain/journal.lua` choose.
 5. Add such lines to a log in `tests/bots/explanations/`, and write into the files beside it what the tool has to tell about them.
+
+The table does not serve the lines of a team's brain yet, so the tool tells those as they stand in the log.
+
+If a bot fetched runes, it could tell so like this:
+
+```lua
+local function DescribeRune(distance, opponent, opponentDistance)
+    return 'distance:' .. distance .. ' opponent:' .. opponent .. ',' .. opponentDistance
+end
+
+object.journal.Note('rune', 'fetch', DescribeRune, 900, 'Hero_Magmar', 1200)
+```
+
+The match server then writes the line below. The journal adds the health of the hero by itself, and the enemies that the bot knows of:
+
+```
+DECISION time:120000 player:0 hero:"Hero_Frosty" rune fetch distance:900 opponent:Hero_Magmar,1200 health:600/600
+```
+
+The list gets the subject `rune` with the fields `distance:<distance>` and `opponent:<type>,<distance>`, `$valueNames` gets `'opponent' = 'Type', 'Distance'`, and `$subjects` gets this entry:
+
+```powershell
+rune = @{
+    Tell  = {
+        param($Match, $Decision)
+
+        $opponent = Get-Row -Text $Decision.Text -Name 'opponent'
+
+        "wants to fetch a rune $(Get-Field -Text $Decision.Text -Name 'distance') units away, before $(Get-UnitName -Match $Match -Type $opponent.Type), who has $($opponent.Distance) units to go."
+    }
+
+    Holds = { param($Decision, $Time) $Decision.Time -ge $Time - 10000 }
+    Scene = 'Told'
+}
+```
 
 ### What The Lines Of The Log Hold
 

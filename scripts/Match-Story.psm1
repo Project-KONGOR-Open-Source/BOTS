@@ -91,12 +91,12 @@ $teammateHeading = 'Creeps That A Teammate Took Instead'
 # Each Kind Of Mistake Is A Subject Of Its Own, Named As Its Lines Begin, Such As "mistake death"
 # Tell: Returns The Line As A Sentence That Begins With What The Hero Does, Or Nothing If It Has Nothing To Say To A Reader; Without This, The Line Is Told As The Bot Wrote It
 # HappenedAt: Returns When That Was Of Which The Line Tells, If The Bot Has Noticed It Only Later
-# Holds: Returns Whether The Last Decision Before A Time Still Tells Then What The Hero Does, Given The Last Ones About All Subjects; Without This, A Decision Is Over At Once
+# Holds: Returns Whether The Last Decision Before A Time Still Tells Then What The Hero Does; Without This, A Decision Is Over At Once; "$Latest" Has The Last Ones About Other Subjects, But Only About Those With "Holds" Since The Hero Last Died, And In A Scene Only About Those With "Scene"
 # Unrepeated: The Choice That Is Not Worth Telling Again At A Later Time, Although It Holds
 # Ends: Returns When Something Is Over That Ends By Itself, Whatever The Hero Decides
 # Blame: Returns What A Death Is Blamed On When This Was The Last Decision Since The Hero's Death Before It, As A Part Of A Sentence About Many Deaths, Or Nothing; It Can Be Asked Long After The Decision, So One That Can Be Over By Then, Such As A Fight, Has To Compare Its Own Time With "$Time", When The Hero Died
 # BlameRank: Which Blame Counts If Several Speak, The Lowest First, And Those Without This Last
-# Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"
+# Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"; Only The Brain Can Write That Word, In "GetIntention" And "FollowPlan" In "journal.lua"
 # Heading: Under Which Heading A Summary Counts A Kind Of Mistake
 # Counted: Returns What A Summary Counts About Such A Mistake, Or Nothing If It Went Well After All: Its "Cause", As A Part Of A Sentence About Many, How Much Too "Late" The Hit Of The Bot Would Have Landed, If It Was About One, And The "Details" That Stand Below The Cause, By Their Names, Each As A Text, Or As Whether It Was So
 # Scene: "Told" If A Scene Tells The Decision That Held Then, By "Holds", "Compared" If It Does So Only When The Picture Has The Same, And "Restored" If The Scene Puts It Back Without A Word; The Last Two Need More In "Get-Scene", Which Compares Only The Plan For The Creeps, And Puts Back Only The Level, The Lane, And The Items
