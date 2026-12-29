@@ -122,6 +122,13 @@ local function PutAt(bot, place)
     Testing.SetPosition(GetHeroID(bot), place.x, place.y)
 end
 
+-- What A Team Sees Follows Its Heroes A Little Later
+local function WaitForSight()
+    for _ = 1, 8 do
+        coroutine.yield()
+    end
+end
+
 -- Puts The Hero Of A Bot Where It Sees A Camp And Can Walk Straight Into It, And Returns That Place, Or Nothing If There Is None
 local function FindPlace(bot, camp)
     for angle = 0, 345, 15 do
@@ -130,11 +137,7 @@ local function FindPlace(bot, camp)
 
         if length ~= nil and length < lookingDistance * 1.02 then
             PutAt(bot, place)
-
-            -- What A Team Sees Follows Its Heroes A Little Later
-            for _ = 1, 4 do
-                coroutine.yield()
-            end
+            WaitForSight()
 
             local canSee = true
 
@@ -161,7 +164,9 @@ local function FindCamps(bot, count)
         end
     end
 
+    -- Whoever Fills The Camps Now Can Rely On Nobody Seeing That
     PutAt(bot, arena)
+    WaitForSight()
 
     return camps
 end
