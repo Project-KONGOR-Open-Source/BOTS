@@ -12,4 +12,5 @@ Creeps That The Bots Had Planned For And Did Not Get: 1
         Taken By: other creeps (once)
         What They Had Decided Before: hitting another creep (once)
         When: Magmus (Legion) At 9:15
+Failures Of The Brain Itself: None
 Creeps That A Teammate Took Instead: 6

@@ -106,7 +106,7 @@ $teammateHeading = 'Creeps That A Teammate Took Instead'
 # BlameRank: Which Blame Counts If Several Speak, The Lowest First, And Those Without This Last
 # Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"; Only The Brain Can Write That Word, In "GetIntention" And "FollowPlan" In "journal.lua"
 # Heading: Under Which Heading A Summary Counts A Kind Of Mistake
-# Counted: Returns What A Summary Counts About Such A Mistake, Or Nothing If It Went Well After All: Its "Heading", If That Is Another One Than The Entry Has, Its "Cause", As A Part Of A Sentence About Many, How Much Too "Late" The Hit Of The Bot Would Have Landed, If It Was About One, And The "Details" That Stand Below The Cause, By Their Names, Each As A Text, Or As Whether It Was So
+# Counted: Returns What A Summary Counts About Such A Mistake, Or Nothing If It Went Well After All: Its "Heading", If That Is Another One Than The Entry Has, Its "Cause", As A Part Of A Sentence About Many, How Often It Happened, As "Number", If The Line Tells Of More Than One, How Much Too "Late" The Hit Of The Bot Would Have Landed, If It Was About One, And The "Details" That Stand Below The Cause, By Their Names, Each As A Text, Or As Whether It Was So
 # Scene: "Told" If A Scene Tells The Decision That Held Then, By "Holds", "Compared" If It Does So Only When The Picture Has The Same, And "Restored" If The Scene Puts It Back Without A Word; The Last Two Need More In "Get-Scene", Which Compares Only The Plan For The Creeps, And Puts Back Only The Level, The Lane, And The Items
 $subjects = [ordered] @{
     creep    = @{
@@ -178,6 +178,12 @@ $subjects = [ordered] @{
         HappenedAt = { param($Match, $Decision) (Find-Kill -Match $Match -Decision $Decision).Time ?? $Decision.Time }
         Heading    = 'Creeps That The Bots Had Planned For And Did Not Get'
         Counted    = { param($Match, $Player, $Decision) Get-CountedLoss -Match $Match -Player $Player -Decision $Decision }
+    }
+
+    'mistake error' = @{
+        Tell    = { param($Decision) Get-FailureSentence -Decision $Decision }
+        Heading = 'Failures Of The Brain Itself'
+        Counted = { param($Decision) Get-CountedFailure -Decision $Decision }
     }
 
     # A Kind Of Mistake Without An Entry Of Its Own Is Told And Counted By This One
@@ -829,6 +835,22 @@ function Get-DeathSentence {
     return "$damage It decided to go home $since$($retreat.IsDeadly ? ', when it already expected to die on the way' : '')$outcome.$hindrance"
 }
 
+# Returns What Was Wrong When A Part Of The Brain Has Failed, Which The Bot Writes As A Single Word
+function Get-ProblemPhrase {
+    param([object] $Decision)
+
+    return (Get-Field -Text $Decision.Text -Name 'problem') -replace '_', ' '
+}
+
+# Returns How Often A Part Of The Brain Has Failed Since The Bot Told That Last, In A Sentence
+function Get-FailureSentence {
+    param([object] $Decision)
+
+    $count = [int] (Get-Field -Text $Decision.Text -Name 'count')
+
+    return "makes $($count -eq 1 ? 'a mistake' : "$count mistakes") in the part ""$(($Decision.Choice -split '#')[1])"" of its own script: ""$(Get-ProblemPhrase $Decision)""."
+}
+
 # Returns Who Has Taken How Much Health From A Hero In The Last Seconds Before A Mistake, By The Names In The Game's Files
 function Get-LastDamage {
     param([object] $Match, [object] $Decision)
@@ -854,6 +876,11 @@ function Get-DecisionSentence {
         'DECISION_CUT'       { return "writes a line that was too long for the log, and was cut: $($Decision.Text)" }
         'DECISION_DAMAGED'   { return "writes a line that this tool cannot read: $($Decision.Text)" }
         'DECISIONS_LEFT_OUT' { return "has written $(Get-Field -Text $Decision.Text -Name 'count') lines before this moment that had no room in the log, and are missing here." }
+    }
+
+    # Without Them, Most Sentences Would Say Something Wrong
+    if ((Get-Field -Text $Decision.Text -Name 'reasons') -eq 'failed') {
+        return "writes ""$($Decision.Subject) $($Decision.Choice)"", and has failed to put its reasons together."
     }
 
     $tell = (Find-Subject -Decision $Decision).Tell
@@ -1085,6 +1112,16 @@ function Get-CountedDeath {
     }
 }
 
+# Returns What A Summary Counts About Failures Of A Part Of The Brain
+function Get-CountedFailure {
+    param([object] $Decision)
+
+    return @{
+        Cause  = "in the part ""$(($Decision.Choice -split '#')[1])"": ""$(Get-ProblemPhrase $Decision)"""
+        Number = [int] (Get-Field -Text $Decision.Text -Name 'count')
+    }
+}
+
 # Returns A Mistake As A Row, With What A Summary Counts About It, When It Was, And Whose It Was, Or Nothing If It Went Well After All, Or At Another Time
 function Get-Mistake {
     param([object] $Match, [object] $Player, [object] $Decision, [long] $From, [long] $To)
@@ -1099,7 +1136,7 @@ function Get-Mistake {
     $counted = & ($subject.Counted ?? $subjects.mistake.Counted) -Match $Match -Player $Player -Decision $Decision
 
     if ($counted) {
-        return [pscustomobject] @{ Heading = $counted.Heading ?? $subject.Heading ?? $subjects.mistake.Heading; Cause = $counted.Cause; Late = $counted.Late; Details = $counted.Details; Time = $time; Player = $Player; Match = $Match }
+        return [pscustomobject] @{ Heading = $counted.Heading ?? $subject.Heading ?? $subjects.mistake.Heading; Cause = $counted.Cause; Number = $counted.Number ?? 1; Late = $counted.Late; Details = $counted.Details; Time = $time; Player = $Player; Match = $Match }
     }
 }
 
@@ -1148,13 +1185,13 @@ function Get-MistakeSummary {
             continue
         }
 
-        "${heading}: $($rows.Count)"
-        $causes = @($rows | Group-Object Cause | Sort-Object @{ Expression = 'Count'; Descending = $true }, Name)
+        "${heading}: $(($rows | Measure-Object Number -Sum).Sum)"
+        $causes = @($rows | Group-Object Cause | Sort-Object @{ Expression = { ($_.Group | Measure-Object Number -Sum).Sum }; Descending = $true }, Name)
 
         foreach ($cause in $causes | Select-Object -First $CauseLimit) {
             $lates = @($cause.Group.Late | Where-Object { $null -ne $_ } | Sort-Object)
             $middle = $lates.Count -gt 0 ? $lates[$lates.Count -shr 1] : 0
-            "    $($cause.Count): $($cause.Name)$($middle -gt 0 ? " (half of the bots' own hits would have landed at least $(Format-Seconds $middle -Exact) after the creep died)" : '')"
+            "    $(($cause.Group | Measure-Object Number -Sum).Sum): $($cause.Name)$($middle -gt 0 ? " (half of the bots' own hits would have landed at least $(Format-Seconds $middle -Exact) after the creep died)" : '')"
 
             if ($Short) {
                 continue
@@ -1170,7 +1207,7 @@ function Get-MistakeSummary {
         }
 
         if ($causes.Count -gt $CauseLimit) {
-            "    $(($causes | Select-Object -Skip $CauseLimit | Measure-Object Count -Sum).Sum): for other reasons"
+            "    $((($causes | Select-Object -Skip $CauseLimit).Group | Measure-Object Number -Sum).Sum): for other reasons"
         }
     }
 

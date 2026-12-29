@@ -114,3 +114,4 @@ Creeps That The Bots Had Planned For And Did Not Get: 24
         Taken By: a tower (once)
         What They Had Decided Before: taking this creep next (once)
         When: Glacius (Legion) At 2:22
+Failures Of The Brain Itself: None

@@ -1,6 +1,6 @@
 -- Why The Bot Does What It Does, Written Down For Whoever Looks Into The Match Later: Each Decision With Its Reasons, And The Last Seconds Before Something Went Otherwise Than Planned
 -- The Readme Lists Everything That Is Written Here, And Says What Has To Be Done For Something New
--- The Brain Only Tells The Journal, And Never Asks It Anything; The Journal Never Asks The Brain For Anything That Changes What The Bot Does Next, Such As A Random Number
+-- The Brain Only Tells The Journal, And Never Asks It Anything; The Journal Never Asks The Brain For Anything That Changes What The Bot Does Next, Such As A Random Number, And Keeps Its Own Mistakes To Itself
 
 local object = getfenv(0).object
 
@@ -51,6 +51,10 @@ local formerKills, takenTime
 local hindrances, hinderedTime
 
 local wasAlive, hasNamedHeroes = false, false
+
+-- How Often Each Module Has Made A Mistake Since The Journal Has Told It Last, With What Was Wrong, And From When On It May Tell That Again; As Often As This, In Milliseconds, Since Nobody Tells A Bot That The Match Is About To End
+local errors = {}
+local errorInterval = 60000
 
 -- Whether The Match Server Writes Anything Down, And The Time Of The Look From Which The Journal Has Taken In What The Bot Sees
 local isOpen, lookedTime = false, nil
@@ -105,6 +109,26 @@ end
 -- Decisions
 -----------------------------------------------------------------------------
 
+-- Returns A Text That Is To Be Written Behind A Choice, Or That The Bot Has Failed To Put It Together
+local function Describe(GetText, ...)
+    local succeeded, text = pcall(GetText, ...)
+
+    if succeeded then
+        return text
+    end
+
+    object.brain.NoteError('journal', text)
+
+    return ' reasons:failed'
+end
+
+-- Returns The Reasons Of A Choice With What The Bot Knows, Which Belongs To Them, While A Choice Without Any Says Everything By Itself
+local function DescribeReasons(GetReasons, ...)
+    local reasons = GetReasons(...)
+
+    return reasons ~= '' and ' ' .. reasons .. GetKnowledge() or ''
+end
+
 -- Tells What The Bot Has Decided About A Subject, Once For Each Time That The Choice Changes; "GetReasons" Gets The Arguments Behind It, And Is Asked Only Then
 -- A Choice That Goes To And Fro All The Time Is Counted Instead Of Told, Since The Reader Needs To Know That It Does, And Not Each Time Anew Why
 function journal.Note(subject, choice, GetReasons, ...)
@@ -122,10 +146,7 @@ function journal.Note(subject, choice, GetReasons, ...)
         decisions[subject] = decision
     end
 
-    local reasons = GetReasons ~= nil and GetReasons(...) or ''
-
-    -- What The Bot Knows Belongs To Its Reasons, And A Choice Without Any Says Everything By Itself
-    decision.choice, decision.reasons = choice, reasons ~= '' and ' ' .. reasons .. GetKnowledge() or ''
+    decision.choice, decision.reasons = choice, GetReasons ~= nil and Describe(DescribeReasons, GetReasons, ...) or ''
 
     if decision.changeCount == 0 then
         decision.allowance = min(changeLimit, decision.allowance + (now - decision.allowanceTime) / changeInterval)
@@ -662,14 +683,51 @@ local function ShowLastSeconds()
     WritePictures(shown)
 end
 
+-- Returns What Went Otherwise Than Planned, With What The Bot Knows
+local function DescribeMistake(GetDetails, ...)
+    local details = GetDetails ~= nil and GetDetails(...) or ''
+
+    return (details ~= '' and ' ' .. details or '') .. GetKnowledge()
+end
+
 -- Tells That Something Went Otherwise Than Planned, With What "GetDetails" Returns, And Shows The Last Seconds Before It
 function journal.Tell(what, GetDetails, ...)
     if object:IsDecisionLogOpen() then
-        local details = GetDetails ~= nil and GetDetails(...) or ''
-
-        object:LogDecision('mistake ' .. what .. (details ~= '' and ' ' .. details or '') .. GetKnowledge())
+        object:LogDecision('mistake ' .. what .. Describe(DescribeMistake, GetDetails, ...))
         ShowLastSeconds()
     end
+end
+
+-- Returns What Was Wrong As A Single Word, Without Where The File Is, Since A Field Ends With A Space
+local function DescribeProblem(message)
+    return (message:gsub('^.*/', ''):gsub('[^%w%.]+', '_'):gsub('_$', ''))
+end
+
+-- Tells How Often Each Module Has Made A Mistake Since The Last Time, Or At The End Whether Or Not It Is Time For That Again
+local function TellErrors(now, isEnd)
+    for name, noted in pairs(errors) do
+        if noted.count > 0 and (isEnd or now >= noted.nextTime) and object:IsDecisionLogOpen() then
+            object:LogDecision('mistake error#' .. name .. ' count:' .. noted.count .. ' problem:' .. noted.problem)
+            noted.count, noted.nextTime = 0, now + errorInterval
+        end
+    end
+end
+
+-- Takes In A Mistake That A Module Has Made, Of Which The First One Is Told At Once, So That The Reader Knows From When On The Bot Did Not Play As It Should
+function journal.NoteError(name, message)
+    local noted, now = errors[name], HoN.GetGameTime()
+
+    if noted == nil then
+        noted = { count = 0, nextTime = now }
+        errors[name] = noted
+    end
+
+    if noted.count == 0 then
+        noted.problem = DescribeProblem(message)
+    end
+
+    noted.count = noted.count + 1
+    TellErrors(now, false)
 end
 
 -----------------------------------------------------------------------------
@@ -764,12 +822,12 @@ local function FollowCreeps(hero, heroActor, now)
 
     for unit, want in pairs(wanted) do
         if want.deathTime ~= nil then
+            wanted[unit] = nil
+
             -- The Game Counts The Creep For The Hero No Later Than In The Frame After The One In Which It Is Dead
             if not HasTaken(want, now) then
                 TellLoss(want, now)
             end
-
-            wanted[unit] = nil
         elseif not unit:IsValid() or now - want.plannedTime > wantedTime and not want.isSwungAt and want.launchedTime == nil then
             -- A Creep That Is Gone Without Having Been Seen Dead Died Where Nobody Of The Team Could See It, Which The Bot Does Not Know
             wanted[unit] = nil
@@ -880,6 +938,7 @@ local function TellDeath(now)
 
     -- What Led To The Death Comes Before It
     TellSettled(now, true)
+    TellErrors(now, true)
     EndDecision('way')
     FollowHindrances(nil, now)
     wanted, wounds, formerKills = {}, {}, nil
@@ -913,6 +972,7 @@ function journal.Update()
     end
 
     TellSettled(now, false)
+    TellErrors(now, false)
 
     -- A Dead Hero Sees Nothing
     if scene == nil then
@@ -947,5 +1007,18 @@ function journal.Update()
     -- All Of The Time Before The Match Begins Has The Same Number
     if HoN.GetMatchTime() > 0 and heroActor ~= nil then
         TakePicture(hero, scene, heroActor)
+    end
+end
+
+-- Whatever Fails In The Journal, The Bot Decides What It Would Have Decided Without It
+for _, name in ipairs { 'Note', 'EndDecisions', 'NotePlan', 'NotePlace', 'NoteHealth', 'NoteWay', 'Tell', 'Update' } do
+    local Do = journal[name]
+
+    journal[name] = function(...)
+        local succeeded, message = pcall(Do, ...)
+
+        if not succeeded then
+            object.brain.NoteError('journal', message)
+        end
     end
 end

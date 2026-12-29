@@ -35,12 +35,48 @@ local lastWayHome
 local buyingInterval = 500
 local nextBuyingTime = 0
 
+-- A Hero With Less Than This Share Of Its Health Goes Home In A Frame In Which Nobody Can Tell Whether That Is Best
+local hurtShare = 0.35
+
+-- Whether The Hero Went Home In The Last Frame
+local isGoingHome = false
+
+-- Which Modules Have Made A Mistake In This Frame
+local failed = {}
+
 local loggedErrors = {}
 
 brain.startingItems = { 'Item_RunesOfTheBlight', 'Item_HealthPotion', 'Item_MinorTotem' }
 
 -- The Combat Events Of This Frame
 brain.events = {}
+
+-- The Next Swings Of The Hero, Of Which There Is None As Long As Nobody Has Planned Any
+brain.plan = {}
+
+-- Takes In A Mistake That A Module Has Made, Of Which Each Different One Is Logged Once, While The Journal Counts Them
+function brain.NoteError(name, message)
+    message = tostring(message)
+    failed[name] = true
+
+    if not loggedErrors[message] then
+        loggedErrors[message] = true
+        Echo('Brain Error: ' .. message .. ' (' .. object:GetName() .. ')')
+    end
+
+    object.journal.NoteError(name, message)
+end
+
+-- Has A Module Do Something, And Returns What It Answers, Or Nothing If It Makes A Mistake, Which Stops None Of The Other Modules
+local function Ask(name, Do, ...)
+    local succeeded, answer = pcall(Do, ...)
+
+    if succeeded then
+        return answer
+    end
+
+    brain.NoteError(name, answer)
+end
 
 local function LearnAbility(hero)
     if hero:GetAbilityPointsAvailable() == 0 then
@@ -92,6 +128,29 @@ local function Walk(hero, destination)
     end
 end
 
+-- Returns Where The Hero Goes On Its Way Home, Or Nothing If It Does Not Go Home; If "health.lua" Has Failed, A Hero That Is Hurt Goes Straight To Its Well
+local function FindWayHome(hero)
+    if not failed.health then
+        isGoingHome = object.health.IsGoingHome()
+    else
+        isGoingHome = hero:GetHealth() < hero:GetMaxHealth() * (isGoingHome and object.health.healthyShare or hurtShare)
+    end
+
+    if not isGoingHome then
+        return nil
+    end
+
+    local wayHome = not failed.health and Ask('health', object.health.GetWayHome) or nil
+
+    if wayHome ~= nil then
+        return wayHome
+    end
+
+    local well = Ask('health', object.health.GetWell)
+
+    return well and well.position or nil
+end
+
 -----------------------------------------------------------------------------
 -- The Parts Of A Frame, In Each Of Which The Modules Have Their Say
 -----------------------------------------------------------------------------
@@ -104,11 +163,11 @@ end
 -- Takes In What The Bot Can See
 function brain.Observe()
     brain.heroUnit = object:GetHeroUnit()
-    object.forecast.Update()
-    object.knowledge.Update()
-    object.health.Update()
-    object.danger.Update()
-    object.positioning.Update()
+    Ask('forecast', object.forecast.Update)
+    Ask('knowledge', object.knowledge.Update)
+    Ask('health', object.health.Update)
+    Ask('danger', object.danger.Update)
+    Ask('positioning', object.positioning.Update)
     object.journal.Update()
 end
 
@@ -120,9 +179,17 @@ function brain.Plan()
     -- There Is No Lane Before The Team Brain Has Thought For The First Time, Nor On A Map Without Lanes; The Hero Then Stays Where It Is
     brain.lane = brain.heroUnit ~= nil and lanes[brain.heroUnit:GetUniqueID()] or nil
     object.journal.Note('lane', brain.lane)
-    brain.plan = object.farming.Plan()
-    brain.destination = object.positioning.GetPlace()
-    object.health.Decide()
+    brain.plan = Ask('farming', object.farming.Plan) or {}
+    brain.destination = not failed.positioning and Ask('positioning', object.positioning.GetPlace) or nil
+
+    -- Whatever Has Failed, The Hero Still Walks To Its Lane
+    if brain.destination == nil and next(failed) ~= nil and brain.lane ~= nil then
+        brain.destination = Ask('map', object.map.GetCreepMeeting, brain.lane)
+    end
+
+    if not failed.health then
+        Ask('health', object.health.Decide)
+    end
 end
 
 -- Gives The Orders
@@ -133,44 +200,37 @@ function brain.Act()
         return
     end
 
-    LearnAbility(hero)
-    BuyStartingItems(hero)
+    Ask('brain', LearnAbility, hero)
+    Ask('brain', BuyStartingItems, hero)
 
-    local wayHome = object.health.IsGoingHome() and object.health.GetWayHome() or nil
+    local wayHome = FindWayHome(hero)
 
     -- A Hero That Is Chased Must Not Go On In The Old Direction For A While
     if wayHome ~= lastWayHome then
         lastWayHome, nextWalkingTime = wayHome, 0
     end
 
-    if wayHome ~= nil then
-        Walk(hero, wayHome)
-    elseif not object.farming.Act(brain.plan) and not object.health.UseItem() then
-        Walk(hero, brain.destination)
+    local isBusy = wayHome == nil and not failed.farming and Ask('farming', object.farming.Act, brain.plan)
+
+    if wayHome == nil and not isBusy and not failed.health then
+        isBusy = Ask('health', object.health.UseItem)
+    end
+
+    if not isBusy then
+        Walk(hero, wayHome or brain.destination)
     end
 end
 
--- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame, And Each Different One Is Logged Once
-local function Run(part, ...)
-    local succeeded, message = pcall(brain[part], ...)
-
-    if succeeded then
-        return
-    end
-
-    message = tostring(message)
-
-    if not loggedErrors[message] then
-        loggedErrors[message] = true
-        Echo('Brain Error: ' .. message .. ' (' .. object:GetName() .. ')')
-    end
-end
-
+-- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame
 function object:onthink(variables)
-    Run('TakeLevel', variables)
-    Run('Observe')
-    Run('Plan')
-    Run('Act')
+    if next(failed) ~= nil then
+        failed = {}
+    end
+
+    Ask('brain', brain.TakeLevel, variables)
+    Ask('brain', brain.Observe)
+    Ask('brain', brain.Plan)
+    Ask('brain', brain.Act)
 
     if #brain.events > 0 then
         brain.events = {}

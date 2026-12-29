@@ -90,6 +90,21 @@ local function Replace(owner, field, value)
     owner[field] = value
 end
 
+-- Keeps The Mistakes Of The Brain That A Check Makes On Purpose, By The Words "made for this check", Out Of The Log Of The Match Server Until The Check Is Over, And Returns The List Into Which They Go Instead
+local function CatchErrors()
+    local echo, logged = Echo, {}
+
+    Replace(_G, 'Echo', function(text)
+        if text:find('made for this check', 1, true) then
+            table.insert(logged, text)
+        else
+            echo(text)
+        end
+    end)
+
+    return logged
+end
+
 -- Gives A Setting Of The Match Server Another Value Until The Check Is Over, Whether Or Not It Passes
 local function ReplaceSetting(name, value)
     local setting = Cvar.GetCvar(name)
@@ -417,6 +432,7 @@ object.checking = {
     WaitFor = WaitFor,
     WaitForLook = WaitForLook,
     Replace = Replace,
+    CatchErrors = CatchErrors,
     ReplaceSetting = ReplaceSetting,
     ReplaceHealth = ReplaceHealth,
     ReplaceHero = ReplaceHero,

@@ -64,6 +64,11 @@ Creeps That The Bots Had Planned For And Did Not Get: 7
         Taken By: other creeps (once)
         What They Had Decided Before: taking this creep next (once)
         When: Glacius (Legion) At 1:18
+Failures Of The Brain Itself: 201
+    200: in the part "farming": "farming.lua 656 attempt to index field unit a nil value"
+        When: Magmus (Hellbourne) At 1:48, 1:58
+    1: in the part "journal": "journal.lua 300 attempt to call a nil value"
+        When: Magmus (Hellbourne) At 1:49
 Other Mistakes: 1
     1: stumble
         What They Had Decided Before: something that this tool does not know (once)

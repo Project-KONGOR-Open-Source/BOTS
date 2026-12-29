@@ -48,3 +48,7 @@ DECISION time:100000 player:0 hero:"Hero_Frosty" health healthy weighed:no healt
 DECISION time:105200 player:0 hero:"Hero_Frosty" health home expected:100 worth:200 health:100/600
 DECISION time:106100 player:0 hero:"Hero_Frosty" hindered frozen held:900
 DECISION time:106100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
+DECISION time:108000 player:1 hero:"Hero_Magmar" mistake error#farming count:1 problem:farming.lua_656_attempt_to_index_field_unit_a_nil_value
+DECISION time:109000 player:1 hero:"Hero_Magmar" place best reasons:failed
+DECISION time:109000 player:1 hero:"Hero_Magmar" mistake error#journal count:1 problem:journal.lua_300_attempt_to_call_a_nil_value
+DECISION time:118000 player:1 hero:"Hero_Magmar" mistake error#farming count:199 problem:farming.lua_656_attempt_to_index_field_unit_a_nil_value

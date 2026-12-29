@@ -16,7 +16,7 @@ local healthWorth = 400
 health.secondWorth = 8
 
 -- A Hero At Home Is Healthy With This Share Of Its Health
-local healthyShare = 0.95
+health.healthyShare = 0.95
 
 -- How Much Longer Than A Straight Walk The Way To A Tree Can Take, As A Share Of It
 local longestTrip = 2
@@ -598,7 +598,7 @@ function health.Decide()
     elseif object.positioning.IsDeadly() and health.GetWell() then
         isFleeing = isFleeing or not isGoingHome
         choice, isGoingHome = nil, true
-    elseif current >= maximum * healthyShare then
+    elseif current >= maximum * health.healthyShare then
         choice, isGoingHome = nil, false
     elseif now >= nextUsingTime then
         pending = GetPendingHealth()

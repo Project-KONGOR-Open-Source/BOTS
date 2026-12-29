@@ -56,3 +56,7 @@
 1:45  Glacius (Legion) is frozen for 0.80 seconds, until it dies.
 1:46  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
 1:46  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus. It decided to go home 0.80 seconds before its death. It was frozen for the last 0.80 seconds.
+1:48  Magmus (Hellbourne) makes a mistake in the part "farming" of its own script: "farming.lua 656 attempt to index field unit a nil value".
+1:49  Magmus (Hellbourne) writes "place best", and has failed to put its reasons together.
+1:49  Magmus (Hellbourne) makes a mistake in the part "journal" of its own script: "journal.lua 300 attempt to call a nil value".
+1:58  Magmus (Hellbourne) makes 199 mistakes in the part "farming" of its own script: "farming.lua 656 attempt to index field unit a nil value".

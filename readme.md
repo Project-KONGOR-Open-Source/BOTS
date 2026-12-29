@@ -307,6 +307,7 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `held:<time>`: for how long it had held its choice by the time of the line
   - `changes:<count>`: how many choices came just before this one, and are told by no line
   - `within:<time>`: in how much time they came
+  - `reasons:failed`: instead of the reasons, if the bot has failed to put them together, about which it also writes a line about `mistake error`
 - **`creep`** is what the bot does with the creeps: `take#<unit>` or `prepare#<unit>` with its next hit, `none` if it wants none of them, `unable` if it cannot attack, or `home` if it leaves them alone to go home.
   - `creeps:<type>,<health>,<maximum>,<worth>,<loss>,<landing>;…`: the creeps that it means to hit, in their order, and then the best ones that it leaves out, with their health now and at most, what they bring, what they can cost, and in how much time the hit lands. The last value is `flying` for a creep that a shot is on its way to, and missing for one that the bot leaves out.
   - `rival:<time>`: in how much time an enemy hero could take the first creep, if one could
@@ -364,6 +365,9 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `missing:<distance>`: how far the hero still had to walk, if it had to
   - `hits:<count>`: how often it had hit the creep before, if it had
   - `errors:<delay>,<damage>,<worth>`: as for `creep`
+- **`mistake error#<part>`** is a mistake in the script of the bot itself, by the file of the brain in which it was noticed, without its ending. The bot writes the first one at once, and then now and then how many more there were, and when its hero dies. The log of the match server has each different one in full, behind the words `Brain Error`.
+  - `count:<count>`: how many there were since the last line about the same part
+  - `problem:<text>`: what was wrong with the first of them, with underscores for spaces
 - **`mistake death`** is the death of the hero.
   - `hurt:<type>,<damage>;…`: who has hurt it how much since the last picture, if anybody has
 - **`pictures`** are the last seconds before a mistake, one picture for each second, the newest first, with a slash in front of each. Those that do not fit into a line go on in the next one.
@@ -382,7 +386,7 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `distance:<distance>`: how far the two places are from each other, if the bot has chosen one both times
   - `health:<choice>;<choice>`: what it does for its health
   - `missing:<type>;…`: which units could not be put on the map, if any
-- **Behind the reasons of a decision**, if it has any, and behind a mistake, except for most of the lost creeps. Lines about `hindered`, `pictures`, and `scene` have none of these:
+- **Behind the reasons of a decision**, if it has any, and behind a mistake, except for most of the lost creeps, and for `mistake error`. Lines about `hindered`, `pictures`, and `scene` have none of these:
   - `health:<current>/<maximum>`: the health of the hero
   - `enemies:<type>,<distance>,<health>,<age>;…`: the enemy heroes that the bot sees or remembers, if any, with how far away they are, their health, and how long ago each was seen, if it is not seen now
 - **`DECISION_CUT`** stands in front of a line instead of `DECISION` if the line was too long for the log, so that its end is missing.

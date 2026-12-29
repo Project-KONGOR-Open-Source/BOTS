@@ -4,7 +4,7 @@ local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
 local Expect, WaitFor, Replace, ReplaceSetting, ReplaceHealth, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ReplaceHealth, checking.ClearMap, checking.ResetHeroes
-local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
+local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, ReloadScripts, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.ReloadScripts, checking.arena
 
 local east, north = Vector3.Create(1, 0), Vector3.Create(0, 1)
 
@@ -1354,6 +1354,80 @@ function checks.Every_Way_Home_Is_Told_With_What_It_Can_Cost()
         return hero:GetPosition()
     end)
     Expect('what a way home costs that was not weighed', GetValue(SetOut(), 'cost'), 'unknown')
+end
+
+-- Sends A Bot To The Arena That Has Told Of No Mistake Yet, And Returns It With Its Hero And The Number By Which "Testing" Knows That, And The List Of The Mistakes That The Check Makes
+local function BeginWithoutMistakes()
+    ReloadScripts()
+
+    local player = GetBots(object:GetTeam())[1]
+    local hero, heroID = SendToArena(player)
+
+    return player, hero, heroID, checking.CatchErrors()
+end
+
+function checks.Reasons_That_Cannot_Be_Told_Fail_Once()
+    local player, hero, heroID, logged = BeginWithoutMistakes()
+    local Note, failCount = player.journal.Note, 0
+
+    Replace(player.journal, 'Note', function(subject, choice, GetReasons, ...)
+        return Note(subject, choice, subject == 'health' and function()
+            failCount = failCount + 1
+            error('a mistake in the reasons made for this check')
+        end or GetReasons, ...)
+    end)
+
+    local Read = FollowLog(player)
+
+    PutBeforeHome(heroID)
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
+    WaitFor('the hero to go home', 5, function() return player.health.IsGoingHome() end)
+
+    for _ = 1, 20 do
+        coroutine.yield()
+    end
+
+    Expect('what is told about the health of the hero', table.concat(Read('health'), ' and '), 'health home reasons:failed')
+    Expect('how often the reasons were asked for', failCount, 1)
+    Expect('how often the mistake was logged', #logged, 1)
+
+    local mistakes = Read('mistake')
+
+    Expect('how many mistakes are told', #mistakes, 1)
+    Expect('which one', mistakes[1]:match('^mistake (%S+ count:%d+) problem:%S*a_mistake_in_the_reasons_made_for_this_check$'), 'error#journal count:1')
+end
+
+function checks.Mistakes_Of_A_Module_Are_Counted()
+    local player, _, heroID, logged = BeginWithoutMistakes()
+    local Plan, isFailing, failCount = player.farming.Plan, true, 0
+
+    local Read = FollowLog(player)
+
+    Replace(player.farming, 'Plan', function()
+        if isFailing then
+            failCount = failCount + 1
+            error('a mistake made for this check')
+        end
+
+        return Plan()
+    end)
+
+    for _ = 1, 30 do
+        coroutine.yield()
+    end
+
+    Expect('how often the mistake was logged', #logged, 1)
+    Expect('what is told while it goes on', #Read('mistake'), 1)
+    Expect('how it begins', Read('mistake')[1]:match('^mistake (%S+ count:%d+)'), 'error#farming count:1')
+
+    isFailing = false
+    Testing.Kill(heroID)
+    WaitFor('the bot to tell of the death', 5, function() return #Read('mistake death') == 1 end)
+
+    local mistakes = Read('mistake')
+
+    Expect('how many mistakes are told by then', #mistakes, 3)
+    Expect('how many more there were', mistakes[2]:match('^mistake (%S+ count:%d+)'), 'error#farming count:' .. failCount - 1)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
