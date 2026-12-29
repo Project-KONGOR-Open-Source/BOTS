@@ -24,8 +24,8 @@ local directionCount = 8
 
 local list
 
--- The Camp Of Each Creep Of The Jungle, By Its Unique ID
-local campOfCreep = {}
+-- The "unit" And The "camp" Of Each Creep Of The Jungle, By Its Unique ID
+local homes = {}
 
 local nextFillTime = 0
 local lookingPlace = 0
@@ -245,7 +245,8 @@ end
 local function Describe(unit, former, hero, heroCount, time)
     local creep = clearing.DescribeCreep(unit, hero, heroCount)
 
-    creep.seenTime = time
+    -- What A Creep Gets Back Once Nobody Sees It Any More Is Counted From Here
+    creep.seenTime, creep.seenHealth = time, creep.health
 
     -- A Creep That Attacks Somebody May Be Far From Its Place
     if former == nil or creep.x == former.x and creep.y == former.y and unit:GetAttackTarget() == nil then
@@ -257,6 +258,39 @@ local function Describe(unit, former, hero, heroCount, time)
     creep.fillCount = former ~= nil and former.fillCount or nil
 
     return creep
+end
+
+-- Has A Creep That Nobody Sees Get Back Its Health And Go Home, As Any Player Would Expect, And Returns Whether That Makes Another Fight
+local function PassTime(creep, camp, time)
+    local passedTime, hasChanged = time - creep.seenTime, false
+
+    creep.health = min(creep.maximumHealth, creep.seenHealth + passedTime / 1000 * creep.healthRegen)
+
+    if creep.health - creep.notedHealth > healthTolerance * creep.maximumHealth or creep.health == creep.maximumHealth and creep.notedHealth < creep.health then
+        creep.notedHealth, hasChanged = creep.health, true
+    end
+
+    -- It Follows Nobody For Longer Than This
+    if (creep.x ~= creep.homeX or creep.y ~= creep.homeY) and passedTime >= (camp.chaseTime or 0) then
+        creep.x, creep.y, hasChanged = creep.homeX, creep.homeY, true
+    end
+
+    return hasChanged
+end
+
+-- Gives These Creeps What Their Abilities Do As Soon As That Has Been Read, And Returns Whether It Has Changed
+local function RenewTalents(creeps)
+    local hasChanged = false
+
+    for _, creep in ipairs(creeps) do
+        local talents = clearing.GetTalents(creep.kind)
+
+        if creep.talents ~= talents then
+            creep.talents, hasChanged = talents, true
+        end
+    end
+
+    return hasChanged
 end
 
 local function LookAtCamp(camp)
@@ -289,15 +323,16 @@ local function LookAtCamp(camp)
             -- The Team Sees That It Is Dead, That It Belongs To A Player Now, Or That It Is Neither Where It Was Nor Where It Belongs; A Creep That Dies Out Of Sight Is Not Valid Any More, Which No Player Would Know
             hasChanged = true
         else
+            hasChanged = PassTime(creep, camp, time) or RenewTalents { creep } or hasChanged
             table.insert(creeps, creep)
         end
     end
 
     for uniqueID, unit in pairs(HoN.GetUnitsInRadius(camp.position, camp.radius, units + alive)) do
         if not known[unit] and unit:GetTeam() == HoN.GetNeutralTeam() and unit:GetOwnerPlayerID() == nil and unit:GetCanAttack() and unit:GetHealth() ~= nil then
-            campOfCreep[uniqueID] = campOfCreep[uniqueID] or FindCamp(unit:GetPosition())
+            homes[uniqueID] = homes[uniqueID] or { unit = unit, camp = FindCamp(unit:GetPosition()) }
 
-            if campOfCreep[uniqueID] == camp then
+            if homes[uniqueID].camp == camp then
                 local creep = Describe(unit, nil, hero, heroCount, time)
 
                 creep.fillCount, creep.notedHealth = camp.fillCount, creep.health
@@ -323,7 +358,18 @@ local function LookAtCamp(camp)
         camp.seenTime = time
     end
 
-    if hasChanged then
+    local haveGroupsChanged = false
+
+    for _, group in ipairs(camp.groups) do
+        haveGroupsChanged = RenewTalents(group) or haveGroupsChanged
+    end
+
+    if haveGroupsChanged then
+        -- Whoever Holds The Former List Notices That There Is Another One
+        camp.groups = { unpack(camp.groups) }
+    end
+
+    if hasChanged or haveGroupsChanged and camp.isGuessed then
         camp.version = camp.version + 1
     end
 
@@ -339,6 +385,13 @@ local function Refill()
     end
 
     nextFillTime = huge
+
+    -- Nobody Asks For Creeps Again That Are Gone
+    for uniqueID, home in pairs(homes) do
+        if not home.unit:IsValid() then
+            homes[uniqueID] = nil
+        end
+    end
 
     for index, present in ipairs(HoN.GetNeutralCamps()) do
         local camp = list[index]

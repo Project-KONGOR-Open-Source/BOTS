@@ -256,6 +256,129 @@ function checks.Camp_Is_Known_As_It_Was_Last_Seen()
     Expect('how many groups there are in an empty camp', camp.stacks, 0)
 end
 
+-- Returns The Number By Which "Testing" Knows A Creep Of The Jungle That The Team Sees
+local function FindCreepID(creep)
+    local position = creep.unit:GetPosition()
+
+    for _, creepID in ipairs(GetCreepIDs()) do
+        local creepPosition = Testing.GetEntityInfo(creepID).position
+
+        if Vector3.Distance2D(Vector3.Create(creepPosition.x, creepPosition.y), position) < 1 then
+            return creepID
+        end
+    end
+end
+
+function checks.Creep_Out_Of_Sight_Gets_Its_Health_Back_And_Goes_Home()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp = found.camp
+
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    -- As If Somebody Had Drawn It Away And Hurt It
+    local creep = camp.creeps[1]
+    local creepID, unit = FindCreepID(creep), creep.unit
+    local homeX, homeY = creep.homeX, creep.homeY
+    local outside = camp.position + (found.place - camp.position) * (1.2 * camp.radius / lookingDistance)
+
+    Testing.DamageEntity(creepID, 0.9 * creep.maximumHealth)
+    Testing.SetPosition(creepID, outside.x, outside.y)
+    WaitFor('the team to notice both', 5, function()
+        creep = camp.creeps[1]
+
+        return creep.unit == unit and creep.health < 0.5 * creep.maximumHealth and creep.x ~= homeX
+    end)
+    PutAt(object, arena)
+    WaitFor('the creep to be out of sight', 5, function() return unit:GetHealth() == nil end)
+
+    -- The Team Can Have Looked At It Again On The Way
+    creep = camp.creeps[1]
+
+    -- As If Its Kind Healed Faster, Which Takes Minutes Otherwise
+    local version, seenHealth = camp.version, creep.health
+
+    creep.healthRegen = 0.1 * creep.maximumHealth
+    WaitFor('half of its health to come back', 10, function() return creep.health > seenHealth + 0.4 * creep.maximumHealth end)
+    Expect('whether that makes another fight', camp.version > version, true)
+    WaitFor('all of its health to come back', 10, function() return creep.health == creep.maximumHealth end)
+    WaitFor('the creep to go home', 30, function() return creep.x == creep.homeX and creep.y == creep.homeY end)
+    Expect('where the creep belongs', creep.homeX == homeX and creep.homeY == homeY, true)
+end
+
+function checks.Health_Of_A_Creep_Out_Of_Sight_Is_What_It_Really_Has()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp = found.camp
+
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    local creepID, unit = FindCreepID(camp.creeps[1]), camp.creeps[1].unit
+
+    Testing.DamageEntity(creepID, 0.5 * camp.creeps[1].maximumHealth)
+    WaitForLooks()
+
+    local creep = camp.creeps[1]
+    local seenHealth, seenTime = creep.health, HoN.GetGameTime()
+
+    PutAt(object, arena)
+    WaitFor('the creep to be out of sight', 5, function() return unit:GetHealth() == nil end)
+    WaitFor('some time to pass', 20, function() return HoN.GetGameTime() >= seenTime + 15000 end)
+
+    local trueHealth = Testing.GetEntityInfo(creepID).health.health
+
+    Expect('whether the creep has got back anything', trueHealth > seenHealth, true)
+    -- The Team Looks At Each Camp Once In A While
+    ExpectNear('the health of the creep', creep.health, trueHealth, 2 * creep.healthRegen + 1)
+end
+
+function checks.Creeps_Out_Of_Sight_Get_What_Has_Been_Read_About_Their_Kind_Since()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp = found.camp
+
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    local unit = camp.creeps[1].unit
+
+    PutAt(object, arena)
+    WaitFor('the creeps to be out of sight', 5, function() return unit:GetHealth() == nil end)
+    WaitForLooks()
+
+    -- As If The Abilities Of All Kinds Had Been Read Only Now
+    local version, talents = camp.version, { criticalFactor = 2, auras = {} }
+
+    Replace(HoN.GetTeamBotBrain().clearing, 'GetTalents', function() return talents end)
+    WaitForLooks()
+
+    for _, creep in ipairs(camp.creeps) do
+        Expect('whether the team knows what a ' .. creep.kind .. ' does', creep.talents == talents, true)
+    end
+
+    for _, group in ipairs(camp.groups) do
+        for _, creep in ipairs(group) do
+            Expect('whether the team expects that of the next ' .. creep.kind, creep.talents == talents, true)
+        end
+    end
+
+    Expect('whether that makes another fight', camp.version > version, true)
+end
+
 function checks.Nearest_Lane_Of_Each_Camp_Is_Known()
     WaitFor('the match to begin', 180, function() return HoN.GetMatchTime() > 0 end)
 
