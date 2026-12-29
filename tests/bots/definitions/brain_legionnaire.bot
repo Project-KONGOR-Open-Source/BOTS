@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainLegionnaireBot"
+    heroname="Hero_Legionnaire"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainLegionnaireBot"
+    precachepath="/heroes/legionnaire/"
+    unlisted="true"
+/>

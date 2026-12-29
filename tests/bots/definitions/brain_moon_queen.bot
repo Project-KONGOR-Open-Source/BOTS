@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainMoonQueenBot"
+    heroname="Hero_Krixi"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainMoonQueenBot"
+    precachepath="/heroes/krixi/"
+    unlisted="true"
+/>

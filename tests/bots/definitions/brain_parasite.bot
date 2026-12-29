@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainParasiteBot"
+    heroname="Hero_Parasite"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainParasiteBot"
+    precachepath="/heroes/parasite/"
+    unlisted="true"
+/>

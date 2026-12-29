@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainSwiftbladeBot"
+    heroname="Hero_Hiro"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainSwiftbladeBot"
+    precachepath="/heroes/hiro/"
+    unlisted="true"
+/>
