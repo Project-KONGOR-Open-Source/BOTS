@@ -1004,7 +1004,8 @@ function checks.Weaker_Bot_Errs_In_Another_Way_After_A_Creep()
 
     Expect('the error on the way to another place', GoTo(arena), first)
 
-    local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Ranged', arena + east * 400)
+    -- Anywhere Else, It Could Stand Out Of The Sight Of A Hero That Waits On The Other Side Of The Meeting
+    local creep, creepID = SpawnCreep(GetEnemyTeam(), 'Ranged', meeting)
 
     Testing.Stun(creepID, 60000)
     LowerHealth(creep, creepID, 20)
