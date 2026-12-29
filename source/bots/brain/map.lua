@@ -386,11 +386,12 @@ local function GuessEnemyWalkedDistance(lane, own, untilNextWave)
         walkedDistance = walkedDistance + waveDistance
     end
 
-    -- Creeps That Were Held Up By A Fight Walk On From Where They Were Last Seen
+    -- Creeps That Were Held Up By A Fight Walk On From Where They Were Last Seen, Unless The Foremost One Was Seen To Die
     if lane.lastEnemyWalkedDistance ~= nil then
         local lastWalkedDistance = lane.lastEnemyWalkedDistance + creepSpeed * (HoN.GetGameTime() - lane.lastEnemyTime) / 1000
+        local front = lane.enemyFrontCreep.unit
 
-        if CanHaveWalked(lastWalkedDistance) then
+        if not (front:IsValid() and front:IsAlive() == false) and CanHaveWalked(lastWalkedDistance) then
             walkedDistance = math.max(walkedDistance, lastWalkedDistance)
         else
             lane.lastEnemyWalkedDistance = nil

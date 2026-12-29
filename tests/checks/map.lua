@@ -449,6 +449,43 @@ function checks.Creep_Lost_From_Sight_Is_Not_Forgotten()
     ExpectWithin('how far off the forecast is', math.abs(map.GetLaneDistance(lane, map.GetCreepMeeting(lane)) - length * (0.65 + 0.3) / 2), tolerance)
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
+function checks.Creep_That_Was_Seen_To_Die_Is_Not_Met()
+    local map = object.map
+    local lane = 'middle'
+    local length = map.GetLaneDistance(lane, GetBots(GetEnemyTeam())[1].map.GetLanePosition(lane, 0))
+    local own, enemy = map.GetLanePosition(lane, length * 0.5 - 200), map.GetLanePosition(lane, length * 0.5 + 200)
+    local meetings = {}
+
+    ResetHeroes()
+    WaitFor('the match to be old enough', 180, function() return HoN.GetMatchTime() > HoN.GetCreepWaveSpawnInterval() * 2 end)
+    WaitFor('the next wave to be near', 60, function() return HoN.GetTimeUntilCreepWaveSpawn() < 1 end)
+    Testing.KillCreeps()
+
+    -- The Next Wave Stays Where It Is
+    Replace(HoN, 'GetTimeUntilCreepWaveSpawn', function() return HoN.GetCreepWaveSpawnInterval() / 1000 - 3 end)
+
+    local ownID = Testing.SpawnUnit('Creep_LegionMelee', -1, object:GetTeam(), own.x, own.y)
+    local enemyID = Testing.SpawnUnit('Creep_HellbourneMelee', -1, GetEnemyTeam(), enemy.x, enemy.y)
+
+    Testing.OrderHold(ownID)
+    Testing.OrderHold(enemyID)
+    WaitForNextLook()
+    WaitForNextLook()
+    ExpectWithin('how far from the two creeps they meet', math.abs(map.GetLaneDistance(lane, map.GetCreepMeeting(lane)) - length * 0.5), tolerance)
+    Testing.Kill(enemyID)
+
+    for index = 1, 12 do
+        WaitForNextLook()
+        meetings[index] = map.GetLaneDistance(lane, map.GetCreepMeeting(lane))
+    end
+
+    ExpectNoEnemyCreepInSight(lane)
+    Expect('whether the own creep meets the next wave farther away', meetings[12] > length * 0.5 + 2 * tolerance, true)
+    ExpectWithin('how far from there the meeting is right after the death', math.abs(meetings[1] - meetings[12]), tolerance)
+    Testing.Delete(ownID)
+end
+
 -- Match: map:riftwars mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4|BrainPredatorBot@3|BrainMagmusBot@2|BrainWitchSlayerBot@1 bots2:BrainGlaciusBot@5
 function checks.Unseen_Creeps_Are_Met_Where_Forecast()
     local map = object.map
