@@ -252,11 +252,13 @@ A scene can become a check. Choose one that the brain decides in the same way ev
 
 ### Having The Bots Tell Something New
 
-1. Call `object.journal.Note(subject, choice, GetReasons)` in the brain where something is decided, or `object.journal.Tell(what, GetDetails)` where something has gone otherwise than planned. The call has to stand on a line of its own. The function that you give it returns the fields of the line as one text, and gets whatever stands behind it in the call.
+1. Call `object.journal.Note(subject, choice, GetReasons)` in the brain where something is decided, or `object.journal.Tell(what, GetDetails)` where something has gone otherwise than planned. The call has to stand on a line of its own. Choices that you name yourself have to stand in it, or in a variable that the same function fills before it, because `Test-Bots.ps1` looks for them there. The function that you give it returns the fields of the line as one text, and gets whatever stands behind it in the call.
 2. Describe the line in [the list below](#what-the-lines-of-the-log-hold), with each of its fields.
 3. Name the values of a field that has several in `$valueNames`, in `scripts/Match-Logs.psm1`.
-4. Add the subject to the table `$subjects`, in `scripts/Match-Story.psm1`: how it is told, how long it lasts, what a death or a lost creep is blamed on meanwhile, and what a scene shows of it. For something that has gone otherwise than planned, add the kind of mistake, such as `mistake death`: how it is told, and what a summary counts about it. A lost creep is blamed on a subject only if the brain also writes the word for it into the fields `plan` and `dropped`, which `GetIntention` and `FollowPlan` in `source/bots/brain/journal.lua` choose.
+4. Add the subject to the table `$subjects`, in `scripts/Match-Story.psm1`: how it is told, how long it lasts, what a death or a lost creep is blamed on meanwhile, and what a scene shows of it. If a death can be blamed on it, `Choices` has to name all that the bot can choose. For something that has gone otherwise than planned, add the kind of mistake, such as `mistake death`: how it is told, and what a summary counts about it. A lost creep is blamed on a subject only if the brain also writes the word for it into the fields `plan` and `dropped`, which `GetIntention` and `FollowPlan` in `source/bots/brain/journal.lua` choose.
 5. Add such lines to a log in `tests/bots/explanations/`, and write into the files beside it what the tool has to tell about them.
+
+A new choice about a subject that the bots tell already has to stand in the list as well, and in `Choices`, if the subject has that. `Test-Bots.ps1` reports a choice that is missing there.
 
 The table does not serve the lines of a team's brain yet, so the tool tells those as they stand in the log.
 

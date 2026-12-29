@@ -1,14 +1,29 @@
-Deaths: 4
-    2: while the bot waited for creeps
-        Killed By: heroes (twice)
-        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 2
-        What They Had Decided Before: not to go home (twice)
-        When: Glacius (Legion) At 0:45; Magmus (Hellbourne) At 0:50
+Deaths: 8
+    3: while the bot waited for creeps
+        Killed By: heroes (3 times)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 3
+        What They Had Decided Before: not to go home (3 times)
+        When: Glacius (Legion) At 0:45, 1:16; Magmus (Hellbourne) At 0:50
     1: after a decision about "dance", which this tool does not know
         Killed By: heroes (once)
         Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
         What They Had Decided Before: not to go home (once)
         When: Glacius (Legion) At 0:12
+    1: after the bot had decided to go home, but before it got there, and after the decision "wait" about "creep", which this tool does not know
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: going home with less than a quarter of their health left (once)
+        When: Glacius (Legion) At 1:04
+    1: after the decision "flank" about "place", which this tool does not know
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: not to go home (once)
+        When: Glacius (Legion) At 1:08
+    1: after the decision "guard" about "creep", which this tool does not know, and after the decision "hide" about "health", which this tool does not know
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: something that this tool does not know: "hide" (once)
+        When: Glacius (Legion) At 1:12
     1: while the bot went for a creep, and after a decision about "dance", which this tool does not know
         Killed By: heroes (once)
         Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1

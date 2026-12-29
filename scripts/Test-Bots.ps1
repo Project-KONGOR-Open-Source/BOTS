@@ -258,8 +258,10 @@ function Get-LineProblem {
 }
 
 # Returns Where The Readme Describes The Log Of The Bots Otherwise Than The Brain Writes It, Or Than The Tools Read It
-# What Goes Unnoticed Here Is A Field That Is Written Into The Wrong Line, And A Value That Is Read From The Wrong Field
+# What Goes Unnoticed Here Is A Field That Is Written Into The Wrong Line, A Value That Is Read From The Wrong Field, And A Choice That The Brain Puts Together Somewhere Else Than In The Call Of "Note", Or In The Function Around It
 function Get-LogProblem {
+    $readme = Get-Content -LiteralPath $readmePath -Raw
+    $choicesBySubject = @{}
     $described = @($logDescription.Values | ForEach-Object { $_ })
     $texts = [System.Collections.Generic.List[string]]::new()
 
@@ -281,11 +283,31 @@ function Get-LogProblem {
             }
         }
 
-        foreach ($call in [regex]::Matches($script, '\b(Note|Tell|LogDecision)\(["'']([A-Za-z]+)')) {
+        foreach ($call in [regex]::Matches($script, '\b(Note|Tell|LogDecision)\(["'']([A-Za-z]+)(?:["''], (?<choice>(?:[^,()]|\((?:[^()]|\([^()]*\))*\))+))?')) {
             $subject = "$($call.Groups[1].Value -eq 'Tell' ? 'mistake ' : '')$($call.Groups[2].Value)"
 
             if (-not ($logDescription.Keys -cmatch "^$subject( |$)")) {
                 "$($file.Name): the readme does not describe the lines about ""$subject"", which are written there"
+            }
+
+            if ($call.Groups[1].Value -ne 'Note') {
+                continue
+            }
+
+            $choice = $call.Groups['choice'].Value
+
+            # A Choice That Is Needed Twice Stands In A Variable
+            if ($choice -match '^\w+$') {
+                $choice = [regex]::Matches(($script.Substring(0, $call.Index) -replace '(?s)^.*\bfunction '), "\b$choice = .*") -join ' '
+            }
+
+            # What Something Is Compared With Is No Choice
+            foreach ($word in [regex]::Matches($choice, '(?<![=~]= )(["''])(\w+)#?\1') | ForEach-Object { $_.Groups[2].Value }) {
+                $choicesBySubject[$subject] += @($word)
+
+                if ($readme -cnotmatch "(?m)^- \*\*``$subject``\*\*.*``$word[``#]") {
+                    "$($file.Name): the readme does not describe the choice ""$word"" about ""$subject"", which is written there"
+                }
             }
         }
     }
@@ -294,6 +316,15 @@ function Get-LogProblem {
     foreach ($subject in $logDescription.Keys -cmatch '^[a-z]' -replace '^(?!mistake )(\w+) .*', '$1' | Select-Object -Unique) {
         if (-not $subjects.Contains($subject)) {
             "Match-Story.psm1: the table of the subjects lacks ""$subject"", which the readme describes"
+        }
+    }
+
+    # Otherwise A Death After A New Choice Would Be Blamed On Something Else
+    foreach ($subject in $subjects.Keys | Where-Object { $subjects[$_].Blame }) {
+        $known, $written = @($subjects[$subject].Choices), @($choicesBySubject[$subject]) | ForEach-Object { ($_ | Sort-Object -Unique -CaseSensitive) -join ', ' }
+
+        if ($known -cne $written) {
+            "Match-Story.psm1: the choices about ""$subject"" are ""$known"" in the table of the subjects, and ""$written"" in the brain"
         }
     }
 

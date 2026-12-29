@@ -25,3 +25,12 @@ DECISION time:58000 player:0 hero:"Hero_Frosty" way zigzag cost:45 health:100/60
 DECISION time:60000 player:1 hero:"Hero_Magmar" scene begins
 DECISION time:60100 player:1 hero:"Hero_Magmar" dance swing
 DECISION time:60500 player:1 hero:"Hero_Magmar" scene ends creep:none;none distance:0 health:stay;stay
+DECISION time:64100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
+DECISION time:65000 player:0 hero:"Hero_Frosty" health healthy weighed:no health:600/600
+DECISION time:66000 player:0 hero:"Hero_Frosty" place flank here:50,0 health:600/600
+DECISION time:68100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
+DECISION time:70000 player:0 hero:"Hero_Frosty" health hide expected:100 worth:-20 health:100/600
+DECISION time:71000 player:0 hero:"Hero_Frosty" creep guard#4 creeps:Creep_LegionMelee,300,560,107,0,1000 health:100/600
+DECISION time:72100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
+DECISION time:74000 player:0 hero:"Hero_Frosty" creep none refused:none health:600/600
+DECISION time:76100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600

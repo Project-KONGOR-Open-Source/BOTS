@@ -94,6 +94,7 @@ $teammateHeading = 'Creeps That A Teammate Took Instead'
 # Holds: Returns Whether The Last Decision Before A Time Still Tells Then What The Hero Does; Without This, A Decision Is Over At Once; "$Latest" Has The Last Ones About Other Subjects, But Only About Those With "Holds" Since The Hero Last Died, And In A Scene Only About Those With "Scene"
 # Unrepeated: The Choice That Is Not Worth Telling Again At A Later Time, Although It Holds
 # Ends: Returns When Something Is Over That Ends By Itself, Whatever The Hero Decides
+# Choices: All That The Hero Can Choose, Without What Stands Behind A "#"; A Death After Any Other Choice Is Blamed On That Choice By Its Name, Since "Blame" Does Not Know It; Without This, "Blame" Is Asked About Every Choice
 # Blame: Returns What A Death Is Blamed On When This Was The Last Decision Since The Hero's Death Before It, As A Part Of A Sentence About Many Deaths, Or Nothing; It Can Be Asked Long After The Decision, So One That Can Be Over By Then, Such As A Fight, Has To Compare Its Own Time With "$Time", When The Hero Died
 # BlameRank: Which Blame Counts If Several Speak, The Lowest First, And Those Without This Last
 # Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"; Only The Brain Can Write That Word, In "GetIntention" And "FollowPlan" In "journal.lua"
@@ -104,6 +105,7 @@ $subjects = [ordered] @{
     creep    = @{
         Tell      = { param($Match, $Player, $Decision) (Get-CreepSentence -Match $Match -Player $Player -Decision $Decision | Where-Object { $_ }) -join ' ' }
         Holds     = { $true }
+        Choices   = 'take', 'prepare', 'none', 'unable', 'home'
         Blame     = { param($Decision) $Decision.Choice -match '#' ? 'while the bot went for a creep' : $Decision.Choice -eq 'unable' ? 'while the bot could not attack' : $null }
         BlameRank = 2
         Scene     = 'Compared'
@@ -112,6 +114,7 @@ $subjects = [ordered] @{
     place    = @{
         Tell      = { param($Match, $Player, $Decision) Get-PlaceSentence -Match $Match -Player $Player -Decision $Decision }
         Holds     = { param($Decision, $Time) $Decision.Time -ge $Time - $reasonLifetime }
+        Choices   = 'best', 'back', 'nowhere'
         Blame     = { param($Decision) $Decision.Choice -in 'back', 'nowhere' ? 'while the bot kept away from danger' : $null }
         BlameRank = 3
         Scene     = 'Told'
@@ -122,6 +125,7 @@ $subjects = [ordered] @{
         Holds      = { param($Decision, $Time) $Decision.Time -ge $Time - $reasonLifetime }
         # That A Hero Has Nearly All Of Its Health Gives No Reason For Anything
         Unrepeated = 'healthy'
+        Choices    = 'healthy', 'stay', 'use', 'home', 'flee'
         Blame      = { param($Match, $Player, $Time) $retreatReasons["$((Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $Time).Reason)"] }
         BlameRank  = 1
         Instead    = @{ Word = 'home'; Intention = 'going home'; Sentence = 'It wanted to go home, and left the creeps alone.'; Cause = 'after the bot had decided to go home' }
@@ -211,6 +215,18 @@ function Find-UnknownDecision {
         if ([int] $number -eq $Player.Number -and (Test-UnknownSubject $subject)) {
             Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $subject -Time $Time | Where-Object Time -GE $firstTime
         }
+    }
+}
+
+# Returns The Last Decision Of A Hero About Each Subject Of Which The Table Has The "Choices", If The Hero Has Chosen Something Else, And Has Not Died Since
+function Find-UnknownChoice {
+    param([object] $Match, [object] $Player, [long] $Time)
+
+    $death = Find-LastDeath -Match $Match -Player $Player -Time $Time
+    $deathTime = $death ? $death.Time : -1
+
+    foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Choices }) {
+        Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $name -Time $Time | Where-Object { $_.Time -gt $deathTime -and (Get-ChoiceKind $_.Choice) -cnotin $subjects[$name].Choices }
     }
 }
 
@@ -969,11 +985,12 @@ function Get-DeathCause {
 
     $lastDeath = Find-LastDeath -Match $Match -Player $Player -Time $Time
     $lastDeathTime = $lastDeath ? $lastDeath.Time : -1
+    $unknownChoices = @(Find-UnknownChoice -Match $Match -Player $Player -Time $Time)
 
     $causes = @(
         foreach ($name in $subjects.Keys | Where-Object { $subjects[$_].Blame } | Sort-Object { $subjects[$_].BlameRank ?? [int]::MaxValue } -Stable) {
             $decision = Find-Decision -Match $Match -PlayerNumber $Player.Number -Subject $name -Time $Time
-            $cause = $decision -and $decision.Time -gt $lastDeathTime ? (& $subjects[$name].Blame -Match $Match -Player $Player -Decision $decision -Time $Time) : $null
+            $cause = $decision -and $decision.Time -gt $lastDeathTime -and $decision -notin $unknownChoices ? (& $subjects[$name].Blame -Match $Match -Player $Player -Decision $decision -Time $Time) : $null
 
             if ($cause) {
                 $cause
@@ -981,6 +998,7 @@ function Get-DeathCause {
             }
         }
 
+        $unknownChoices | ForEach-Object { "after the decision ""$(Get-ChoiceKind $_.Choice)"" about ""$($_.Subject)"", which this tool does not know" }
         Find-UnknownDecision -Match $Match -Player $Player -Time $Time | ForEach-Object { "after a decision about ""$($_.Subject)"", which this tool does not know" }
     )
 
@@ -1015,7 +1033,8 @@ function Get-CountedDeath {
 
     $time = Get-MistakeTime -Match $Match -Decision $Decision
     $retreat = Get-Retreat -Match $Match -PlayerNumber $Player.Number -DeathTime $time
-    $before = 'not to go home'
+    $unknownChoice = Find-UnknownChoice -Match $Match -Player $Player -Time $time | Where-Object Subject -EQ 'health'
+    $before = $unknownChoice ? "something that this tool does not know: ""$(Get-ChoiceKind $unknownChoice.Choice)""" : 'not to go home'
 
     if ($retreat) {
         $health = Get-Row -Text $retreat.Start.Text -Name 'health'
