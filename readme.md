@@ -337,6 +337,22 @@ A field has a name, a colon, and its values, of which the list has the names in 
 - **`items`** is what the hero carries, each as `<type>,<charges>` without the charges if it has none, with semicolons in between, or `nothing`.
 - **`heroes`** is always `named`, and tells what players call the heroes of the match.
   - `<type>:"<name>"`: one of them, with a field for each
+- **`ability`** is how the hero uses an ability or an item, by its name in the game's files.
+  - `way:<way>,<off>`: how it is ordered: `unit`, `position`, `line`, `unitAndLine`, `self`, or `toggle`, and `off` if that switches something off
+  - `cost:<mana>`: what it costs in mana
+  - `impact:<time>`: when it meets the first hero, on the clock of the game
+  - `at:<x>,<y>`: the place it is used at, if it is used at one
+  - `angle:<angle>`: the direction of a line that does not begin at the hero, in degrees
+  - `target:<type>`: the unit it is used on, if it is used on one
+  - `hits:<type>,<chance>,<movement>,<damage>,<healing>,<note>;…`: whom it is expected to meet, how likely that is in percent, how that hero is expected to go on, and how much health it then loses or gets back. The last value is `guess` for an enemy that can be a copy of the hero, and `harmed` for one of the own team that the use does more harm than good.
+  - `disabled:<type>,<disable>,<duration>;…`: whom of these it disables, in which way, and for how long, in milliseconds, or 0 if nobody knows, if it disables anybody
+  - `noticed:<answer>`: `yes` if the enemies see the cast from its beginning, otherwise `no`
+  - `goal:<x>,<y>`: where the hero is afterwards, if the use moves it
+  - `summons:yes`: if somebody comes to help
+  - `later:<count>`: how many effects something else has to set off soon afterwards, if any
+  - `unread:<name>;…`: what else the ability does that nobody has read, if anything
+  - `doubts:<kind>,<field>,<reason>;…`: what is not known of its effects, if anything
+  - `state:<state>,<reason>`: how far the use has come: `waiting`, `casting`, `done`, or `failed`, and why it has failed
 - **`mistake creep#<unit>`** is a creep that the bot meant to take, and that somebody else took.
   - `of:<type>`: what kind of creep it was
   - `at:<x>,<y>`: where it died

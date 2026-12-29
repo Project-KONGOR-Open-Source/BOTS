@@ -424,50 +424,26 @@ local function Round(number)
     return tostring(floor(number + 0.5))
 end
 
--- Returns The Names Of A List In A Fixed Order, Without Changing The List Of Somebody Else
-local function List(names)
-    local list = { unpack(names) }
+-- Returns The Texts Of A List In A Fixed Order, Without Changing The List Of Somebody Else; A Blank Would End The Field
+local function List(texts)
+    local list = { unpack(texts) }
 
     table.sort(list)
 
-    return concat(list, ',')
+    return (concat(list, ';'):gsub('%s+', '_'))
 end
 
--- Returns Who Is Met, How Likely, In Percent, And What That Takes From It Or Gives It
+-- Returns Who Is Met, How Likely, In Percent, And What That Takes From It Or Gives It; Values That Are Missing At The End Leave No Commas, And Nobody Is A Guess And Harmed At Once
 local function DescribeHit(hit)
-    local parts = { hit.typeName, Round(hit.chance * 100) .. '%', hit.movement }
-    local disables = {}
+    local values = { hit.typeName, Round(hit.chance * 100), hit.movement, hit.damage > 0 and Round(hit.damage) or '', hit.healing > 0 and Round(hit.healing) or '', hit.isGuess and 'guess' or hit.isHarmed and 'harmed' or '' }
 
-    if hit.damage > 0 then
-        insert(parts, 'damage=' .. Round(hit.damage))
-    end
-
-    if hit.healing > 0 then
-        insert(parts, 'healing=' .. Round(hit.healing))
-    end
-
-    for disable, duration in pairs(hit.disables) do
-        insert(disables, disable .. '=' .. Round(duration))
-    end
-
-    if #disables > 0 then
-        insert(parts, List(disables))
-    end
-
-    if hit.isGuess then
-        insert(parts, 'guess')
-    end
-
-    if hit.isHarmed then
-        insert(parts, 'harmed')
-    end
-
-    return concat(parts, ',')
+    return (concat(values, ','):gsub(',+$', ''))
 end
 
 -- Returns A Use With What It Rests On, And How It Went, As One Line For The Journal
 function casting.Describe(use)
     local parts, hits = { 'way:' .. use.way .. (use.isOff and ',off' or ''), 'cost:' .. Round(use.cost), 'impact:' .. Round(use.impactTime) }, {}
+    local disabled = {}
 
     if use.position ~= nil then
         insert(parts, 'at:' .. Round(use.position.x) .. ',' .. Round(use.position.y))
@@ -483,10 +459,18 @@ function casting.Describe(use)
 
     for _, hit in ipairs(use.hits) do
         insert(hits, DescribeHit(hit))
+
+        for disable, duration in pairs(hit.disables) do
+            insert(disabled, hit.typeName .. ',' .. disable .. ',' .. Round(duration))
+        end
     end
 
     if #hits > 0 then
         insert(parts, 'hits:' .. concat(hits, ';'))
+    end
+
+    if #disabled > 0 then
+        insert(parts, 'disabled:' .. List(disabled))
     end
 
     insert(parts, use.isNoticed and 'noticed:yes' or 'noticed:no')

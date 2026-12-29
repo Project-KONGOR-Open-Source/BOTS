@@ -766,6 +766,24 @@ function checks.Illusion_Is_Not_Taken_For_The_Hero_Once_It_Is_Known()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.A_Use_Is_Written_Down_So_That_The_Tools_Can_Read_It()
+    local function Hit(typeName, chance, movement, damage, healing, disables, isGuess, isHarmed)
+        return { typeName = typeName, chance = chance, movement = movement, damage = damage, healing = healing, disables = disables, isGuess = isGuess, isHarmed = isHarmed }
+    end
+
+    local use = {
+        way = 'unitAndLine', isOff = true, cost = 99.6, impactTime = 12345.4, position = Vector3.Create(100.4, -200.6), direction = Vector3.Create(0, 1), target = {}, making = { targetName = 'Hero_Frosty' }, isNoticed = true,
+        hits = { Hit('Hero_Frosty', 0.874, 'walks', 120.2, 0, { stunned = 1500, silenced = 0 }, true, false), Hit('Hero_Magmar', 1, 'held', 0, 80, {}, false, true), Hit('Hero_Predator', 0.05, 'stands', 0, 0, { stunned = 900 }, false, false) },
+        goal = Vector3.Create(1, 2), summons = true, later = { {}, {} }, unread = { 'second', 'the first' }, doubts = { 'damage,amount,charges', 'stun,condition,again' }, state = 'failed', reason = 'late'
+    }
+
+    Expect('what is written about a use of which there is everything to tell', object.casting.Describe(use), 'way:unitAndLine,off cost:100 impact:12345 at:100,-201 angle:90 target:Hero_Frosty '
+        .. 'hits:Hero_Frosty,87,walks,120,,guess;Hero_Magmar,100,held,,80,harmed;Hero_Predator,5,stands disabled:Hero_Frosty,silenced,0;Hero_Frosty,stunned,1500;Hero_Predator,stunned,900 '
+        .. 'noticed:yes goal:1,2 summons:yes later:2 unread:second;the_first doubts:damage,amount,charges;stun,condition,again state:failed,late')
+    Expect('what is written about a use of which there is little to tell', object.casting.Describe({ way = 'self', cost = 0, impactTime = 1, hits = {}, isNoticed = false, later = {}, unread = {}, doubts = {} }), 'way:self cost:0 impact:1 noticed:no')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
 function checks.A_Guess_Ends_With_The_Last_Copy()
     local own, enemies = Begin('Hero_Frosty')
     local enemy, ability = enemies[1], FindAbility(own, 'Ability_Frosty2')
