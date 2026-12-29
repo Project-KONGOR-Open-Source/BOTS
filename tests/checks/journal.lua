@@ -505,7 +505,7 @@ function checks.Creep_That_Is_Not_Taken_Is_Told_With_The_Reason()
     Expect('the creep that is refused', GetValue(text, 'refused'), 'none')
 
     -- Its Place Costs More Than The Creep Brings
-    Replace(object.positioning, 'GetLoss', function() return 5000 end)
+    Replace(object.danger, 'GetLoss', function() return 5000 end)
 
     text, kind = LookAtCreep(0.7)
 
@@ -956,7 +956,7 @@ end
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     local hero, heroID = SendToArena(object)
-    local attack, farming, forecast, journal, positioning = object.attack, object.farming, object.forecast, object.journal, object.positioning
+    local attack, danger, farming, forecast, journal = object.attack, object.danger, object.farming, object.forecast, object.journal
 
     local GetHealth, healths = forecast.GetHealth, {}
 
@@ -1024,13 +1024,13 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     end), 'strong')
 
     Expect('the reason for a creep at a place that is too dangerous', GiveUp(function()
-        return StandIn(positioning, 'GetLoss', function() return function() return 5000 end end)
+        return StandIn(danger, 'GetLoss', function() return function() return 5000 end end)
     end), 'danger')
 
     Expect('the reason for a creep that a hit takes too seldom', GiveUp(function(creep)
         local worth, damage = object.brain.plan[1].worth, attack.GetDamage(hero, creep)
         -- Every Second Hit Takes The Creep, And Costs More Than Half Of What It Brings
-        local RestoreLoss = StandIn(positioning, 'GetLoss', function() return function() return worth * 0.7 end end)
+        local RestoreLoss = StandIn(danger, 'GetLoss', function() return function() return worth * 0.7 end end)
 
         healths[creep] = function() return damage * 0.5, damage * 20 end
 
@@ -1140,7 +1140,7 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     -- A Creep That Comes Back Into The Plan Has Not Been Given Up
     local creep, creepID = TemptHero(object)
     local Read = FollowLog(object)
-    local Restore = StandIn(positioning, 'GetLoss', function() return function() return 5000 end end)
+    local Restore = StandIn(danger, 'GetLoss', function() return function() return 5000 end end)
 
     WaitFor('the hero to give the creep up', 5, function() return object.brain.plan[1] == nil end)
     Restore()
@@ -1344,7 +1344,7 @@ function checks.Every_Way_Home_Is_Told_With_What_It_Can_Cost()
     Expect('the same way home on the next journey', SetOut():match('^way (%S+)'), 'straight')
 
     -- The Hero Dies On Every Way
-    Replace(object.positioning, 'GetDamageOnWay', function() return hero:GetMaxHealth() * 2, 10 end)
+    Replace(object.danger, 'GetDamageOnWay', function() return hero:GetMaxHealth() * 2, 10 end)
     Expect('what a deadly way home costs', GetValue(SetOut(), 'cost'), 'death')
 
     -- Whoever Is Chased Takes No Way That Leads Back, And Weighs None If All Of Them Do

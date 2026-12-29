@@ -161,7 +161,7 @@ local function GetWorkingTime(effect, duration)
         return 0
     end
 
-    local quietTime = object.positioning.GetQuietTime(duration)
+    local quietTime = object.danger.GetQuietTime(duration)
     local sinceHit = lastHitTime ~= nil and HoN.GetGameTime() - lastHitTime or hitTime
 
     if sinceHit < hitTime then
@@ -203,9 +203,9 @@ local function GetCostOfTree(place, effect, now)
     local walkingTime = Vector3.Distance2D(position, place) / hero:GetMoveSpeed() * 1000
     local arrivalTime = now + walkingTime
     local leavingTime = arrivalTime + effect.usingTime
-    local damage = object.positioning.GetDamageOnWay({ position, place }, now)
-        + object.positioning.GetDamageAt(place.x, place.y, arrivalTime, leavingTime)
-        + object.positioning.GetDamageOnWay({ place, position }, leavingTime)
+    local damage = object.danger.GetDamageOnWay({ position, place }, now)
+        + object.danger.GetDamageAt(place.x, place.y, arrivalTime, leavingTime)
+        + object.danger.GetDamageOnWay({ place, position }, leavingTime)
 
     return health.secondWorth * 2 * walkingTime / 1000 + health.GetCost(damage)
 end
@@ -455,7 +455,7 @@ local function GetCostOfWay(way, now, distance)
     end
 
     local speed = hero:GetMoveSpeed()
-    local damage, average = object.positioning.GetDamageOnWay(judged, now, (length - nextLeft) / speed * 1000)
+    local damage, average = object.danger.GetDamageOnWay(judged, now, (length - nextLeft) / speed * 1000)
 
     return health.secondWorth * (length - distance) / speed + health.GetCost(damage), average
 end
@@ -493,7 +493,7 @@ function health.GetWayHome()
     end
 
     local direction = (well.position - position) / distance
-    local isChased = object.positioning.IsChased()
+    local isChased = object.danger.IsChased()
     local formerPoint, formerCost, formerAverage, leastAverage, bestWalk = wayPoint, nil, nil, nil, nil
 
     -- Two Ways Can Cost Nearly The Same, And The Hero Must Not Turn Around Between Them

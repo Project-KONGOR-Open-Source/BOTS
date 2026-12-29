@@ -5,7 +5,7 @@ local object = getfenv(0).object
 object.farming = {}
 
 local farming = object.farming
-local attack, forecast, levels, positioning = object.attack, object.forecast, object.levels, object.positioning
+local attack, danger, forecast, levels = object.attack, object.danger, object.forecast, object.levels
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, heroes, alive = 0x01, 0x04, 0x20
@@ -330,12 +330,12 @@ end
 
 -- Returns What The Hero Loses Where It Strikes At A Creep, Until It Has Struck
 local function GetLoss(creep)
-    if creep.lookCount ~= positioning.GetLookCount() then
+    if creep.lookCount ~= danger.GetLookCount() then
         local opening = GetOpenings(creep, 0)[1]
         local strikingTime = now + ((opening < stepCount and max(opening, creep.landingStep) or creep.landingStep) - creep.flightSteps) * stepLength
 
-        creep.lookCount = positioning.GetLookCount()
-        creep.loss = positioning.GetLoss(creep.strikingX, creep.strikingY, strikingTime - fighter.actionSteps * stepLength, strikingTime)
+        creep.lookCount = danger.GetLookCount()
+        creep.loss = danger.GetLoss(creep.strikingX, creep.strikingY, strikingTime - fighter.actionSteps * stepLength, strikingTime)
     end
 
     return creep.loss

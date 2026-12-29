@@ -1615,7 +1615,7 @@ function checks.Creep_That_Costs_More_Than_It_Brings_Is_Left_Alone()
     local kills = hero:GetCreepKills()
 
     -- A Danger Whose Reach Begins Between The Hero And The Place From Where It Would Strike
-    Replace(object.positioning, 'GetLoss', function(x) return x > arena.x + 150 and 1000 or 0 end)
+    Replace(object.danger, 'GetLoss', function(x) return x > arena.x + 150 and 1000 or 0 end)
 
     local creeps, entityIDs = SpawnCreeps {
         { team = GetEnemyTeam(), kind = 'Melee', position = arena + east * 1000 }
@@ -1629,7 +1629,7 @@ function checks.Creep_That_Costs_More_Than_It_Brings_Is_Left_Alone()
     end
 
     -- The Hero Strikes From Outside Of This Reach At A Creep Within It
-    Replace(object.positioning, 'GetLoss', function(x) return x > arena.x + 900 and 1000 or 0 end)
+    Replace(object.danger, 'GetLoss', function(x) return x > arena.x + 900 and 1000 or 0 end)
     WaitFor('the death of the creep', 10, function() return IsDead(creeps[1]) end)
     coroutine.yield()
     Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)

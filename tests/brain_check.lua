@@ -174,9 +174,9 @@ end
 
 -- Waits Until A Bot Has Weighed Anew Where Its Hero Is, And Who Could Attack It There
 local function WaitForLook(bot)
-    local lookCount = bot.positioning.GetLookCount()
+    local lookCount = bot.danger.GetLookCount()
 
-    WaitFor(bot:GetName() .. ' to look around', 5, function() return bot.positioning.GetLookCount() > lookCount end)
+    WaitFor(bot:GetName() .. ' to look around', 5, function() return bot.danger.GetLookCount() > lookCount end)
 end
 
 -- Returns The Number By Which "Testing" Knows The Hero Of A Bot

@@ -101,8 +101,8 @@ local function ShowForAMoment(unitID, place, victimID)
     end
 
     for _, bot in ipairs(bots) do
-        updates[bot] = bot.positioning.Update
-        Replace(bot.positioning, 'Update', function() end)
+        updates[bot] = bot.danger.Update
+        Replace(bot.danger, 'Update', function() end)
     end
 
     coroutine.yield()
@@ -122,7 +122,7 @@ local function ShowForAMoment(unitID, place, victimID)
     coroutine.yield()
 
     for _, bot in ipairs(bots) do
-        bot.positioning.Update = updates[bot]
+        bot.danger.Update = updates[bot]
     end
 
     WaitForLook(object)
@@ -168,7 +168,7 @@ function checks.Drinks_A_Potion_When_It_Is_Worth_It()
     local hero, heroID = PutHero(arena, { 'Item_HealthPotion' })
     local quietTime = 0
 
-    Replace(object.positioning, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
+    Replace(object.danger, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
     Replace(object.health, 'IsGoingHome', function() return false end)
 
     -- The Damage In This Check Comes From Nobody, Which The Bot Remembers For A While As A Hit That Can Come Again, So Everything Here Takes Longer Than That
@@ -272,7 +272,7 @@ function checks.Hits_That_Land_Together_Count_As_One()
     local quietTime = 0
 
     Replace(object.brain, 'Act', object.health.UseItem)
-    Replace(object.positioning, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
+    Replace(object.danger, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
     Replace(object.health, 'IsGoingHome', function() return false end)
     object:Order(hero, 'Hold')
     LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
@@ -306,7 +306,7 @@ function checks.Does_Not_Use_An_Item_Again_While_It_Works()
         Replace(object.farming, 'Plan', function() return {} end)
         Replace(object.farming, 'Act', function() return false end)
         Replace(object.health, 'IsGoingHome', function() return false end)
-        Replace(object.positioning, 'GetQuietTime', function(duration) return duration end)
+        Replace(object.danger, 'GetQuietTime', function(duration) return duration end)
         Replace(object.health, 'UseItem', function() return false end)
         LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
 
@@ -604,7 +604,7 @@ function checks.Way_Home_Ends_With_The_Trip()
         Replace(object.positioning, 'IsDeadly', function() return isDeadly end)
         Replace(HoN, 'GetPath', function(from, to) return { from, to } end)
 
-        Replace(object.positioning, 'GetDamageOnWay', function(way)
+        Replace(object.danger, 'GetDamageOnWay', function(way)
             local isDangerous = isBlocked and Vector3.Dot(Vector3.Normalize(way[2] - way[1]), homeward) > 0.9
 
             return isDangerous and math.huge or 0, isDangerous and 100 or 0
@@ -650,10 +650,10 @@ function checks.Does_Not_Run_Away_From_Its_Home()
         -- The Longer The Way, The More The Hero Is Hit, And Once More Unless It Goes Back
         Replace(object.brain, 'Act', function() end)
         Replace(object.positioning, 'IsDeadly', function() return true end)
-        Replace(object.positioning, 'IsChased', function() return case.isChased end)
+        Replace(object.danger, 'IsChased', function() return case.isChased end)
         Replace(HoN, 'GetPath', function(from, to) return { from, to } end)
 
-        Replace(object.positioning, 'GetDamageOnWay', function(way)
+        Replace(object.danger, 'GetDamageOnWay', function(way)
             local damage = Vector3.Dot(Vector3.Normalize(way[2] - way[1]), homeward) > -0.1 and health * case.hitShare or 0
 
             for index = 2, #way do
@@ -686,7 +686,7 @@ function checks.Chased_Hero_Does_Not_Turn_Back()
 
         Replace(object.brain, 'Act', function() end)
         Replace(object.positioning, 'IsDeadly', function() return true end)
-        Replace(object.positioning, 'IsChased', function() return isChased end)
+        Replace(object.danger, 'IsChased', function() return isChased end)
         Replace(HoN, 'GetPath', function(from, to) return { from, to } end)
         object:Order(hero, 'Hold')
         LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
@@ -695,7 +695,7 @@ function checks.Chased_Hero_Does_Not_Turn_Back()
         local homeward = Vector3.Normalize(well - start)
 
         -- At First, The Hero Can Only Get Away If It Goes Back, And Then It Would Die On Every Way
-        Replace(object.positioning, 'GetDamageOnWay', function(way)
+        Replace(object.danger, 'GetDamageOnWay', function(way)
             local isBlocked = Vector3.Distance2D(way[1], start) < 1 and Vector3.Dot(Vector3.Normalize(way[2] - way[1]), homeward) > -0.5
 
             return (isChased or isBlocked) and math.huge or 0, (isChased or isBlocked) and 100 or 0
@@ -738,11 +738,11 @@ function checks.Chased_Hero_Can_Go_Aside()
 
         Replace(object.brain, 'Act', function() end)
         Replace(object.positioning, 'IsDeadly', function() return true end)
-        Replace(object.positioning, 'IsChased', function() return true end)
+        Replace(object.danger, 'IsChased', function() return true end)
         Replace(HoN, 'GetPath', function(from, to) return { from, to } end)
 
         -- The Hero Would Die On Every Way That Leads Nearer To Its Home
-        Replace(object.positioning, 'GetDamageOnWay', function(way)
+        Replace(object.danger, 'GetDamageOnWay', function(way)
             local isBlocked = Vector3.Dot(Vector3.Normalize(way[2] - way[1]), away) < -0.5
 
             return isBlocked and math.huge or 0, isBlocked and 100 or 0
@@ -785,7 +785,7 @@ local function ChaseHero(place, tower, health)
     WaitFor('the creep to chase the hero', 8, function()
         Testing.OrderAttack(creepID, heroID)
 
-        return object.positioning.IsChased()
+        return object.danger.IsChased()
     end)
 
     LowerHealth(hero, heroID, health)
@@ -810,7 +810,7 @@ local function ChaseHero(place, tower, health)
             error(what .. ' has gone under the tower')
         end
 
-        return not object.positioning.IsChased() or Vector3.Distance2D(hero:GetPosition(), wayPoint) < 100
+        return not object.danger.IsChased() or Vector3.Distance2D(hero:GetPosition(), wayPoint) < 100
     end)
 
     Testing.Delete(creepID)
@@ -880,7 +880,7 @@ function checks.Goes_Straight_Home_When_Every_Way_Is_As_Dangerous()
         Replace(object.brain, 'Act', function() end)
         object:Order(hero, 'Hold')
         Replace(object.positioning, 'IsDeadly', function() return true end)
-        Replace(object.positioning, 'GetDamageOnWay', function() return 1, 1 end)
+        Replace(object.danger, 'GetDamageOnWay', function() return 1, 1 end)
         WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
         Expect('how far from its home the way leads from ' .. place.x .. ', ' .. place.y, Vector3.Distance2D(object.health.GetWayHome(), well), 0)
     end
@@ -912,7 +912,7 @@ function checks.Chased_Hero_Goes_Straight_Home_Where_The_Walk_Bends()
     Replace(object.brain, 'Act', function() end)
     object:Order(hero, 'Hold')
     KeepUp()
-    WaitFor('the enemy hero to chase the hero', 8, function() return object.positioning.IsChased() end)
+    WaitFor('the enemy hero to chase the hero', 8, function() return object.danger.IsChased() end)
     Replace(object.positioning, 'IsDeadly', function() return true end)
     object.brain.Act = Act
     WaitFor('the hero to go home', 2, function() return object.health.IsGoingHome() end)
@@ -931,7 +931,7 @@ function checks.Chased_Hero_Goes_Straight_Home_Where_The_Walk_Bends()
         return Vector3.Distance2D(position, well) < Vector3.Distance2D(place, well) - 2000
     end)
 
-    Expect('whether the enemy hero still chases the hero', object.positioning.IsChased(), true)
+    Expect('whether the enemy hero still chases the hero', object.danger.IsChased(), true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -1006,7 +1006,7 @@ function checks.Detour_Ends_Where_The_Hero_Can_Walk()
         Replace(object.brain, 'Act', function() end)
         Replace(object.positioning, 'IsDeadly', function() return true end)
 
-        Replace(object.positioning, 'GetDamageOnWay', function(way)
+        Replace(object.danger, 'GetDamageOnWay', function(way)
             local isBlocked = Vector3.Dot(Vector3.Normalize(way[2] - way[1]), homeward) > 0.9
             local damage = GetSide(way[1], way[2]) > 0.1 and 0 or 1
 
@@ -1048,7 +1048,7 @@ function checks.Asks_For_One_Walk_In_Each_Direction()
     Replace(HoN, 'IsWalkable', function() return true end)
 
     -- Every Way Aside Looks Better Than The Straight One, But No Walk Leads There
-    Replace(object.positioning, 'GetDamageOnWay', function(way)
+    Replace(object.danger, 'GetDamageOnWay', function(way)
         return Vector3.Dot(Vector3.Normalize(way[2] - way[1]), homeward) > 0.9 and math.huge or 0, 100
     end)
 
@@ -1069,14 +1069,14 @@ end
 function checks.Only_The_Next_Part_Of_The_Way_Home_Is_Judged()
     local well = GetWell():GetPosition()
     local hero = PutHero(arena, {})
-    local GetDamageOnWay = object.positioning.GetDamageOnWay
+    local GetDamageOnWay = object.danger.GetDamageOnWay
     local judged
 
     Replace(object.brain, 'Act', function() end)
     object:Order(hero, 'Hold')
     Replace(object.positioning, 'IsDeadly', function() return true end)
 
-    Replace(object.positioning, 'GetDamageOnWay', function(way, startTime)
+    Replace(object.danger, 'GetDamageOnWay', function(way, startTime)
         judged = way
 
         return GetDamageOnWay(way, startTime)
@@ -1104,7 +1104,7 @@ function checks.New_Detour_Is_Judged_By_Its_Own_Walk()
     Replace(HoN, 'GetPath', function(from, to) return { from, to } end)
 
     -- The Hero Can Only Go To One Side
-    Replace(object.positioning, 'GetDamageOnWay', function(way)
+    Replace(object.danger, 'GetDamageOnWay', function(way)
         local direction = Vector3.Normalize(way[2] - way[1])
         local isBlocked = side * (direction.x * homeward.y - direction.y * homeward.x) < 0.9
 
@@ -1187,7 +1187,7 @@ function checks.Does_Not_Turn_Around_Between_Deadly_Ways()
     Replace(object.positioning, 'IsDeadly', function() return true end)
     Replace(HoN, 'GetPath', function(from, to) return { from, to } end)
 
-    Replace(object.positioning, 'GetDamageOnWay', function(way)
+    Replace(object.danger, 'GetDamageOnWay', function(way)
         return math.huge, Vector3.Dot(Vector3.Normalize(way[2] - way[1]), best) > 0.7 and 100 * share or 100
     end)
 
@@ -1289,7 +1289,7 @@ function checks.Creep_Of_The_Jungle_That_Follows_The_Hero_Brings_No_Detour()
             local isChased = false
 
             while HoN.GetGameTime() < start + 8000 do
-                isChased = isChased or object.positioning.IsChased()
+                isChased = isChased or object.danger.IsChased()
 
                 if Vector3.Distance2D(object.health.GetWayHome(), goal) > 0 then
                     table.insert(detours, name)
@@ -1305,7 +1305,7 @@ function checks.Creep_Of_The_Jungle_That_Follows_The_Hero_Brings_No_Detour()
             end
 
             Testing.Delete(creepID)
-            WaitFor('nobody to chase the hero any more', 3, function() return not object.positioning.IsChased() end)
+            WaitFor('nobody to chase the hero any more', 3, function() return not object.danger.IsChased() end)
         end
     end
 
@@ -1335,8 +1335,8 @@ function checks.Unit_That_Was_Seen_For_A_Moment_Hides_No_Other_Danger()
 
         local through, past = Vector3.Create(-1200, -300), Vector3.Create(1200, 300)
         local now = HoN.GetGameTime()
-        local _, worse = object.positioning.GetDamageOnWay({ clearing, clearing + through }, now)
-        local _, better = object.positioning.GetDamageOnWay({ clearing, clearing + past }, now)
+        local _, worse = object.danger.GetDamageOnWay({ clearing, clearing + through }, now)
+        local _, better = object.danger.GetDamageOnWay({ clearing, clearing + past }, now)
 
         Expect('whether the way through the creeps is worse than one away from them after ' .. case.typeName .. ' was seen', worse > better, true)
         object.brain.Act = Act
@@ -1361,7 +1361,7 @@ function checks.Unit_That_Was_Seen_For_A_Moment_Is_As_Strong_As_It_Was_Seen()
     for _, case in ipairs { { typeName = 'Neutral_Catman', team = HoN.GetNeutralTeam(), place = camp }, { typeName = laneCreepName, team = GetEnemyTeam(), place = clearing + Vector3.Create(-120, 0), victimID = heroID } } do
         local unitID = Testing.SpawnUnit(case.typeName, -1, case.team, arena.x, arena.y)
         local actor = ShowForAMoment(unitID, case.place, case.victimID)
-        local damage = object.positioning.GetDamageOnWay({ clearing, case.place }, HoN.GetGameTime())
+        local damage = object.danger.GetDamageOnWay({ clearing, case.place }, HoN.GetGameTime())
 
         Expect('whether ' .. case.typeName .. ' is dangerous, but not deadly', damage > 0 and damage < hero:GetMaxHealth(), true)
         Testing.Delete(unitID)

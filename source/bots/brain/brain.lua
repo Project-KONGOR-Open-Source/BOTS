@@ -16,6 +16,7 @@ runfile '/bots/brain/sight.lua'
 runfile '/bots/brain/forecast.lua'
 runfile '/bots/brain/casting.lua'
 runfile '/bots/brain/health.lua'
+runfile '/bots/brain/danger.lua'
 runfile '/bots/brain/positioning.lua'
 runfile '/bots/brain/farming.lua'
 runfile '/bots/brain/journal.lua'
@@ -106,6 +107,7 @@ function brain.Observe()
     object.forecast.Update()
     object.knowledge.Update()
     object.health.Update()
+    object.danger.Update()
     object.positioning.Update()
     object.journal.Update()
 end
