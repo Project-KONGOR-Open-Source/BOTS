@@ -344,8 +344,9 @@ function checks.Tower_That_Nobody_Sees_Counts_Too()
     local place = tower:GetPosition() + direction * 500
 
     PutHero(object, start, function() return Vector3.Create(start.x, start.y) end)
-    WaitFor('the tower to go out of sight', 10, function() return tower:GetAttackTiming() == nil end)
 
+    -- What The Bot Has Seen Of The Tower Before Would Still Tell It How Hard That Hits
+    WaitFor('the bot to forget the tower', 10, function() return object.forecast.GetScene().byUnit[tower] == nil end)
     WaitForLook(object)
 
     local now = HoN.GetGameTime()
