@@ -1526,3 +1526,9 @@ function checks.Clearing_Goes_As_Told_By_Heroes_That_Strike_Harder_Now_And_Then(
     -- Some Of These Strikes Hit Several Creeps Or Stun Them, Which No Forecast Tells, And Which Always Helps The Hero
     ExpectAsTold(ClearCampsOfBothTeams(sneakingItems, { 1, 6, 11 }, 3), true)
 end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainKrakenBot@5|BrainSwiftbladeBot@5|BrainEbulusBot@5|BrainPredatorBot@5|BrainGladiatorBot@5 bots2:BrainLegionnaireBot@5|BrainGauntletBot@5|BrainMoonQueenBot@5|BrainParasiteBot@5|BrainFlintBeastwoodBot@5
+function checks.Clearing_Goes_As_Told_With_Hardly_More_Health_Than_It_Needs()
+    -- With Less Than All Its Health, A Hero Keeps More Of What It Gets Back
+    ExpectAsTold(ClearCampsOfBothTeams(strongItems, { 6, 11 }, 3, { spareHealth = 0.05 }), true)
+end
