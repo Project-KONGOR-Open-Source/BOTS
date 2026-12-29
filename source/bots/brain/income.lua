@@ -355,9 +355,14 @@ local function GetCampEarnings(hero, camp, duration, count)
     local time, health = GetWayDuration(hero, camp, camp.position), hero:GetHealth()
     local average, description = Average(hero, GetPresent(camp), health), GetFighter(hero).description
 
+    -- Whatever Is Still There When The Minute Is Full Keeps The Camp From Being Filled, And So Does The Hero Itself, Which Waits Outside And Then Walks In
+    local walkingTime = camp.radius / description.speed * 1000
+    local clearedTime = -huge
+
     if average ~= nil then
         AddFights(earnings, hero, average, time, duration, count)
         time, health = time + average.duration, health - average.healthCost
+        clearedTime = time + walkingTime
     elseif not camp.isEmpty then
         -- The Creeps Stay There, And Keep Others From Coming
         return earnings
@@ -371,17 +376,20 @@ local function GetCampEarnings(hero, camp, duration, count)
     local fillTime, formerTime = camp.nextSpawnTime - HoN.GetMatchTime(), time
 
     while fillTime < duration do
-        -- Whatever Is Still There Then Keeps The Camp From Being Filled
-        if fillTime >= time then
-            health = min(description.maximumHealth, health + (fillTime - formerTime) / 1000 * description.healthRegen)
+        if fillTime >= clearedTime then
+            -- A Hero That Is Still On Its Way Then Finds The Camp Full
+            local startTime = max(fillTime + walkingTime, time)
+
+            health = min(description.maximumHealth, health + (startTime - formerTime) / 1000 * description.healthRegen)
             average = Average(hero, refilled, health)
 
             if average == nil then
                 break
             end
 
-            AddFights(earnings, hero, average, fillTime, duration, count)
-            time, health = fillTime + average.duration, health - average.healthCost
+            AddFights(earnings, hero, average, startTime, duration, count)
+            time, health = startTime + average.duration, health - average.healthCost
+            clearedTime = time + walkingTime
             earnings.isGuessed, formerTime = true, time
         end
 
@@ -429,23 +437,23 @@ end
 
 -- Plays Through One Fight For One Of The Bots, If Something Has Changed Since The Last One, So That Hardly Anybody Who Asks Has To Wait For It
 local function PlayAhead()
-    local bots = {}
+    local uniqueIDs, heroes = {}, {}
 
     for uniqueID, hero in pairs(HoN.GetHeroes(object:GetTeam())) do
         if hero:IsBotControlled() and hero:IsAlive() then
-            table.insert(bots, uniqueID)
-            bots[uniqueID] = hero
+            table.insert(uniqueIDs, uniqueID)
+            heroes[uniqueID] = hero
         end
     end
 
-    table.sort(bots)
+    table.sort(uniqueIDs)
 
     local list = camps.GetList()
 
-    for _ = 1, #bots > 0 and #list > 0 and lookingCount or 0 do
-        playingPlace = playingPlace % (#bots * #list) + 1
+    for _ = 1, #uniqueIDs > 0 and #list > 0 and lookingCount or 0 do
+        playingPlace = playingPlace % (#uniqueIDs * #list) + 1
 
-        local hero = bots[bots[floor((playingPlace - 1) / #list) + 1]]
+        local hero = heroes[uniqueIDs[floor((playingPlace - 1) / #list) + 1]]
         local camp = list[(playingPlace - 1) % #list + 1]
         local present, refilled = GetPresent(camp), GetRefilled(camp)
 

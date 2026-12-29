@@ -479,6 +479,74 @@ function checks.Camp_Is_Full_Again_After_The_Minute()
     end
 end
 
+function checks.Hero_That_Waits_For_A_Camp_To_Be_Filled_Walks_In_Afterwards()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp, income = found.camp, GetIncome()
+
+    Testing.LevelMax(heroID)
+    Testing.Refresh(heroID)
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    local clearing, gold = HoN.GetTeamBotBrain().clearing, income.GetClearing(hero, camp).gold
+    local Play, group = clearing.Play, camp.creeps
+    local lastTime
+
+    -- Notes When The Last Creep Of The Group Dies After The Beginning Of The Fight
+    Replace(clearing, 'Play', function(fighter, creeps, options)
+        local ending = Play(fighter, creeps, options)
+
+        if creeps[1] == group[1] and options.harm == nil then
+            lastTime = math.max(unpack(ending.deathTimes))
+        end
+
+        return ending
+    end)
+
+    EmptyCamps()
+    WaitForLooks()
+
+    -- So That The Camp Can Hold Nothing Else Next Time
+    camp.groups = { group }
+
+    if camp.nextSpawnTime - HoN.GetMatchTime() < 20000 then
+        local spawnTime = camp.nextSpawnTime
+
+        WaitFor('the next minute', 30, function() return camp.nextSpawnTime ~= spawnTime end)
+        WaitForLooks()
+    end
+
+    local walkingTime = camp.radius / hero:GetMoveSpeed() * 1000
+
+    -- Returns What The Hero Gets If The Last Creep Can Die So Long After A Time
+    local function GetGold(startTime, extraTime)
+        return income.GetEarnings(hero, camp, (startTime + lastTime + extraTime) / 1000, 0).gold
+    end
+
+    WaitFor('the fight to be played through', 10, function() return lastTime end)
+
+    local fillTime = camp.nextSpawnTime - HoN.GetMatchTime()
+
+    Expect('whether the hero gets less if there is no time to walk in first', GetGold(fillTime, 0.5 * walkingTime) < gold - 0.1, true)
+    ExpectNear('what the hero gets once it has walked in', GetGold(fillTime, walkingTime + 200), gold, 0.1)
+
+    -- Somebody Who Comes Later Finds The Camp Full
+    PutAt(object, arena)
+    coroutine.yield()
+
+    local wayDuration = HoN.GetPathLength(hero:GetPosition(), camp.position) / hero:GetMoveSpeed() * 1000
+
+    WaitFor('the minute to end before the hero can be there', 60, function() return camp.nextSpawnTime - HoN.GetMatchTime() < wayDuration - 2 * walkingTime end)
+    ExpectNear('what the hero gets that comes after the minute', GetGold(wayDuration, 200), gold, 0.1)
+end
+
 function checks.Camp_Holds_Two_Groups_After_Its_Creeps_Were_Away_When_The_Minute_Was_Full()
     ClearMap()
     ResetHeroes { position = arena }
