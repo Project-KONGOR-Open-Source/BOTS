@@ -3,11 +3,14 @@
 local object = getfenv(0).object
 
 runfile '/bots/brain/map.lua'
+runfile '/bots/brain/attack.lua'
 runfile '/bots/brain/knowledge.lua'
 runfile '/bots/brain/memory.lua'
 runfile '/bots/brain/memory_traces.lua'
 runfile '/bots/brain/memory_cooldowns.lua'
 runfile '/bots/brain/memory_uses.lua'
+runfile '/bots/brain/clearing.lua'
+runfile '/bots/brain/income.lua'
 
 -- The Bots Ask Their Team Brain, Which Has Nobody Else To Ask
 object.map.GetCreepMeeting = object.map.FindCreepMeeting
@@ -66,4 +69,5 @@ function object:onthink()
 
     object.memory.Update()
     object.memory.UpdateUses()
+    object.income.Update()
 end

@@ -1,0 +1,935 @@
+-- Checks Of What The Team's Brain Knows About The Camps Of The Jungle, And Of What It Says That A Hero Pays And Earns There And On The Lanes
+
+local object = getfenv(0).object
+local checks = object.checks
+local checking = object.checking
+local Expect, WaitFor, Replace, ReplaceSetting, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceSetting, checking.ClearMap, checking.ResetHeroes
+local GetBots, GetEnemyTeam, GetHeroID, ThinkAs, arena = checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.ThinkAs, checking.arena
+
+-- What "HoN.GetUnitsInRadius" Is Asked For
+local units, alive = 0x01, 0x20
+
+-- From Here, A Hero Sees A Camp, And No Creep Of It Notices The Hero
+local lookingDistance = 900
+
+-- The Heroes Of Two Camps That Are Cleared At The Same Time Are Too Far Away From Each Other To Share Anything
+local sharingDistance = 2000
+
+-- How Far A Forecast May Be Off, As A Share Of What Came, And How Many Of Ten May Be Worse
+local tolerance, worseShare = 0.2, 0.1
+
+-- How Much Health May Always Be Missing Or Too Much, As A Share Of All That The Hero Has, Since One Hit More Or Less Is A Matter Of Luck
+local healthTolerance = 0.05
+
+-- With These, Some Heroes Can Clear A Camp At The First Level Already
+local strongItems = { 'Item_Lifetube', 'Item_Lifetube', 'Item_Punchdagger', 'Item_Punchdagger' }
+
+-- With These, Much Of A Fight Is A Matter Of Luck, Which Evens Out Only In A Long One
+local deflectingItems = { 'Item_IronBuckler', 'Item_Lifetube', 'Item_Punchdagger', 'Item_Punchdagger' }
+
+-- A Check With Fewer Fights Shows Nothing
+local leastFights = 10
+
+-- A Fight That Takes Longer Is Lost, In Seconds
+local longestFight = 150
+
+local function GetIncome()
+    local teamBrain = HoN.GetTeamBotBrain()
+
+    return teamBrain ~= nil and teamBrain.income or error('the team brain does not know what a place is worth', 2)
+end
+
+local function ExpectNear(what, actual, expected, limit)
+    if math.abs(actual - expected) > limit then
+        error(what .. ': expected ' .. expected .. ', give or take ' .. limit .. ', got ' .. actual, 2)
+    end
+end
+
+-- Returns The Creeps Of The Jungle Near A Place That The Team Sees
+local function FindCreeps(position, radius)
+    local creeps = {}
+
+    for _, unit in pairs(HoN.GetUnitsInRadius(position, radius, units + alive)) do
+        if unit:GetTeam() == HoN.GetNeutralTeam() and unit:GetHealth() ~= nil then
+            table.insert(creeps, unit)
+        end
+    end
+
+    return creeps
+end
+
+-- Returns The Numbers By Which "Testing" Knows The Creeps Of The Jungle
+local function GetCreepIDs()
+    local creepIDs = {}
+
+    for _, entity in pairs(Testing.GetWorldEntityList()) do
+        if Testing.GetEntityInfo(entity.entityID).typeName:find('^Neutral_') then
+            table.insert(creepIDs, entity.entityID)
+        end
+    end
+
+    return creepIDs
+end
+
+-- Makes All Creeps Of The Jungle Twice As Strong
+local function DoubleCreeps()
+    for _, creepID in ipairs(GetCreepIDs()) do
+        Testing.ApplyState(creepID, 'State_BrainCheck_TwiceAsStrong', 600000)
+        Testing.Refresh(creepID)
+    end
+end
+
+-- Returns The Kinds Of The Creeps That Are In A Camp, Whether Or Not Anybody Sees Them
+local function GetTrueKinds(camp)
+    local kinds = {}
+
+    for _, creepID in ipairs(GetCreepIDs()) do
+        local info = Testing.GetEntityInfo(creepID)
+
+        if Vector3.Distance2D(Vector3.Create(info.position.x, info.position.y), camp.position) <= camp.radius then
+            table.insert(kinds, info.typeName)
+        end
+    end
+
+    table.sort(kinds)
+
+    return table.concat(kinds, ' ')
+end
+
+-- Takes All Creeps Of The Jungle Away, And Leaves No Corpses
+local function EmptyCamps()
+    for _, creepID in ipairs(GetCreepIDs()) do
+        Testing.Delete(creepID)
+    end
+
+    coroutine.yield()
+end
+
+-- Fills Each Camp With One Of The Groups That It Can Hold, But Never With The Same One As The Last Time, Unless Somebody Stands In It
+local function FillCamps()
+    local setting = Cvar.GetCvar('g_spawnNeutrals')
+
+    setting:Set('true')
+    Testing.SpawnNeutrals()
+    setting:Set('false')
+    coroutine.yield()
+end
+
+local function PutAt(bot, place)
+    Testing.SetPosition(GetHeroID(bot), place.x, place.y)
+end
+
+-- Puts The Hero Of A Bot Where It Sees A Camp And Can Walk Straight Into It, And Returns That Place, Or Nothing If There Is None
+local function FindPlace(bot, camp)
+    for angle = 0, 345, 15 do
+        local place = camp.position + Vector3.Create(math.cos(math.rad(angle)), math.sin(math.rad(angle))) * lookingDistance
+        local length = HoN.GetPathLength(place, camp.position)
+
+        if length ~= nil and length < lookingDistance * 1.02 then
+            PutAt(bot, place)
+
+            -- What A Team Sees Follows Its Heroes A Little Later
+            for _ = 1, 4 do
+                coroutine.yield()
+            end
+
+            local canSee = true
+
+            for _, spot in ipairs(camp.spots) do
+                canSee = canSee and HoN.CanSeePosition(spot)
+            end
+
+            if canSee then
+                return place
+            end
+        end
+    end
+end
+
+-- Returns The First Camps That A Hero Can See And Walk Straight Into, As Many As Are Wanted, Each With Its "place" There, As The Team's Brain Has Them
+local function FindCamps(bot, count)
+    local camps = {}
+
+    for _, camp in ipairs(GetIncome().GetCamps()) do
+        local place = #camps < count and FindPlace(bot, camp) or nil
+
+        if place ~= nil then
+            table.insert(camps, { camp = camp, place = place })
+        end
+    end
+
+    PutAt(bot, arena)
+
+    return camps
+end
+
+-- Waits Until The Team Has Looked At Every Camp Again
+local function WaitForLooks()
+    local time = HoN.GetGameTime()
+
+    WaitFor('the team to look at its camps', 5, function() return HoN.GetGameTime() >= time + 2000 end)
+end
+
+local function GetKinds(creeps)
+    local kinds = {}
+
+    for _, creep in ipairs(creeps) do
+        table.insert(kinds, creep.kind or creep:GetTypeName())
+    end
+
+    table.sort(kinds)
+
+    return table.concat(kinds, ' ')
+end
+
+function checks.Camp_Is_Known_As_It_Was_Last_Seen()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp = found.camp
+
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    local creeps = FindCreeps(camp.position, camp.radius)
+
+    Expect('how many creeps the team knows', #camp.creeps, #creeps)
+    Expect('which creeps the team knows', GetKinds(camp.creeps), GetKinds(creeps))
+    Expect('whether the camp is empty', camp.isEmpty, false)
+    Expect('whether the team guesses', camp.isGuessed, false)
+    Expect('how many groups there are', camp.stacks, 1)
+
+    -- One Creep Is Hurt While The Team Sees It, And Then Again When Nobody Does
+    local wounded = camp.creeps[1].unit
+    local position = wounded:GetPosition()
+    local woundedID
+
+    for _, creepID in ipairs(GetCreepIDs()) do
+        local creepPosition = Testing.GetEntityInfo(creepID).position
+
+        if Vector3.Distance2D(Vector3.Create(creepPosition.x, creepPosition.y), position) < 1 then
+            woundedID = creepID
+        end
+    end
+
+    local function GetKnownHealth()
+        for _, creep in ipairs(camp.creeps) do
+            if creep.unit == wounded then
+                return creep.health
+            end
+        end
+    end
+
+    Testing.DamageEntity(woundedID, 100)
+    WaitForLooks()
+    ExpectNear('the health of a creep in sight', GetKnownHealth(), wounded:GetHealth(), 10)
+
+    local knownHealth, creepCount = GetKnownHealth(), #camp.creeps
+
+    PutAt(object, arena)
+    WaitFor('the creep to be out of sight', 5, function() return wounded:GetHealth() == nil end)
+    Testing.DamageEntity(woundedID, 100)
+    WaitForLooks()
+    ExpectNear('the health of a creep out of sight', GetKnownHealth(), knownHealth, 2)
+
+    local seenTime = camp.seenTime
+
+    EmptyCamps()
+    WaitForLooks()
+    Expect('how many creeps the team remembers', #camp.creeps, creepCount)
+    Expect('whether the team knows that the camp is empty', camp.isEmpty, false)
+    Expect('when the team has seen the camp last', camp.seenTime, seenTime)
+
+    PutAt(object, found.place)
+    WaitForLooks()
+    Expect('how many creeps the team believes in when it sees none', #camp.creeps, 0)
+    Expect('whether the team sees that the camp is empty', camp.isEmpty, true)
+    Expect('how many groups there are in an empty camp', camp.stacks, 0)
+end
+
+function checks.Nearest_Lane_Of_Each_Camp_Is_Known()
+    WaitFor('the match to begin', 180, function() return HoN.GetMatchTime() > 0 end)
+
+    for index, camp in ipairs(GetIncome().GetCamps()) do
+        local nearestLane, nearestDistance = nil, math.huge
+
+        for _, lane in ipairs(object.map.GetLanes()) do
+            for distance = 0, 20000, 50 do
+                local beside = Vector3.Distance2D(object.map.GetLanePosition(lane, distance), camp.position)
+
+                if beside < nearestDistance then
+                    nearestLane, nearestDistance = lane, beside
+                end
+            end
+        end
+
+        Expect('the nearest lane of camp ' .. index, camp.nearestLane, nearestLane)
+        ExpectNear('how far camp ' .. index .. ' is from it', camp.laneDistance, nearestDistance, 30)
+    end
+end
+
+function checks.Camp_Is_Full_Again_After_The_Minute()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp, income = found.camp, GetIncome()
+
+    -- The Team Remembers What It Has Seen In This Camp Earlier In The Match
+    camp.groups = {}
+
+    -- Strong Enough For Whatever Can Come
+    Testing.LevelMax(heroID)
+    Testing.Refresh(heroID)
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    local firstKinds, firstClearing = GetKinds(camp.creeps), income.GetClearing(hero, camp)
+
+    Expect('whether the camp that is seen is guessed', firstClearing.isGuessed, false)
+
+    -- A Hero That Stands In The Camp Keeps It Empty
+    EmptyCamps()
+    PutAt(object, camp.position)
+    WaitForLooks()
+    Expect('whether the camp is empty', camp.isEmpty, true)
+    Expect('whether there is something to clear in it', income.GetClearing(hero, camp), nil)
+    ReplaceSetting('g_spawnNeutrals', 'true')
+
+    local function WaitForFill()
+        local spawnTime = camp.nextSpawnTime
+
+        WaitFor('the camps to be filled', 70, function() return camp.nextSpawnTime ~= spawnTime end)
+        WaitForLooks()
+    end
+
+    WaitForFill()
+    Expect('whether a camp in which a hero stands is empty', camp.isEmpty, true)
+    Expect('whether the team guesses what it sees', camp.isGuessed, false)
+
+    PutAt(object, arena)
+    WaitForLooks()
+    Expect('whether the camp is still empty before the minute', camp.isEmpty, true)
+    WaitForFill()
+    Expect('whether the camp is empty after the minute', camp.isEmpty, false)
+    Expect('whether the team guesses', camp.isGuessed, true)
+    Expect('how many groups there are', camp.stacks, 1)
+
+    local guess = income.GetClearing(hero, camp)
+
+    Expect('whether the clearing is marked as a guess', guess.isGuessed, true)
+    ExpectNear('the gold if the team knows one group', guess.gold, firstClearing.gold, 0.1)
+
+    -- Once The Team Looks, It Knows
+    PutAt(object, found.place)
+    WaitForLooks()
+    Expect('whether the team guesses once it looks', camp.isGuessed, false)
+    Expect('which creeps the team knows', GetKinds(camp.creeps), GetKinds(FindCreeps(camp.position, camp.radius)))
+    Expect('whether the same creeps came again', GetKinds(camp.creeps) == firstKinds, false)
+
+    -- A Camp That Can Hold Two Groups Is Worth Their Average
+    local secondClearing = income.GetClearing(hero, camp)
+
+    EmptyCamps()
+    WaitForLooks()
+    PutAt(object, arena)
+    WaitForFill()
+    Expect('whether the team guesses after another minute', camp.isGuessed, true)
+    guess = income.GetClearing(hero, camp)
+
+    -- The Hero Would Come From Another Side Now, Which Hardly Changes The Fight
+    for name, limit in pairs { gold = 0.1, experience = 0.1, duration = 2000, healthCost = healthTolerance * hero:GetMaxHealth() } do
+        ExpectNear('the ' .. name .. ' if the team knows two groups', guess[name], (firstClearing[name] + secondClearing[name]) / 2, limit)
+    end
+end
+
+function checks.Camp_Holds_Two_Groups_After_Its_Creeps_Were_Away_When_The_Minute_Was_Full()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp = found.camp
+
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    local firstCount, spawnTime = #camp.creeps, camp.nextSpawnTime
+    local outside = camp.position + (found.place - camp.position) * (1.5 * camp.radius / lookingDistance)
+    local creepIDs = {}
+
+    for _, creepID in ipairs(GetCreepIDs()) do
+        local position = Testing.GetEntityInfo(creepID).position
+
+        if Vector3.Distance2D(Vector3.Create(position.x, position.y), camp.position) <= camp.radius then
+            table.insert(creepIDs, creepID)
+        end
+    end
+
+    -- Nobody Whom The Creeps Could Follow Is Near
+    PutAt(object, arena)
+    ReplaceSetting('g_spawnNeutrals', 'true')
+
+    WaitFor('the camps to be filled', 70, function()
+        for _, creepID in ipairs(creepIDs) do
+            Testing.SetPosition(creepID, outside.x, outside.y)
+        end
+
+        return camp.nextSpawnTime ~= spawnTime
+    end)
+
+    PutAt(object, found.place)
+    WaitForLooks()
+    Expect('how many groups there are', camp.stacks, 2)
+    Expect('whether the team knows more creeps than before', #camp.creeps > firstCount, true)
+    Expect('whether the team guesses', camp.isGuessed, false)
+end
+
+function checks.Group_Seen_In_Part_Is_The_One_That_The_Team_Has_Seen_Before()
+    local function MakeCreeps(kinds, fillCount)
+        local creeps = {}
+
+        for _, kind in ipairs(kinds) do
+            table.insert(creeps, { kind = kind, fillCount = fillCount })
+        end
+
+        return creeps
+    end
+
+    local GetContents = GetIncome().camps.GetContents
+    local groups = { MakeCreeps({ 'Wolf', 'Wolf', 'Leader' }, 1), MakeCreeps({ 'Ogre', 'Ogre' }, 2) }
+
+    local function GetSeen(kinds)
+        local contents = {}
+
+        for _, content in ipairs(GetContents({ isGuessed = true, fillCount = 3, groups = groups, creeps = MakeCreeps(kinds, 3) })) do
+            table.insert(contents, GetKinds(content))
+        end
+
+        return table.concat(contents, ', ')
+    end
+
+    Expect('what a camp can hold that nobody has seen', GetSeen({}), 'Leader Wolf Wolf, Ogre Ogre')
+    Expect('what a camp can hold of which the team sees a wolf', GetSeen({ 'Wolf' }), 'Leader Wolf Wolf')
+    Expect('what a camp can hold of which the team sees two ogres', GetSeen({ 'Ogre', 'Ogre' }), 'Ogre Ogre')
+    Expect('what a camp can hold of which the team sees a stranger', GetSeen({ 'Dragon' }), '')
+
+    -- Creeps From Before Stay Beside The New Ones
+    local contents = GetContents({ isGuessed = true, fillCount = 3, groups = groups, creeps = MakeCreeps({ 'Dragon' }, 2) })
+
+    Expect('what a camp can hold beside an old dragon', GetKinds(contents[1]) .. ', ' .. GetKinds(contents[2]), 'Dragon Leader Wolf Wolf, Dragon Ogre Ogre')
+end
+
+function checks.Camp_That_Is_Too_Strong_Has_No_Clearing()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp, income = found.camp, GetIncome()
+
+    FillCamps()
+    DoubleCreeps()
+    PutAt(object, found.place)
+    WaitForLooks()
+    Expect('whether a hero of the first level clears the camp', income.GetClearing(hero, camp), nil)
+
+    EmptyCamps()
+    FillCamps()
+    Testing.LevelMax(heroID)
+    Testing.Refresh(heroID)
+    WaitForLooks()
+
+    local clearing = income.GetClearing(hero, camp)
+    local neededHealth = hero:GetMaxHealth() - clearing.endings[1].lowestHealth
+
+    Expect('whether a hero of the highest level gets experience', clearing.experience, 0)
+    Expect('what it costs in mana', clearing.manaCost, 0)
+
+    -- What Counts Is The Health That The Hero Has Now
+    Testing.DamageEntity(heroID, 0.98 * hero:GetMaxHealth())
+    coroutine.yield()
+    Expect('whether the hero is hurt', hero:GetHealth() < 0.9 * neededHealth, true)
+    Expect('whether a hurt hero clears the camp', income.GetClearing(hero, camp), nil)
+    Expect('what a hurt hero gets there', income.GetEarnings(hero, camp, 60).gold, 0)
+end
+
+function checks.Hero_That_Hits_Harder_Than_Before_Is_Said_To_Need_Less_Time()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local clearing, income = HoN.GetTeamBotBrain().clearing, GetIncome()
+    local DescribeHero, strike = clearing.DescribeHero, { amount = 10, share = 0, isPure = true }
+
+    -- As If An Ability Added This To Each Hit, Which Shows In None Of The Hero's Values
+    Replace(clearing, 'DescribeHero', function(who)
+        local description = DescribeHero(who)
+
+        description.strikes = { strike }
+
+        return description
+    end)
+
+    Testing.LevelMax(heroID)
+    Testing.Refresh(heroID)
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    local former = income.GetClearing(hero, found.camp)
+
+    strike = { amount = 100, share = 0, isPure = true }
+    WaitForLooks()
+    Expect('whether the hero needs less time', income.GetClearing(hero, found.camp).duration < former.duration, true)
+end
+
+function checks.Order_Of_The_Targets_Can_Be_Given()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local clearing = HoN.GetTeamBotBrain().clearing
+
+    Testing.LevelMax(heroID)
+    FillCamps()
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    local creeps, description = found.camp.creeps, clearing.DescribeHero(hero)
+    local order = {}
+
+    for place, index in ipairs(clearing.GetOrder(description, creeps)) do
+        order[#creeps + 1 - place] = index
+    end
+
+    local reversed = clearing.Play(description, creeps, { order = order })
+
+    for place = 2, #order do
+        Expect('whether the target at place ' .. place .. ' dies later than the one before', reversed.deathTimes[order[place]] > reversed.deathTimes[order[place - 1]], true)
+    end
+end
+
+-- Returns Somebody For A Fight That Only The Forecast Plays Through, With These Values Instead Of The Usual Ones
+local function MakeFighter(changes)
+    local fighter = {
+        x = 0, y = 0, health = 600, maximumHealth = 600, healthRegen = 0, boundsRadius = 30, speed = 300, damage = 30, cooldown = 1500, duration = 1000, actionTime = 400, resistance = 0,
+        damageMultiplier = 1, attackRange = 130, attackSpeed = 1, noticingRange = 400, armour = 0, magicResistance = 0, vulnerability = 1, states = {}, talents = { criticalFactor = 1, auras = {} },
+        turningAwayTime = 150, turningBackTime = 150, evasionMelee = 0, evasionRanged = 0, lifeSteal = 0, criticalFactor = 1, deflection = 0, deflectionChance = 0, strikes = {}, heals = {}
+    }
+
+    for name, value in pairs(changes) do
+        fighter[name] = value
+    end
+
+    return fighter
+end
+
+function checks.Creep_That_Hurts_The_Most_For_Its_Health_Comes_First()
+    local clearing = HoN.GetTeamBotBrain().clearing
+    local hero = MakeFighter { y = -900, health = 2000, maximumHealth = 2000, damage = 60 }
+    local tough, dangerous = MakeFighter { x = 50, health = 900, maximumHealth = 900, damage = 10 }, MakeFighter { x = -50, health = 200, damage = 60 }
+
+    Expect('which of the two comes first', clearing.GetOrder(hero, { tough, dangerous })[1], 2)
+    Expect('which of the two comes first the other way round', clearing.GetOrder(hero, { dangerous, tough })[1], 1)
+    Expect('whether that saves health', clearing.Play(hero, { tough, dangerous }, {}).healthCost < clearing.Play(hero, { tough, dangerous }, { order = { 1, 2 } }).healthCost, true)
+end
+
+function checks.Aura_Counts_Only_For_The_Creeps_That_Have_It()
+    local clearing = HoN.GetTeamBotBrain().clearing
+
+    -- Returns The Fight With One That Gives An Aura To Its Friend, Or That Has An Aura Which Does Not Reach The Friend
+    local function Play(strengths, isReached, order)
+        local hero = MakeFighter { y = -900, health = 2000, maximumHealth = 2000, damage = 60 }
+        local giver = MakeFighter { talents = { criticalFactor = 1, auras = { { state = 'Aura', radius = 900, strengths = strengths } } } }
+        local friend = MakeFighter { x = 50, states = { Aura = isReached or nil } }
+
+        return clearing.Play(hero, { giver, friend }, { order = order })
+    end
+
+    local harder, healing = { basedamagemultiplier = { 0.5 } }, { lifesteal = { 0.5 } }
+
+    Expect('whether only a friend with the aura hits more softly without it', Play(harder, true, { 1, 2 }).healthCost < Play(harder, false, { 1, 2 }).healthCost, true)
+    Expect('whether only a friend with the aura gets health back from its hits', Play(healing, true, { 2, 1 }).duration > Play(healing, false, { 2, 1 }).duration, true)
+end
+
+function checks.Hero_That_Lives_Off_Its_Hits_Needs_More_Than_The_Little_It_Loses()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+    local clearing, income = HoN.GetTeamBotBrain().clearing, GetIncome()
+
+    -- What Counts Is The Health That The Hero Really Has, Which Has To Be More Than It Is Described With
+    Testing.LevelMax(heroID)
+    Testing.Refresh(heroID)
+
+    -- With Every Hit, The Hero Gets Back All That It Deals
+    Replace(clearing, 'DescribeHero', function()
+        return MakeFighter { y = -900, health = 1000, maximumHealth = 1000, damage = 60, lifeSteal = 1 }
+    end)
+
+    -- Until The Hero Is Described Again
+    WaitForLooks()
+
+    local function GetClearing(damage)
+        return income.GetClearing(hero, { isGuessed = false, creeps = { MakeFighter { health = 3000, maximumHealth = 3000, damage = damage, gold = 10, experience = { 10 } } } })
+    end
+
+    Expect('whether the hero clears a camp that hits half as hard as the hero', GetClearing(30) ~= nil, true)
+
+    -- By The Forecast, The Hero Has A Third Of Its Health Left, But It Dies If The Creep Is A Little Luckier
+    Expect('whether the hero clears a camp that hits a little harder than the hero', GetClearing(72), nil)
+end
+
+function checks.Stepping_Back_Saves_Health_Only_Where_The_Hero_Reaches_Farther()
+    local clearing = HoN.GetTeamBotBrain().clearing
+    local creeps = { MakeFighter { x = 50 }, MakeFighter { x = -50 } }
+
+    local function GetHealthCost(attackRange, stepsBack)
+        return clearing.Play(MakeFighter { y = -900, health = 2000, maximumHealth = 2000, damage = 60, attackRange = attackRange }, creeps, { stepsBack = stepsBack }).healthCost
+    end
+
+    Expect('whether a hero that reaches far loses less when it steps back', GetHealthCost(600, true) < 0.8 * GetHealthCost(600, false), true)
+    Expect('what a hero that reaches as far as the creeps loses when it steps back', GetHealthCost(130, true), GetHealthCost(130, false))
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5|BrainGlaciusBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5 bots2:BrainLegionnaireBot@5|BrainSwiftbladeBot@5|BrainMoonQueenBot@5|BrainParasiteBot@5|BrainOpheliaBot@5
+function checks.Lane_Shared_By_Two_Is_Worth_Less_To_Each()
+    ResetHeroes()
+
+    local teamBrain, income = HoN.GetTeamBotBrain(), GetIncome()
+    local seconds = 120
+
+    -- Until Creeps Of The Enemy Have Come On Every Lane, The Way Of The First Ones Counts Too
+    WaitFor('the waves to meet', 180, function() return HoN.GetMatchTime() > 60000 end)
+
+    for _, bot in ipairs(GetBots(object:GetTeam())) do
+        local hero = bot:GetHeroUnit()
+        local lane = teamBrain.lanes[hero:GetUniqueID()]
+        local alone, shared = income.GetEarnings(hero, lane, seconds, 0), income.GetEarnings(hero, lane, seconds, 1)
+        local partnerCount = -1
+
+        for _, otherLane in pairs(teamBrain.lanes) do
+            partnerCount = partnerCount + (otherLane == lane and 1 or 0)
+        end
+
+        Expect('whether the lane is worth something', alone.gold > 0 and alone.experience > 0, true)
+        Expect('whether each of two gets less gold', shared.gold < alone.gold, true)
+        Expect('whether each of two gets less experience', shared.experience < alone.experience, true)
+        ExpectNear('the experience of each of two', shared.experience, alone.experience / 2, 1)
+
+        -- Whose Lane It Is Shares It, Wherever The Heroes Are Now
+        ExpectNear('the gold with those who have the lane', income.GetEarnings(hero, lane, seconds).gold, income.GetEarnings(hero, lane, seconds, partnerCount).gold, 0.1)
+
+        -- The Way There Costs Time, And Somebody Who Does Not Arrive Gets Nothing
+        PutAt(bot, object.map.GetCreepMeeting(lane))
+        coroutine.yield()
+        Expect('whether the way there costs something', income.GetEarnings(hero, lane, seconds, 0).gold > alone.gold, true)
+        PutAt(bot, object.map.GetLanePosition(lane, 0))
+        coroutine.yield()
+        Expect('what a hero gets that does not arrive', income.GetEarnings(hero, lane, 1, 0).gold, 0)
+    end
+
+    Expect('what a lane is worth that there is not', income.GetEarnings(object:GetHeroUnit(), 'nowhere', seconds, 0), nil)
+end
+
+-- Has A Bot Attack Creeps One After Another, And Nothing Else
+local function AttackInOrder(bot, creeps)
+    local hero = bot:GetHeroUnit()
+    local target, orderTime
+
+    Replace(bot.brain, 'Act', function()
+        while creeps[1] ~= nil and (not creeps[1]:IsValid() or creeps[1]:IsAlive() == false) do
+            table.remove(creeps, 1)
+        end
+
+        -- An Order Against Somebody Who Is Out Of Sight For A Moment Is Lost
+        if creeps[1] ~= nil and (creeps[1] ~= target or hero:GetAttackTarget() ~= target and HoN.GetGameTime() >= orderTime + 500) then
+            target, orderTime = creeps[1], HoN.GetGameTime()
+            bot:OrderEntity(hero, 'Attack', target)
+        end
+    end)
+end
+
+-- Returns Whether The Bots Can Tell All That An Ability Does To An Attack; What Depends On A Count Or A Copy Of The Blow That Only The Match Knows Is Left Out Of Any Forecast, And Always Helps The Hero
+local function IsTold(ability)
+    local reading = object.knowledge.Read(ability:GetTypeName())
+
+    if reading == nil or #reading.effects == 0 and #reading.unread > 0 then
+        return false
+    end
+
+    for _, effect in ipairs(reading.effects) do
+        if effect.trigger ~= nil and effect.condition ~= nil and effect.chance == nil then
+            return false
+        end
+    end
+
+    return true
+end
+
+-- Gives A Hero This Level With All Its Health, And Has Its Bot Learn What It Can
+local function SetLevel(bot, level)
+    local hero, heroID = bot:GetHeroUnit(), GetHeroID(bot)
+
+    if not hero:IsAlive() then
+        Testing.RespawnHero(heroID)
+    end
+
+    Testing.ResetExperience(heroID)
+
+    if level > 1 then
+        Testing.GiveExperience(heroID, HoN.GetExperienceForLevel(level))
+    end
+
+    -- Only The Bot Itself Can Learn
+    Replace(bot.brain, 'Act', function()
+        for slot = 0, 8 do
+            local ability = hero:GetAbility(slot)
+
+            if hero:GetAbilityPointsAvailable() > 0 and ability ~= nil and ability:CanLevelUp() and IsTold(ability) then
+                ability:LevelUp()
+            end
+        end
+    end)
+end
+
+-- Has Every Hero Of A Team Clear Camps That It Is Said To Survive, With "Change" Called Once The Camps Are Full If It Is Given, And Returns What Was Told And What Came
+local function ClearCamps(bots, places, level, roundCount, done, Change)
+    local fights = {}
+
+    for round = 1, roundCount do
+        local fighters = {}
+
+        -- The Heroes Take Turns At The Camps, Far Enough From Each Other
+        for index, bot in ipairs(bots) do
+            SetLevel(bot, level)
+
+            for offset = 0, #places - 1 do
+                local place = places[(round * 3 + index * 5 + offset) % #places + 1]
+                local isFar = true
+
+                for _, other in ipairs(fighters) do
+                    isFar = isFar and Vector3.Distance2D(other.camp.position, place.camp.position) >= sharingDistance
+                end
+
+                if isFar then
+                    table.insert(fighters, { bot = bot, hero = bot:GetHeroUnit(), camp = place.camp, place = place.place })
+                    break
+                end
+            end
+        end
+
+        for _ = 1, 8 do
+            coroutine.yield()
+        end
+
+        -- At Night, The Heroes See Less, And The Creeps Sleep
+        Testing.SetTimeOfDawn(HoN.GetMatchTime())
+
+        for _, fighter in ipairs(fighters) do
+            PutAt(fighter.bot, fighter.place)
+            Testing.ClearStates(GetHeroID(fighter.bot))
+            Testing.Refresh(GetHeroID(fighter.bot))
+        end
+
+        for _ = 1, 4 do
+            coroutine.yield()
+        end
+
+        -- Of Several Fillings, The First One Counts That Brings Every Hero Something New
+        for _ = 1, 6 do
+            local newCount = 0
+
+            EmptyCamps()
+            FillCamps()
+            coroutine.yield()
+
+            for _, fighter in ipairs(fighters) do
+                fighter.title = fighter.hero:GetTypeName() .. ' ' .. level .. ' ' .. GetTrueKinds(fighter.camp)
+                newCount = newCount + (done[fighter.title] and 0 or 1)
+            end
+
+            if newCount == #fighters then
+                break
+            end
+        end
+
+        if Change ~= nil then
+            Change()
+        end
+
+        WaitForLooks()
+
+        local isOver = false
+
+        for _, fighter in ipairs(fighters) do
+            local bot, hero = fighter.bot, fighter.hero
+
+            Testing.Refresh(GetHeroID(bot))
+            coroutine.yield()
+
+            local clearing = GetIncome().GetClearing(hero, fighter.camp)
+
+            if done[fighter.title] then
+                fighter.isOver = true
+            elseif clearing == nil then
+                fighter.isOver = true
+                done[fighter.title] = 'too strong'
+            else
+                local ending = clearing.endings[1]
+                local creeps = {}
+
+                for place, index in ipairs(ending.order) do
+                    creeps[place] = ending.creeps[index].unit
+                end
+
+                fighter.told, fighter.targets, fighter.creeps = clearing, creeps, { unpack(creeps) }
+                fighter.startTime, fighter.startHealth, fighter.lowestHealth = HoN.GetGameTime(), hero:GetHealth(), hero:GetHealth()
+                fighter.startGold, fighter.deaths = bot:GetGold(), {}
+                PutAt(bot, { x = ending.startX, y = ending.startY })
+                AttackInOrder(bot, creeps)
+                table.insert(fights, fighter)
+                done[fighter.title] = fighter
+            end
+        end
+
+        -- Until The Last Of Them Has Cleared Its Camp Or Died
+        while not isOver do
+            coroutine.yield()
+            isOver = true
+
+            for _, fighter in ipairs(fighters) do
+                if not fighter.isOver then
+                    local remaining, duration = 0, HoN.GetGameTime() - fighter.startTime
+
+                    for place, creep in ipairs(fighter.creeps) do
+                        if creep:IsValid() and creep:IsAlive() ~= false then
+                            remaining = remaining + 1
+                        elseif fighter.deaths[place] == nil then
+                            fighter.deaths[place] = duration
+                        end
+                    end
+
+                    fighter.lowestHealth = math.min(fighter.lowestHealth, fighter.hero:GetHealth())
+
+                    if remaining == 0 or not fighter.hero:IsAlive() or duration > longestFight * 1000 then
+                        fighter.isOver, fighter.hasWon = true, remaining == 0 and fighter.hero:IsAlive()
+                        fighter.duration, fighter.healthCost = duration, fighter.startHealth - fighter.hero:GetHealth()
+                        fighter.gold = fighter.bot:GetGold() - fighter.startGold
+                        fighter.hasRisen = fighter.hero:GetLevel() ~= level
+                    end
+
+                    isOver = false
+                end
+            end
+        end
+    end
+
+    return fights
+end
+
+-- Returns Whether What Was Told Is Near Enough To What Came
+local function IsNear(told, came, always)
+    return math.abs(told - came) <= math.max(tolerance * math.abs(came), always)
+end
+
+-- Expects That Nobody Has Died Who Was Said To Live, And That Nearly All Went As Told; The Log Has Every Fight
+local function ExpectAsTold(fights)
+    local worse, failures = 0, {}
+
+    for _, fight in ipairs(fights) do
+        local maximumHealth = fight.startHealth
+        local isNear = fight.hasWon and IsNear(fight.told.duration, fight.duration, 0) and IsNear(fight.told.healthCost, fight.healthCost, healthTolerance * maximumHealth)
+
+        Echo(string.format('CLEARING %s: %s, told %.1f s and %.0f health, came %.1f s and %.0f health of %.0f, at least %.0f left where %.0f were told, gold %.0f and %.0f%s%s', fight.title, isNear and 'as told' or fight.hasWon and 'not as told' or 'LOST',
+            fight.told.duration / 1000, fight.told.healthCost, fight.duration / 1000, fight.healthCost, maximumHealth, fight.lowestHealth, fight.told.endings[1].lowestHealth, fight.told.gold, fight.gold, fight.hasRisen and ', with another level' or '', fight.told.endings[1].hasTurnedBack and ', with creeps that turn back' or ''))
+
+        for place, index in ipairs(fight.told.endings[1].order) do
+            Echo(string.format('CLEARING     %s, told dead after %.1f s, came %.1f s', fight.told.endings[1].creeps[index].kind, fight.told.endings[1].deathTimes[index] / 1000, (fight.deaths[place] or 0) / 1000))
+        end
+
+        if not isNear then
+            worse = worse + 1
+        end
+
+        if not fight.hasWon then
+            table.insert(failures, fight.title)
+        end
+    end
+
+    Expect('whether there were enough fights, and not ' .. #fights, #fights >= leastFights, true)
+    Expect('who was said to live and died', table.concat(failures, ', '), '')
+    Expect('whether at most a tenth of ' .. #fights .. ' fights went worse than told, and not ' .. worse, worse <= worseShare * #fights, true)
+end
+
+-- Returns The Fights Of The Heroes Of Both Teams With These Items At These Levels, With As Many Rounds At Each As Are Wanted, And With "Change" Called Once The Camps Are Full If It Is Given
+local function ClearCampsOfBothTeams(items, levels, roundCount, Change)
+    local fights = {}
+
+    ClearMap()
+
+    for _, bot in pairs(BrainCheck.bots) do
+        Replace(bot.brain, 'startingItems', items)
+    end
+
+    for _, team in ipairs { object:GetTeam(), GetEnemyTeam() } do
+        local bots, done = GetBots(team), {}
+
+        -- The Heroes Of The Other Team Would Attack Whoever Comes Near The Camps Where They Have Been Left
+        ResetHeroes()
+        ThinkAs(bots[1])
+
+        local places = FindCamps(bots[1], math.huge)
+
+        for _, level in ipairs(levels) do
+            for _, fight in ipairs(ClearCamps(bots, places, level, roundCount, done, Change)) do
+                table.insert(fights, fight)
+            end
+        end
+    end
+
+    return fights
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5|BrainGlaciusBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5 bots2:BrainLegionnaireBot@5|BrainSwiftbladeBot@5|BrainMoonQueenBot@5|BrainParasiteBot@5|BrainOpheliaBot@5
+function checks.Clearing_Goes_As_Told()
+    ExpectAsTold(ClearCampsOfBothTeams(strongItems, { 1, 6, 11 }, 4))
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainLegionnaireBot@5|BrainSwiftbladeBot@5|BrainMoonQueenBot@5|BrainParasiteBot@5|BrainOpheliaBot@5 bots2:BrainFlintBeastwoodBot@5|BrainGlaciusBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Clearing_Goes_As_Told_In_Camps_That_Are_Twice_As_Strong()
+    ExpectAsTold(ClearCampsOfBothTeams(deflectingItems, { 11, 16 }, 2, DoubleCreeps))
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainLegionnaireBot@5|BrainSwiftbladeBot@5|BrainMoonQueenBot@5|BrainParasiteBot@5|BrainOpheliaBot@5 bots2:BrainFlintBeastwoodBot@5|BrainGlaciusBot@5|BrainMagmusBot@5|BrainPredatorBot@5|BrainWitchSlayerBot@5
+function checks.Clearing_Goes_As_Told_At_Night()
+    ExpectAsTold(ClearCampsOfBothTeams(strongItems, { 6, 11 }, 2, function()
+        -- By Day, The Heroes See More
+        WaitForLooks()
+
+        for minutes = 1, 60 do
+            if not HoN.IsNight() then
+                Testing.SetTimeOfDawn(HoN.GetMatchTime() - minutes * 60000)
+            end
+        end
+
+        Expect('whether it is night', HoN.IsNight(), true)
+    end))
+end

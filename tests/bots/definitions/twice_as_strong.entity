@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<state
+    name="State_BrainCheck_TwiceAsStrong"
+    ishidden="true"
+
+    basedamagemultiplier="1.0"
+    maxhealthmultiplier="1.0"
+>
+</state>
