@@ -1393,7 +1393,7 @@ function checks.Group_That_Is_Too_Strong_Keeps_All_Others_From_Coming()
     WaitForLooks()
 
     local clearing, income = HoN.GetTeamBotBrain().clearing, GetIncome()
-    local gold = clearing.DescribeGroup({ 'Neutral_Goat' }, 0, 0, 1)[1].gold
+    local goat = clearing.DescribeGroup({ 'Neutral_Goat' }, 0, 0, 1)[1]
     local duration, healthCost
 
     -- The Hero Wins Every Fight Without A Dragon, And All Of Them Go Alike
@@ -1470,16 +1470,15 @@ function checks.Group_That_Is_Too_Strong_Keeps_All_Others_From_Coming()
         duration, healthCost = unpack(fight)
 
         for seconds = 60, 360, 60 do
-            local all = GetEarnings(MakeCamp(5, 5), seconds)
-            local fightCount = math.floor(all.gold / gold + 0.5)
+            local fightCount = math.floor(GetEarnings(MakeCamp(5, 5), seconds).gold / goat.gold + 0.5)
 
             for _, case in ipairs { { 1, 3 }, { 2, 3 }, { 3, 5 }, { 4, 5 } } do
                 local camp = MakeCamp(unpack(case))
                 local count, what = CountFights(camp, camp.shares, case[1], fightCount), case[1] .. ' of ' .. case[2] .. ' groups in ' .. seconds .. ' seconds of fight ' .. index
                 local earnings = GetEarnings(camp, seconds)
 
-                ExpectNear('how many fights bring gold with ' .. what, earnings.gold / gold, count, 0.001)
-                ExpectNear('how many fights bring experience with ' .. what, earnings.experience / all.experience * fightCount, count, 0.001)
+                ExpectNear('how many fights bring gold with ' .. what, earnings.gold / goat.gold, count, 0.001)
+                ExpectNear('how many fights bring experience with ' .. what, earnings.experience / goat.experience[1], count, 0.001)
             end
         end
     end
@@ -1491,7 +1490,7 @@ function checks.Group_That_Is_Too_Strong_Keeps_All_Others_From_Coming()
 
     camp.groups[1], camp.counts[1] = { 'Neutral_Goat', 'Neutral_Goat' }, { Neutral_Goat = 2 }
     camp.creeps, camp.arrivals = clearing.DescribeGroup({ 'Neutral_Goat' }, arena.x, arena.y, 1), { 'Neutral_Goat' }
-    ExpectNear('how many creeps bring gold after a group that the team has seen in part', GetEarnings(camp, 240).gold / gold, 2, 0.001)
+    ExpectNear('how many creeps bring gold after a group that the team has seen in part', GetEarnings(camp, 240).gold / goat.gold, 2, 0.001)
 end
 
 function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits_For_It()
