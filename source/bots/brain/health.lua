@@ -9,12 +9,6 @@ local health = object.health
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local buildings, alive = 0x02, 0x20
 
--- What It Is Worth, In The Worth Of Creeps, To Keep All Of The Health Instead Of A Little More Than A Third Of It, Or Any Share Instead Of A Little More Than A Third Of That Share; Every Point Counts For More, The Fewer Of Them Are Left
-local healthWorth = 400
-
--- What A Second Away From The Creeps Costs, In The Worth Of Creeps That Is Lost With It
-health.secondWorth = 8
-
 -- A Hero At Home Is Healthy With This Share Of Its Health
 health.healthyShare = 0.95
 
@@ -41,7 +35,7 @@ local hitTime = 5000
 local joiningTime = 100
 
 -- How The Hero Is In This Frame, How Much Of Its Health Is Left Once Everything Has Landed That Is In The Air, And Whether Anybody But A Creep Has Shot Any Of That
-local hero, current, maximum, healing = nil, 0, 0, 0
+local hero, current, maximum, healing = nil, 0, 1, 0
 local remaining, isShotAt = 0, false
 
 -- When Anybody But A Creep Has Hit The Hero Last, And How Long After The Hit Before It
@@ -64,13 +58,14 @@ local effects = {}
 -- What Health Is Worth
 -----------------------------------------------------------------------------
 
+-- Returns Which Share Of All Its Health The Hero Has Once Everything Has Landed That Is In The Air
+function health.GetShare()
+    return remaining / maximum
+end
+
 -- Returns What It Costs The Hero To Take This Much Damage, Which Is More Than Anything If The Hero Dies Of It
 function health.GetCost(damage)
-    if damage >= remaining then
-        return math.huge
-    end
-
-    return healthWorth * math.log(remaining / (remaining - damage))
+    return -object.worth.GetHealthWorth((remaining - damage) / maximum)
 end
 
 -----------------------------------------------------------------------------
@@ -197,7 +192,7 @@ local function GetWorthOfEffect(effect, expected)
     local healed = math.max(0, math.min(effect.rate * workingSeconds, maximum - expected - healing * workingSeconds))
     local usedShare = healed / (effect.rate * effect.duration / 1000)
 
-    return healthWorth * math.log((expected + healed) / expected) - effect.price * (1 - usedShare), healed
+    return object.worth.GetHealthWorth((expected + healed) / maximum, expected / maximum) - effect.price * (1 - usedShare), healed
 end
 
 -- Returns What It Costs To Walk To A Tree, To Use An Item There, And To Walk Back
@@ -210,7 +205,7 @@ local function GetCostOfTree(place, effect, now)
         + object.danger.GetDamageAt(place.x, place.y, arrivalTime, leavingTime)
         + object.danger.GetDamageOnWay({ place, position }, leavingTime)
 
-    return health.secondWorth * 2 * walkingTime / 1000 + health.GetCost(damage)
+    return object.worth.GetSecondWorth() * 2 * walkingTime / 1000 + health.GetCost(damage)
 end
 
 -- Returns The Tree That Costs The Hero The Least, With What It Costs, If There Is One From Where It Is Back In Time For Its Next Swing
@@ -228,7 +223,7 @@ local function FindTree(effect, now)
         local walkingTime = Vector3.Distance2D(position, tree:GetPosition()) / speed
 
         -- The Walk Alone Can Cost Too Much Already
-        if not lostTrees[tree] and walkingTime < latestWalk and health.secondWorth * 2 * walkingTime / 1000 < bestCost then
+        if not lostTrees[tree] and walkingTime < latestWalk and object.worth.GetSecondWorth() * 2 * walkingTime / 1000 < bestCost then
             local cost = GetCostOfTree(tree:GetPosition(), effect, now)
 
             if cost < bestCost then
@@ -368,7 +363,7 @@ local function GetWorthOfGoingHome(expected)
     local share = math.min(1, expected / maximum)
     local walkingSeconds = Vector3.Distance2D(hero:GetPosition(), well.position) / hero:GetMoveSpeed()
 
-    return -healthWorth * math.log(share) - health.secondWorth * (2 * walkingSeconds + (1 - share) / well.rate)
+    return object.worth.GetHealthWorth(1, share) - object.worth.GetSecondWorth() * (2 * walkingSeconds + (1 - share) / well.rate)
 end
 
 -- Returns Where A Walk Home Ends, Since The Well Itself Can Stand On Ground Where Nobody Can Walk
@@ -470,7 +465,7 @@ local function GetCostOfWay(way, now, distance)
     local speed = hero:GetMoveSpeed()
     local damage, average = object.danger.GetDamageOnWay(judged, now, (length - nextLeft) / speed * 1000)
 
-    return health.secondWorth * (length - distance) / speed + health.GetCost(damage), average
+    return object.worth.GetSecondWorth() * (length - distance) / speed + health.GetCost(damage), average
 end
 
 -- Returns Whether A Way Turns Away From A Direction By More Than A Hero That Is Chased Would

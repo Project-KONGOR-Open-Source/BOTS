@@ -225,7 +225,7 @@ end
 -- Returns What The Hero Can Take From A Place, Less What It Costs To Be Away From The Creeps
 local function GetGain(targets, x, y, reach, candidate, arrivalTime)
     local missing = max(0, sqrt((candidate.x - x) ^ 2 + (candidate.y - y) ^ 2) - reach)
-    local gain = (candidate.isKept and positioning.movingWorth or 0) - health.secondWorth * missing / heroSpeed / 1000
+    local gain = (candidate.isKept and positioning.movingWorth or 0) - object.worth.GetSecondWorth() * missing / heroSpeed / 1000
 
     for _, target in ipairs(targets) do
         local walking = max(0, sqrt((candidate.x - target.x) ^ 2 + (candidate.y - target.y) ^ 2) - target.reach) / heroSpeed
