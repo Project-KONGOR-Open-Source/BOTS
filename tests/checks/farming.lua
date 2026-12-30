@@ -385,6 +385,29 @@ function checks.Deny_Is_Worth_What_It_Keeps_From_The_Enemy()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4
+function checks.Deny_Still_Counts_When_The_Enemy_Has_Just_Gone_Out_Of_Sight()
+    local hero = SendToArena(object)
+    local enemy, enemyID = BringEnemy(arena + east * 700)
+    local enemyHero = enemy:GetHeroUnit()
+    local _, _, creep, Remove = GetWorthOfCreep(hero, object:GetTeam())
+    local denied = GetDeniedExperience(creep, { enemyHero })
+
+    Testing.ApplyState(enemyID, 'State_Pet_Stealth', 60000)
+    WaitFor('the enemy hero to go out of sight', 1, function() return enemyHero:GetPosition() == nil end)
+
+    for _ = 1, 10 do
+        coroutine.yield()
+    end
+
+    local swing = object.farming.GetSwings()[1]
+
+    -- The Bot Does Not See Any More Whether The Enemy Hero Could Take The Creep, But Knows That It Cannot Be Far
+    ExpectWorth('a deny beside an enemy hero who was there a moment ago', swing ~= nil and swing.worth or 0, denied)
+    WaitFor('the bot to give the deny up, since the enemy hero can be far away', 10, function() return object.farming.GetSwings()[1] == nil end)
+    Remove()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4
 function checks.Last_Hit_Is_Worth_Its_Gold_And_What_A_Deny_Would_Take()
     local hero = SendToArena(object)
     local mate = GetBots(object:GetTeam())[2]
