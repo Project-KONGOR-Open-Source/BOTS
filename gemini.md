@@ -7,7 +7,7 @@
  - a bot never gets extra gold, extra experience, extra vision, or an artificial delay; its level only changes how exact its play and its judgement are
 
  - only the difficulty settings know what a level means; hero scripts, behaviours, and plans never ask which level a bot has
-   - RIGHT: swingTime = swingTime + object.levels.GetDelay(act)
+   - RIGHT: swingTime = swingTime + object.levels.GetDelay('swing', creep)
    - WRONG: if level == 1 then swingTime = swingTime + 200 end
 
  - nothing in "source/bots/brain" uses "Testing", "Cmd", "Exec", or "Cvar", because no player can change the match or the match server

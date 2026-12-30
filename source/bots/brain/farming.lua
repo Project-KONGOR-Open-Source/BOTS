@@ -5,7 +5,7 @@ local object = getfenv(0).object
 object.farming = {}
 
 local farming = object.farming
-local attack, forecast, levels, positioning = object.attack, object.forecast, object.levels, object.positioning
+local attack, danger, forecast, levels = object.attack, object.danger, object.forecast, object.levels
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, heroes, alive = 0x01, 0x04, 0x20
@@ -53,6 +53,9 @@ local now, hero, timing, readyStep, swungAtUnit
 -- What Held When The Hero Has Planned Last, Counted From Then: How It Fought, And How The Enemy Heroes Did That The Bot Saw, Who Can Take The Creeps As Well
 local fighter
 local rivals = {}
+
+-- The First Weak Creep Of The Last Plan At Which The Hero Could Not Strike, If There Was One
+local unreachableUnit
 
 -- What Comes If No Hero Strikes Again; Nobody Can Rely On An Enemy Hero To Finish Its Swing And To Attack On, Which It Does Only As Long As It Likes
 local quietFuture
@@ -179,7 +182,7 @@ local function LookAtDamage(creep, isOwn)
     end
 
     -- Taking The Damage For Smaller Is The Same As Taking The Health For Higher, So The Hits Of Enemy Heroes Are Misjudged Like The Own Ones
-    creep.misjudgement = 1 + levels.GetDamageError(unit)
+    creep.misjudgement = 1 + levels.GetDamageError('swing', unit)
     creep.lowest, creep.highest = lowest / creep.misjudgement, highest / creep.misjudgement
     creep.deniableHealth = isOwn and unit:GetMaxHealth() * deniableShare or nil
 
@@ -197,6 +200,8 @@ local function LookAtCreep(creep)
     creep.landingStep = landingTime ~= nil and floor((landingTime - now) / stepLength + 0.5) or nil
 
     if landingTime == nil then
+        unreachableUnit = unreachableUnit or unit
+
         return false
     end
 
@@ -222,7 +227,7 @@ local function JudgeWorth(creep)
         creep.worth = (creep.deniableHealth ~= nil and 0 or gold) + experience
     end
 
-    return creep.worth * levels.GetJudgement(creep.unit)
+    return creep.worth * levels.GetJudgement('swing', creep.unit)
 end
 
 -- Returns The First Step In Which The Lowest Health Of A Creep, Or Its Highest, Is No More Than This, Or "math.huge" If That Is After The Forecast
@@ -330,12 +335,12 @@ end
 
 -- Returns What The Hero Loses Where It Strikes At A Creep, Until It Has Struck
 local function GetLoss(creep)
-    if creep.lookCount ~= positioning.GetLookCount() then
+    if creep.lookCount ~= danger.GetLookCount() then
         local opening = GetOpenings(creep, 0)[1]
         local strikingTime = now + ((opening < stepCount and max(opening, creep.landingStep) or creep.landingStep) - creep.flightSteps) * stepLength
 
-        creep.lookCount = positioning.GetLookCount()
-        creep.loss = positioning.GetLoss(creep.strikingX, creep.strikingY, strikingTime - fighter.actionSteps * stepLength, strikingTime)
+        creep.lookCount = danger.GetLookCount()
+        creep.loss = danger.GetLoss(creep.strikingX, creep.strikingY, strikingTime - fighter.actionSteps * stepLength, strikingTime)
     end
 
     return creep.loss
@@ -528,7 +533,7 @@ local function FindCreeps()
     local seenUnits = HoN.GetUnitsInRadius(hero:GetPosition(), fighter.stride * stepCount + hero:GetAttackRange(), units + heroes + alive)
 
     LookAtRivals(seenUnits)
-    creeps, refused, quietFuture = {}, {}, forecast.LeaveOutPlayers()
+    creeps, refused, unreachableUnit, quietFuture = {}, {}, nil, forecast.LeaveOutPlayers()
 
     for _, unit in pairs(seenUnits) do
         local team = unit:GetTeam()
@@ -585,10 +590,10 @@ function farming.IsTurn()
     return (floor(HoN.GetGameTime() / stepLength + 0.5) + object.sight.lookingInterval * lanePlace + object:GetTeam()) % turnCount == 0
 end
 
--- Returns Whether An Enemy Hero Has Struck Since The Last Plan, After Which It Cannot Take A Creep For A While
+-- Returns Whether An Enemy Hero Has Struck Since The Last Plan, After Which It Cannot Take A Creep For A While; A Copy Of One Can Be Gone By Now
 local function HasRivalStruck()
     for _, rival in ipairs(rivals) do
-        local rivalTiming = rival.readyStep == 0 and rival.unit:GetAttackTiming() or nil
+        local rivalTiming = rival.readyStep == 0 and rival.unit:IsValid() and rival.unit:GetAttackTiming() or nil
 
         if rivalTiming ~= nil and rivalTiming.impactTime == nil and rivalTiming.readyTime ~= nil then
             return true
@@ -616,13 +621,14 @@ local function IsPlanKept()
     end
 
     for _, swing in ipairs(plan) do
-        if swing.target:GetPosition() == nil then
+        if not swing.target:IsValid() or swing.target:GetPosition() == nil then
             return false
         end
     end
 
+    -- That A Hero Wants Nothing Which Could Not Strike, Such As A Stunned One, Tells Nothing Any More Once It Can
     if plan[1] == nil then
-        return true
+        return unreachableUnit == nil or not unreachableUnit:IsValid() or attack.GetLandingTime(hero, unreachableUnit) == nil
     end
 
     local creep, landingTime = known[plan[1].target], attack.GetLandingTime(hero, plan[1].target)
@@ -785,7 +791,7 @@ local formerSwungAtUnit
 -- Has The Hero Notice A Creep Anew, And Make A New Error With Its Next Swing At It, Once A Swing At It Has Struck
 local function EndSwing()
     if formerSwungAtUnit ~= nil and swungAtUnit == nil and readyStep > 0 then
-        levels.Forget(formerSwungAtUnit)
+        levels.Forget('swing', formerSwungAtUnit)
 
         if known[formerSwungAtUnit] ~= nil then
             known[formerSwungAtUnit].noticedTime = nil
@@ -812,7 +818,7 @@ local function IsDue(swing)
     -- The Hero Notices A Creep Only Once, Even If The Plan Wants Something Else In Between
     creep.noticedTime = creep.noticedTime or now
 
-    return now >= creep.noticedTime + levels.GetDelay(swing.target)
+    return now >= creep.noticedTime + levels.GetDelay('swing', swing.target)
 end
 
 -- Returns Whether The Hero Attacks A Creep, Or Can Attack Whatever It Likes, As One Without Orders Does
@@ -834,7 +840,7 @@ function farming.Act(plan)
 
     if IsDue(swing) then
         if behaviour == nil or behaviour:GetType() ~= 'Attack' or behaviour:GetTarget() ~= swing.target then
-            object:OrderEntity(hero, 'Attack', swing.target)
+            object.orders.Give('OrderEntity', hero, 'Attack', swing.target)
         end
 
         return true
@@ -842,7 +848,7 @@ function farming.Act(plan)
 
     -- A Swing That Is Of No Use Any More Is Broken Off
     if IsAttackingCreep(behaviour) then
-        object:Order(hero, 'Hold')
+        object.orders.Give('Order', hero, 'Hold')
 
         return true
     end

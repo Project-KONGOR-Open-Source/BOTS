@@ -796,7 +796,19 @@ local function LookAround(shared, centre, radius)
     return scene
 end
 
+-- Returns Whether Another Bot Of The Team Has Looked At Any Unit Of A Scene Since, Which Changes What The Scene Tells About That Unit, Since All Scenes Share What Is Known About Each One
+function sight.IsOutdated(scene)
+    for _, actor in ipairs(scene.actors) do
+        if actor.countedTime > scene.time then
+            return true
+        end
+    end
+
+    return false
+end
+
 -- Returns A Scene Of This Step That Shows Everything Around A Place, Which Another Bot May Have Looked At Already
+-- It Holds Only Until Anybody Looks At Its Units In A Later Step, So Whoever Needs Something Of It For Longer Has To Copy That
 function sight.GetScene(shared, centre, radius)
     local time = HoN.GetGameTime()
 

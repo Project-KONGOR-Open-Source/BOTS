@@ -1,0 +1,75 @@
+Deaths: 11
+    3: while the bot waited for creeps
+        Killed By: heroes (3 times)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 3
+        What They Had Decided Before: not to go home (3 times)
+        When: Glacius (Legion) At 0:45, 1:16; Magmus (Hellbourne) At 0:50
+    2: after the bot had decided too late to go home
+        Killed By: heroes (twice)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 2
+        What They Had Decided Before: going home with less than a quarter of their health left (once), running home with less than a quarter of their health left (once)
+        When: Glacius (Legion) At 1:26, 1:38
+    1: after a decision about "dance", which this tool does not know
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: not to go home (once)
+        When: Glacius (Legion) At 0:12
+    1: after the bot had decided to go home, but before it got there, and after the decision "wait" about "creep", which this tool does not know
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: going home with less than a quarter of their health left (once)
+        When: Glacius (Legion) At 1:04
+    1: after the bot had decided to go home, while it was hindered by something that this tool does not know: "frozen"
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: going home with less than a quarter of their health left (once)
+        When: Glacius (Legion) At 1:46
+    1: after the decision "flank" about "place", which this tool does not know
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: not to go home (once)
+        When: Glacius (Legion) At 1:08
+    1: after the decision "guard" about "creep", which this tool does not know, and after the decision "hide" about "health", which this tool does not know
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: something that this tool does not know: "hide" (once)
+        When: Glacius (Legion) At 1:12
+    1: while the bot went for a creep, and after a decision about "dance", which this tool does not know
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: not to go home (once)
+        When: Glacius (Legion) At 0:24
+Creeps That The Bots Had Planned For And Did Not Get: 7
+    2: after the bot had given the creep up, for a reason that this tool does not know: "dance"
+        Taken By: other creeps (twice)
+        What They Had Decided Before: something that this tool does not know: "dance" (twice)
+        When: Glacius (Legion) At 0:11, 0:22
+    1: after the bot had given the creep up, for a reason that this tool does not know: "late"
+        Taken By: other creeps (once)
+        What They Had Decided Before: something that this tool does not know: "late" (once)
+        When: Glacius (Legion) At 1:21
+    1: after the bot had given the creep up, for a reason that this tool does not know: "walking"
+        Taken By: other creeps (once)
+        What They Had Decided Before: taking no creep (once)
+        When: Glacius (Legion) At 1:20
+    1: after the bot had seen that its own hit would come too late
+        Taken By: other creeps (once)
+        What They Had Decided Before: something that this tool does not know: "dance" (once)
+        When: Glacius (Legion) At 0:23
+    1: before the bot's own hit landed, and the log does not tell how far it had come (half of the bots' own hits would have landed at least 0.50 seconds after the creep died)
+        Taken By: other creeps (once)
+        What They Had Decided Before: taking this creep next (once)
+        When: Glacius (Legion) At 1:19
+    1: while the bot's own hit had come as far as "charging", which this tool does not know (half of the bots' own hits would have landed at least 0.50 seconds after the creep died)
+        Taken By: other creeps (once)
+        What They Had Decided Before: taking this creep next (once)
+        When: Glacius (Legion) At 1:18
+Failures Of The Brain Itself: 201
+    200: in the part "farming": "farming.lua 656 attempt to index field unit a nil value"
+        When: Magmus (Hellbourne) At 1:48, 1:58
+    1: in the part "journal": "journal.lua 300 attempt to call a nil value"
+        When: Magmus (Hellbourne) At 1:49
+Other Mistakes: 1
+    1: stumble
+        What They Had Decided Before: something that this tool does not know (once)
+        When: Glacius (Legion) At 0:18

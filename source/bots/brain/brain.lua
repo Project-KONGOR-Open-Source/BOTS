@@ -11,9 +11,12 @@ runfile '/bots/brain/levels.lua'
 runfile '/bots/brain/map.lua'
 runfile '/bots/brain/attack.lua'
 runfile '/bots/brain/knowledge.lua'
+runfile '/bots/brain/orders.lua'
 runfile '/bots/brain/sight.lua'
 runfile '/bots/brain/forecast.lua'
+runfile '/bots/brain/casting.lua'
 runfile '/bots/brain/health.lua'
+runfile '/bots/brain/danger.lua'
 runfile '/bots/brain/positioning.lua'
 runfile '/bots/brain/farming.lua'
 runfile '/bots/brain/journal.lua'
@@ -32,12 +35,62 @@ local lastWayHome
 local buyingInterval = 500
 local nextBuyingTime = 0
 
-local loggedErrors = {}
+-- A Hero With Less Than This Share Of Its Health Goes Home While Nobody Can Tell Whether That Is Best
+local hurtShare = 0.35
+
+-- Whether The Hero Went Home In The Last Frame
+local isGoingHome = false
+
+-- For How Long A Module That Has Made A Mistake Is Neither Asked Nor Believed, In Milliseconds; This Has To Be Longer Than Any Of Them Waits Until It Decides Anew, Since It Only Fails Then, And Would Tell What It Knew Before The Mistake In Between
+brain.restingTime = 1000
+
+-- The Modules That Have Made A Mistake, With Until When They Rest
+local failed = {}
+
+-- How Many Different Mistakes Are Logged At Most, Since One That Names A Number Can Be Another One In Every Frame
+local errorLimit = 50
+local loggedErrors, loggedErrorCount = {}, 0
 
 brain.startingItems = { 'Item_RunesOfTheBlight', 'Item_HealthPotion', 'Item_MinorTotem' }
 
 -- The Combat Events Of This Frame
 brain.events = {}
+
+-- The Next Swings Of The Hero, Of Which There Is None As Long As Nobody Has Planned Any
+brain.plan = {}
+
+-- Logs Each Different Mistake Once, Up To A Limit
+local function LogError(message)
+    if not loggedErrors[message] and loggedErrorCount < errorLimit then
+        loggedErrors[message], loggedErrorCount = true, loggedErrorCount + 1
+        Echo('Brain Error: ' .. message .. ' (' .. object:GetName() .. ')')
+    end
+end
+
+-- Takes In A Mistake That A Module Has Made, Which Is Logged, And Counted By The Journal; A Mistake In Counting It Must Not Stop Those Who Still Work Either
+function brain.NoteError(name, message)
+    failed[name] = HoN.GetGameTime() + brain.restingTime
+    LogError(tostring(message))
+
+    local succeeded, problem = pcall(function()
+        object.journal.NoteError(name, tostring(message))
+    end)
+
+    if not succeeded then
+        LogError(tostring(problem))
+    end
+end
+
+-- Has A Module Do Something, And Returns What It Answers, Or Nothing If It Makes A Mistake, Which Stops None Of The Other Modules
+local function Ask(name, Do, ...)
+    local succeeded, answer = pcall(Do, ...)
+
+    if succeeded then
+        return answer
+    end
+
+    brain.NoteError(name, answer)
+end
 
 local function LearnAbility(hero)
     if hero:GetAbilityPointsAvailable() == 0 then
@@ -85,8 +138,31 @@ local function Walk(hero, destination)
     local goal = behaviour ~= nil and behaviour:GetType() == 'Move' and behaviour:GetGoalPosition() or nil
 
     if goal == nil or Vector3.Distance2D(goal, destination) > object.positioning.tolerance then
-        object:OrderPosition(hero, 'Move', destination)
+        object.orders.Give('OrderPosition', hero, 'Move', destination)
     end
+end
+
+-- Returns Where The Hero Goes On Its Way Home, Or Nothing If It Does Not Go Home; If "health.lua" Has Failed, A Hero That Is Hurt Goes Straight To Its Well
+local function FindWayHome(hero)
+    if not failed.health then
+        isGoingHome = object.health.IsGoingHome()
+    else
+        isGoingHome = hero:GetHealth() < hero:GetMaxHealth() * (isGoingHome and object.health.healthyShare or hurtShare)
+    end
+
+    if not isGoingHome then
+        return nil
+    end
+
+    local wayHome = not failed.health and Ask('health', object.health.GetWayHome) or nil
+
+    if wayHome ~= nil then
+        return wayHome
+    end
+
+    local well = Ask('health', object.health.GetWell)
+
+    return well and well.position or nil
 end
 
 -----------------------------------------------------------------------------
@@ -95,16 +171,22 @@ end
 
 -- Hands Over The Level That The Game Has Given The Bot
 function brain.TakeLevel(variables)
-    object.levels.Set(variables and variables.nDifficulty)
+    object.levels.Set(variables.nDifficulty)
 end
 
 -- Takes In What The Bot Can See
 function brain.Observe()
     brain.heroUnit = object:GetHeroUnit()
-    object.forecast.Update()
-    object.knowledge.Update()
-    object.health.Update()
-    object.positioning.Update()
+    Ask('levels', object.levels.Update)
+    Ask('forecast', object.forecast.Update)
+    Ask('knowledge', object.knowledge.Update)
+    Ask('health', object.health.Update)
+    Ask('danger', object.danger.Update)
+    Ask('positioning', object.positioning.Update)
+
+    -- "positioning.lua" Judges Places By The Last Look Of "danger.lua", Which Is An Old One If That Has Failed
+    failed.positioning = failed.positioning or failed.danger
+
     object.journal.Update()
 end
 
@@ -116,9 +198,17 @@ function brain.Plan()
     -- There Is No Lane Before The Team Brain Has Thought For The First Time, Nor On A Map Without Lanes; The Hero Then Stays Where It Is
     brain.lane = brain.heroUnit ~= nil and lanes[brain.heroUnit:GetUniqueID()] or nil
     object.journal.Note('lane', brain.lane)
-    brain.plan = object.farming.Plan()
-    brain.destination = object.positioning.GetPlace()
-    object.health.Decide()
+    brain.plan = not failed.farming and Ask('farming', object.farming.Plan) or {}
+    brain.destination = not failed.positioning and Ask('positioning', object.positioning.GetPlace) or nil
+
+    -- Whatever Has Failed, The Hero Still Walks To Its Lane, Unless The Map Has Never Told Where That Is
+    if brain.destination == nil and next(failed) ~= nil and brain.lane ~= nil then
+        brain.destination = not failed.map and Ask('map', object.map.GetCreepMeeting, brain.lane) or object.map.GetLastCreepMeeting(brain.lane)
+    end
+
+    if not failed.health then
+        Ask('health', object.health.Decide, not failed.positioning and object.positioning.IsDeadly())
+    end
 end
 
 -- Gives The Orders
@@ -129,44 +219,40 @@ function brain.Act()
         return
     end
 
-    LearnAbility(hero)
-    BuyStartingItems(hero)
+    Ask('brain', LearnAbility, hero)
+    Ask('brain', BuyStartingItems, hero)
 
-    local wayHome = object.health.IsGoingHome() and object.health.GetWayHome() or nil
+    local wayHome = FindWayHome(hero)
 
     -- A Hero That Is Chased Must Not Go On In The Old Direction For A While
     if wayHome ~= lastWayHome then
         lastWayHome, nextWalkingTime = wayHome, 0
     end
 
-    if wayHome ~= nil then
-        Walk(hero, wayHome)
-    elseif not object.farming.Act(brain.plan) and not object.health.UseItem() then
-        Walk(hero, brain.destination)
+    local isBusy = wayHome == nil and not failed.farming and Ask('farming', object.farming.Act, brain.plan)
+
+    if wayHome == nil and not isBusy and not failed.health then
+        isBusy = Ask('health', object.health.UseItem)
+    end
+
+    if not isBusy then
+        Walk(hero, wayHome or brain.destination)
     end
 end
 
--- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame, And Each Different One Is Logged Once
-local function Run(part, ...)
-    local succeeded, message = pcall(brain[part], ...)
-
-    if succeeded then
-        return
-    end
-
-    message = tostring(message)
-
-    if not loggedErrors[message] then
-        loggedErrors[message] = true
-        Echo('Brain Error: ' .. message .. ' (' .. object:GetName() .. ')')
-    end
-end
-
+-- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame, But A Bot Without A Level Does Not Play At All
 function object:onthink(variables)
-    Run('TakeLevel', variables)
-    Run('Observe')
-    Run('Plan')
-    Run('Act')
+    brain.TakeLevel(variables)
+
+    for name, endTime in pairs(failed) do
+        if HoN.GetGameTime() >= endTime then
+            failed[name] = nil
+        end
+    end
+
+    Ask('brain', brain.Observe)
+    Ask('brain', brain.Plan)
+    Ask('brain', brain.Act)
 
     if #brain.events > 0 then
         brain.events = {}

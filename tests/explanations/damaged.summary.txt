@@ -1,0 +1,14 @@
+WARNING: Glacius (Legion) Wrote A Line At 0:55 That This Tool Cannot Read, So It Is Not Counted: "mistake creep#1 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:take hit:none late:soon"
+WARNING: The Log Of The Bots Has Pictures At 1:18 That This Tool Cannot Read, So They Are Left Out
+Deaths: 1
+    1: while the bot waited for creeps
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
+        What They Had Decided Before: not to go home (once)
+        When: Magmus (Hellbourne) At 1:20
+Creeps That The Bots Had Planned For And Did Not Get: 1
+    1: before the bot began its swing (half of the bots' own hits would have landed at least 0.30 seconds after the creep died)
+        Taken By: somebody that the log does not tell (once)
+        What They Had Decided Before: taking this creep next (once)
+        When: Glacius (Legion) At 0:56
+Failures Of The Brain Itself: None

@@ -1,0 +1,16 @@
+The log of the match "damaged" ends at 1:20, so it tells nothing about 8:00.
+The log of the match "invented" ends at 2:00, so it tells nothing about 8:00.
+The log of the match "written" ends at 4:25, so it tells nothing about 8:00.
+Deaths: 1
+    1: after the bot had decided to go home, but could not move for most or all of the time left
+        Killed By: heroes (once)
+        Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 1 of 1
+        What They Had Decided Before: going home with less than a quarter of their health left (once)
+        When: Magmus (Legion) At 9:37
+Creeps That The Bots Had Planned For And Did Not Get: 1
+    1: after the bot had seen that its own hit would come too late
+        Taken By: other creeps (once)
+        What They Had Decided Before: hitting another creep (once)
+        When: Magmus (Legion) At 9:15
+Failures Of The Brain Itself: None
+Creeps That A Teammate Took Instead: 6

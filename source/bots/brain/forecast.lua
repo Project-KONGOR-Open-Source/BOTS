@@ -489,9 +489,15 @@ local function GetCreep(scene, unit)
     return actor ~= nil and actor.isCreep and actor.time == scene.time and actor or nil
 end
 
--- Returns Whether What The Bot Has Seen In Its Last Look Still Holds
+-- Returns Whether What The Bot Has Seen In Its Last Look Still Holds, Which It Does For One More Step At Most, And Not Once Another Bot Has Looked At The Same Units Since
 local function IsPresentKnown()
-    return present ~= nil and HoN.GetGameTime() - present.time <= stepLength
+    if present == nil or HoN.GetGameTime() - present.time > stepLength then
+        return false
+    elseif present.shared.time ~= present.sharedTime then
+        present.sharedTime, present.isOutdated = present.shared.time, present.isOutdated or sight.IsOutdated(present.scene)
+    end
+
+    return not present.isOutdated
 end
 
 -- Returns Whether A Future Is One Of The Last Look, Or An Earlier One As Which Everything Has Come Until Then, And Tells About A Creep
@@ -538,10 +544,11 @@ function forecast.Look()
 
         -- What The Hero Can Reach Within The Forecast
         local radius = hero:GetMoveSpeed() * horizon / 1000 + hero:GetAttackRange()
-        local scene = GetScene(teamBrain ~= nil and teamBrain.forecasts or ownForecasts, hero:GetPosition(), radius)
+        local shared = teamBrain ~= nil and teamBrain.forecasts or ownForecasts
+        local scene = GetScene(shared, hero:GetPosition(), radius)
         local actor = scene.byUnit[hero]
 
-        present = { time = scene.time, scene = scene, attackingHero = actor ~= nil and IsAttackingCreep(actor, scene) and hero or nil }
+        present = { time = scene.time, shared = shared, sharedTime = scene.time, scene = scene, attackingHero = actor ~= nil and IsAttackingCreep(actor, scene) and hero or nil }
     end
 end
 
@@ -557,6 +564,7 @@ function forecast.Update()
 end
 
 -- Returns What The Bot Has Seen Of The Fights Around Its Hero In Its Last Look, As "sight.lua" Puts It Together, Or Nothing While Its Hero Is Dead
+-- It Holds Only While The Bot Is Thinking In This Frame, Since The Next Look Of Any Bot Of The Team Can Change What It Tells About The Units, So Whoever Needs Something Of It In A Later Frame Has To Copy That
 function forecast.GetScene()
     return IsPresentKnown() and present.scene or nil
 end
@@ -644,13 +652,13 @@ function forecast.GetFallTime(creep, health, isHighest, future)
     return fallStep <= stepCount and future.time + fallStep * stepLength or nil
 end
 
--- Returns When Others Kill A Creep At The Earliest And At The Latest In The Courses That Are Played, Without The Latter If They May Not Do So Within The Forecast, And Nothing If They Do Not At All, Or If The Bot Cannot Tell, As With A Future Of An Earlier Look
+-- Returns When Others Kill A Creep At The Earliest And At The Latest In The Courses That Are Played, Without The Latter If They May Not Do So Within The Forecast, Nothing If They Do Not At All, Or FALSE If The Bot Cannot Tell, As With A Future Of An Earlier Look
 -- What Happens Can Lie Outside Of Them, As With The Health
 function forecast.GetDeathTime(creep, future)
     future = future or present
 
     if not CanTell(future, creep) then
-        return nil
+        return false
     end
 
     local earliest, latest = stepCount, 0
@@ -675,7 +683,8 @@ function forecast.IsForeseen(future, creep)
         return false
     end
 
-    local health = creep:GetHealth()
+    -- One That Has Died Is Gone After A While
+    local health = creep:IsValid() and creep:GetHealth() or nil
     local lowest, highest = GetHealthInCourses(future.courses, creep, (HoN.GetGameTime() - future.time) / stepLength)
 
     -- A Creep Is Shown With Whole Points Of Health

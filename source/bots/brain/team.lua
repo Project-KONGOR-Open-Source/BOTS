@@ -9,6 +9,7 @@ runfile '/bots/brain/memory.lua'
 runfile '/bots/brain/memory_traces.lua'
 runfile '/bots/brain/memory_cooldowns.lua'
 runfile '/bots/brain/memory_uses.lua'
+runfile '/bots/brain/vision.lua'
 runfile '/bots/brain/clearing.lua'
 runfile '/bots/brain/income.lua'
 
@@ -69,5 +70,6 @@ function object:onthink()
 
     object.memory.Update()
     object.memory.UpdateUses()
+    object.vision.Update()
     object.income.Update()
 end

@@ -25,14 +25,24 @@ levels.spreads = {
 local forgetAfter = 30000
 local sweepInterval = 5000
 
-local spread = levels.spreads[1]
+-- The Level Of The Bot, And What It Means, Which Nobody Knows Before The Game Has Told It
+local currentLevel, spread
+
+-- What Was Drawn For Each Act That Is Going On, By The Word For What The Bot Does, Such As "swing", And Then By Whom Or What It Does That To, So That Two Things That It Does To The Same Unit Have Errors Of Their Own
 local acts = {}
 local actCount = 0
 local nextSweepTime = 0
 
 -- What Was Drawn For An Act Is Kept As Shares Of The Spread, So That The Act Keeps Its Error If The Level Changes
-local function GetAct(act)
-    local drawn = acts[act]
+local function GetAct(word, subject)
+    local ofWord = acts[word]
+
+    if ofWord == nil then
+        ofWord = {}
+        acts[word] = ofWord
+    end
+
+    local drawn = ofWord[subject]
 
     if drawn == nil then
         local direction = math.random() * 2 * math.pi
@@ -48,7 +58,7 @@ local function GetAct(act)
             judgement = math.random() * 2 - 1
         }
 
-        acts[act] = drawn
+        ofWord[subject] = drawn
         actCount = actCount + 1
     end
 
@@ -62,10 +72,18 @@ local function DescribeSpread()
     return 'late:' .. spread.timing .. ' damage:' .. spread.damage * 100 .. ' distance:' .. spread.distance .. ' judgement:' .. spread.judgement * 100
 end
 
--- Called In Every Frame With The Level The Game Gives; Anything That Is Not A Level Leaves The Level As It Was, Which Is The Weakest One Before The First Valid Call
+-- Called In Every Frame With The Level The Game Gives; Anything That Is Not A Level Is An Error
 function levels.Set(level)
-    spread = levels.spreads[level] or spread
-    object.journal.Note('level', levels.spreads[level] ~= nil and level or nil, DescribeSpread)
+    if levels.spreads[level] == nil then
+        error('A Bot Needs A Level From 1 To ' .. #levels.spreads .. ', And Got "' .. tostring(level) .. '"')
+    end
+
+    currentLevel, spread = level, levels.spreads[level]
+end
+
+-- Called In Every Frame; Writes The Level Down, And Now And Then Forgets What Nobody Has Asked About For Long
+function levels.Update()
+    object.journal.Note('level', currentLevel, DescribeSpread)
 
     local time = HoN.GetGameTime()
 
@@ -75,10 +93,12 @@ function levels.Set(level)
 
     nextSweepTime = time + sweepInterval
 
-    for act, drawn in pairs(acts) do
-        if time - drawn.askedTime > forgetAfter then
-            acts[act] = nil
-            actCount = actCount - 1
+    for _, ofWord in pairs(acts) do
+        for subject, drawn in pairs(ofWord) do
+            if time - drawn.askedTime > forgetAfter then
+                ofWord[subject] = nil
+                actCount = actCount - 1
+            end
         end
     end
 end
@@ -97,30 +117,30 @@ local function GetDrawnDelay(drawn)
 end
 
 -- Returns How Late The Act Starts, In Milliseconds
-function levels.GetDelay(act)
-    return GetDrawnDelay(GetAct(act))
+function levels.GetDelay(word, subject)
+    return GetDrawnDelay(GetAct(word, subject))
 end
 
 -- Returns How Far Off The Estimate Of Damage Is, As A Share Of The Damage Of The Act
-function levels.GetDamageError(act)
-    return GetAct(act).damage * spread.damage
+function levels.GetDamageError(word, subject)
+    return GetAct(word, subject).damage * spread.damage
 end
 
 -- Returns How Far Off The Aim Point Is, As A Vector On The Ground
-function levels.GetDistanceError(act)
-    local drawn = GetAct(act)
+function levels.GetDistanceError(word, subject)
+    local drawn = GetAct(word, subject)
 
     return Vector3.Create(drawn.distanceX * spread.distance, drawn.distanceY * spread.distance)
 end
 
 -- Returns The Factor For The Worth Of A Plan
-function levels.GetJudgement(act)
-    return 1 + GetAct(act).judgement * spread.judgement
+function levels.GetJudgement(word, subject)
+    return 1 + GetAct(word, subject).judgement * spread.judgement
 end
 
 -- Returns The Errors That The Bot Commits At An Act Which It Has Asked About Before: The Delay, How Far Off The Damage Is, And How Far Off The Worth Is; Changes Nothing About The Act, So That The Journal Can Ask
-function levels.GetErrors(act)
-    local drawn = acts[act]
+function levels.GetErrors(word, subject)
+    local drawn = acts[word] ~= nil and acts[word][subject] or nil
 
     if drawn ~= nil then
         return GetDrawnDelay(drawn), drawn.damage * spread.damage, drawn.judgement * spread.judgement
@@ -128,9 +148,9 @@ function levels.GetErrors(act)
 end
 
 -- Is Called When The Act Is Over
-function levels.Forget(act)
-    if acts[act] ~= nil then
-        acts[act] = nil
+function levels.Forget(word, subject)
+    if acts[word] ~= nil and acts[word][subject] ~= nil then
+        acts[word][subject] = nil
         actCount = actCount - 1
     end
 end
