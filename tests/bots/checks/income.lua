@@ -18,6 +18,9 @@ local sharingDistance = 2000
 -- How Far A Forecast May Be Off, As A Share Of What Came, And How Many Of Ten May Be Worse
 local tolerance, worseShare = 0.2, 0.1
 
+-- The River, And A Hill Beside It
+local riverbed, hilltop = Vector3.Create(3900, 10900), Vector3.Create(3900, 11420)
+
 -- How Much Health May Always Be Missing Or Too Much, As A Share Of All That The Hero Has, Since One Hit More Or Less Is A Matter Of Luck
 local healthTolerance = 0.05
 
@@ -1599,7 +1602,8 @@ local function MakeFighter(changes)
     local fighter = {
         x = 0, y = 0, health = 600, maximumHealth = 600, healthRegen = 0, boundsRadius = 30, speed = 300, damage = 30, cooldown = 1500, duration = 1000, actionTime = 400, resistance = 0,
         damageMultiplier = 1, attackRange = 130, attackSpeed = 1, noticingRange = 400, armour = 0, magicResistance = 0, vulnerability = 1, states = {}, talents = { criticalFactor = 1, auras = {} },
-        turningAwayTime = 150, turningBackTime = 150, evasionMelee = 0, evasionRanged = 0, lifeSteal = 0, criticalFactor = 1, deflection = 0, deflectionChance = 0, strikes = {}, heals = {}
+        turningAwayTime = 150, turningBackTime = 150, evasionMelee = 0, evasionRanged = 0, lifeSteal = 0, criticalFactor = 1, deflection = 0, deflectionChance = 0, strikes = {}, heals = {},
+        missChance = 0, uphillMissChance = 0
     }
 
     for name, value in pairs(changes) do
@@ -1651,20 +1655,24 @@ function checks.Hit_That_Burns_Renews_The_Fire_And_Does_Not_Add_To_It()
     Expect('whether the hero walks to the next creep first', ending.deathTimes[2] - ending.deathTimes[1] > 500, true)
 end
 
-function checks.Shot_Uphill_Misses_More_Often()
+function checks.Hits_That_Miss_Make_A_Fight_Longer()
     local clearing = HoN.GetTeamBotBrain().clearing
 
     -- Returns How Long A Hero Takes To Kill A Creep That Stands So Much Higher
-    local function GetDuration(height, damage, projectileSpeed)
-        local hero = MakeFighter { y = -900, health = 5000, maximumHealth = 5000, damage = damage, attackRange = projectileSpeed ~= nil and 600 or 130, projectileSpeed = projectileSpeed }
+    local function GetDuration(height, damage, missChance, uphillMissChance, projectileSpeed)
+        local hero = MakeFighter {
+            y = -900, health = 5000, maximumHealth = 5000, damage = damage, missChance = missChance, uphillMissChance = uphillMissChance,
+            attackRange = projectileSpeed ~= nil and 600 or 130, projectileSpeed = projectileSpeed
+        }
 
         return clearing.Play(hero, { MakeFighter { health = 1200, maximumHealth = 1200, speed = 1 } }, { GetHeight = function(_, y) return y < -100 and 0 or height end }).duration
     end
 
-    Expect('how long it takes to kill a creep on a hill', GetDuration(100, 100, 900), GetDuration(0, 75, 900))
-    Expect('how long it takes to kill a creep on a little step', GetDuration(20, 100, 900), GetDuration(0, 100, 900))
-    Expect('how long it takes to kill a creep in a valley', GetDuration(-100, 100, 900), GetDuration(0, 100, 900))
-    Expect('how long it takes to kill a creep on a hill without a shot', GetDuration(100, 100), GetDuration(0, 100))
+    Expect('how long it takes to kill a creep on a hill', GetDuration(100, 100, 0, 0.5, 900), GetDuration(0, 50, 0, 0, 900))
+    Expect('how long it takes to kill a creep on a little step', GetDuration(20, 100, 0, 0.5, 900), GetDuration(0, 100, 0, 0, 900))
+    Expect('how long it takes to kill a creep in a valley', GetDuration(-100, 100, 0, 0.5, 900), GetDuration(0, 100, 0, 0, 900))
+    Expect('how long it takes if every other shot misses anywhere', GetDuration(0, 100, 0.5, 0.5, 900), GetDuration(0, 50, 0, 0, 900))
+    Expect('how long it takes without shots if every other hit misses', GetDuration(0, 100, 0.5, 0.5), GetDuration(0, 50, 0, 0))
 end
 
 function checks.Creep_That_Hurts_The_Most_For_Its_Health_Comes_First()
@@ -1868,6 +1876,110 @@ local function SetLevel(bot, level)
             end
         end
     end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainFlintBeastwoodBot@5|BrainMagmusBot@5 bots2:BrainMagmusBot@5
+function checks.Heroes_Miss_As_Often_As_The_Match_Server_Tells()
+    local clearing, bots = HoN.GetTeamBotBrain().clearing, GetBots(object:GetTeam())
+    local shooter, fighter = bots[1]:GetHeroUnit(), bots[2]:GetHeroUnit()
+
+    ClearMap()
+    ResetHeroes()
+
+    -- Each Of The Two Is The Target Of The Other One
+    for index, bot in ipairs(bots) do
+        Replace(bot.brain, 'Act', function() end)
+        PutAt(bot, hilltop + Vector3.Create(200 * index, 0))
+    end
+
+    coroutine.yield()
+
+    local function ExpectAsTold(what, hero, target)
+        local description = clearing.DescribeHero(hero)
+
+        ExpectNear('how often ' .. what .. ' misses', description.missChance, hero:GetMissChance(target, target:GetPosition()), 0.001)
+        ExpectNear('how often ' .. what .. ' misses uphill', description.uphillMissChance, hero:GetMissChance(target, riverbed), 0.001)
+
+        return description.missChance, description.uphillMissChance
+    end
+
+    local missChance, uphillMissChance = ExpectAsTold('a hero that shoots', shooter, fighter)
+
+    Expect('whether a hero that shoots misses more often uphill', uphillMissChance > missChance, true)
+    ExpectAsTold('a hero that does not shoot', fighter, shooter)
+
+    for _, bot in ipairs(bots) do
+        Testing.ApplyState(GetHeroID(bot), 'State_BrainCheck_HalfBlind', 20000)
+    end
+
+    coroutine.yield()
+    ExpectNear('how often a hero misses that hardly sees', ExpectAsTold('a hero that shoots and hardly sees', shooter, fighter), 0.5, 0.001)
+    ExpectNear('how often the other one misses', ExpectAsTold('a hero that does not shoot and hardly sees', fighter, shooter), 0.5, 0.001)
+end
+
+-- Match: map:caldavar mode:bm casual:true allowduplicate:true bots1:BrainFlintBeastwoodBot@5 bots2:BrainMagmusBot@5
+function checks.No_Shot_Misses_Uphill_In_A_Casual_Match()
+    -- Returns A Camp And A Place From Where A Shot At It Goes Uphill
+    local function FindHill()
+        for _, camp in ipairs(GetIncome().GetCamps()) do
+            for angle = 0, 345, 15 do
+                local place = camp.position + Vector3.Create(math.cos(math.rad(angle)), math.sin(math.rad(angle))) * 500
+
+                if HoN.GetPathLength(place, camp.position) ~= nil and HoN.GetGroundHeight(camp.position) - HoN.GetGroundHeight(place) >= 100 then
+                    return camp, place
+                end
+            end
+        end
+    end
+
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+
+    EmptyCamps()
+
+    local clearing, income = HoN.GetTeamBotBrain().clearing, GetIncome()
+    local camp, place = FindHill()
+    local hillCount = 0
+
+    Replace(object.brain, 'Act', function() end)
+    Testing.LevelMax(heroID)
+    Testing.Refresh(heroID)
+    PutAt(object, place)
+    WaitForLooks()
+
+    for _, kinds in ipairs(camp.groups) do
+        local told
+
+        WaitFor('the fight to be played through', 10, function()
+            told = income.GetClearing(hero, {
+                creeps = clearing.DescribeGroup(kinds, camp.position.x, camp.position.y, 1), version = 0, isGuessed = false, chaseTime = camp.chaseTime, chaseDistance = camp.chaseDistance
+            })
+
+            return told ~= nil
+        end)
+
+        local ending = told.endings[1]
+
+        -- Returns How Long The Same Fight Takes If The Ground Is That High, And If The Hero Misses That Often Uphill
+        local function GetDuration(GetHeight, uphillMissChance)
+            local description = clearing.DescribeHero(hero)
+
+            description.uphillMissChance = uphillMissChance
+
+            return clearing.Play(description, ending.creeps, { order = ending.order, isNight = HoN.IsNight(), chaseTime = camp.chaseTime, chaseDistance = camp.chaseDistance, GetHeight = GetHeight }).duration
+        end
+
+        local levelDuration = GetDuration(nil, 0)
+
+        if GetDuration(function(x, y) return HoN.GetGroundHeight(Vector3.Create(x, y)) end, 0.25) > levelDuration then
+            hillCount = hillCount + 1
+        end
+
+        Expect('how long the fight on the hill takes with ' .. table.concat(kinds, ' '), told.duration, levelDuration)
+    end
+
+    Expect('whether the hill would count in another match', hillCount > 0, true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainKrakenBot@5|BrainGauntletBot@5|BrainEbulusBot@5|BrainPestilenceBot@5|BrainGladiatorBot@5 bots2:BrainKrakenBot@5

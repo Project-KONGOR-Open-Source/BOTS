@@ -22,9 +22,6 @@ local helpingRange, returningRange, returningChaseTime = 500, 500, 3000
 -- Somebody Who Follows Somebody Else Goes Where The Other One Is Now, So Nobody Walks For Longer Than This At A Time
 local longestWalk = 200
 
--- How Much Higher The Target Has To Stand For A Shot To Miss More Often, And How Likely It Misses Then, Which The Match Server Does Not Tell Either
-local uphillHeight, uphillMissChance = 65, 0.25
-
 -- No Fight With A Camp Takes As Long As This
 local longestFight = 240000
 
@@ -356,11 +353,12 @@ function clearing.Play(hero, creeps, options)
         end
     end
 
-    -- Returns Which Part Of The Shots Of The Hero Hits A Creep From Where The Hero Stands
+    -- Returns Which Part Of What The Hero Does To A Creep From Where It Stands Does Not Miss
     local function GetAim(foe)
-        local isUphill = options.GetHeight ~= nil and options.GetHeight(foe.x, foe.y) - options.GetHeight(heroX, heroY) >= uphillHeight
+        local canCount = options.GetHeight ~= nil and hero.uphillMissChance ~= hero.missChance
+        local isUphill = canCount and options.GetHeight(foe.x, foe.y) - options.GetHeight(heroX, heroY) >= clearing.uphillHeight
 
-        return isUphill and 1 - uphillMissChance or 1
+        return 1 - (isUphill and hero.uphillMissChance or hero.missChance)
     end
 
     -- Has What A Creep Hits With Arrive At The Hero
@@ -541,7 +539,7 @@ function clearing.Play(hero, creeps, options)
             heroImpactTime, heroTurnedTime = nil, time + hero.turningAwayTime
 
             if hero.projectileSpeed == nil then
-                Hit(target, 1)
+                Hit(target, GetAim(target))
             else
                 table.insert(shots, { foe = target, part = GetAim(target), time = time + max(stepLength, RoundUp(GetDistance(heroX, heroY, target.x, target.y) / hero.projectileSpeed * 1000)) })
             end

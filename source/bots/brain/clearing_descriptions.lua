@@ -9,10 +9,11 @@
 --     cooldown        How Long It Does Not Come Again After That, Or Nothing If Every Hit Can Have It
 --     duration        The Time Over Which The Amount Is Spread, Which A New Hit Begins Again Instead Of Adding To It, Or Nothing If It Comes At Once
 --     isMagic, isPure Which Armour Counts Against It, If Any Does
+-- "missChance" And "uphillMissChance" Are How Likely A Hit Of The Hero Misses A Target On Level Ground, And One That Stands At Least "clearing.uphillHeight" Higher
 
 local object = getfenv(0).object
 
-local attack, clearing, knowledge = object.attack, object.clearing, object.knowledge
+local attack, clearing, knowledge, map = object.attack, object.clearing, object.knowledge, object.map
 
 local abs, huge, max = math.abs, math.huge, math.max
 
@@ -25,7 +26,7 @@ local valueTolerance = 0.01
 -- What Counts Of A Hero In A Fight, With 1 Where More Of It Is Better And -1 Where Less Of It Is, And The Same For Each Of Its Strikes And Heals
 local worths = {
     damage = 1, cooldown = -1, duration = -1, actionTime = -1, attackRange = 1, speed = 1, maximumHealth = 1, healthRegen = 1, resistance = 1, evasionMelee = 1, evasionRanged = 1,
-    lifeSteal = 1, criticalFactor = 1, deflection = 1, deflectionChance = 1
+    lifeSteal = 1, criticalFactor = 1, deflection = 1, deflectionChance = 1, missChance = -1, uphillMissChance = -1
 }
 local strikeWorths = { amount = 1, share = 1, chance = 1, cooldown = -1, duration = -1 }
 
@@ -36,6 +37,21 @@ local blendedStrengths = {
 
 -- Rules Of The Game That The Match Server Tells Only For Units In Sight: What A Point Of Armour Adds To The Hits That It Takes To Kill Somebody, As A Share Of Them, And Which Part Of Its Damage A Creep Of The Jungle Does To A Hero
 local armourWorth, jungleMultiplier = 0.06, 0.6
+
+-- How Much Higher A Target Has To Stand For Shots To Miss It More Often, Which The Match Server Does Not Tell
+clearing.uphillHeight = 65
+
+-- How Likely A Shot Uphill Misses Where The Match Server Cannot Be Asked, Since The Team Has No Building That Stands So High Above A Lane
+local usualUphillMissChance = 0.25
+
+-- What The Team Looks For To Find Its Buildings
+local buildings, alive = 0x02, 0x20
+
+-- How Far Apart The Places On The Lanes Are Among Which The Lowest One Is Looked For
+local placeDistance = 250
+
+-- The "building" Of The Team On The Highest Ground, And The Lowest "place" On The Lanes, If That Is Far Enough Below It
+local hill
 
 -- What The Abilities Of Each Kind Of Creep Do To Its Attacks And To Its Friends
 local talents = {}
@@ -353,6 +369,54 @@ local function TakeBackLoans(description, hero, ownStates)
     return isBlended
 end
 
+-- Returns The "building" And The "place", For Which The Team Looks Only Once As Long As The Building Stands
+local function FindHill()
+    if hill ~= nil and (hill.building == nil or hill.building:IsValid() and hill.building:IsAlive()) then
+        return hill
+    end
+
+    local highest, lowest = -huge, huge
+
+    hill = {}
+
+    for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), huge, buildings + alive)) do
+        local height = building:GetTeam() == object:GetTeam() and HoN.GetGroundHeight(building:GetPosition()) or -huge
+
+        if height > highest then
+            hill.building, highest = building, height
+        end
+    end
+
+    for _, lane in ipairs(map.GetLanes()) do
+        for distance = 0, map.GetLaneDistance(lane, map.GetLanePosition(lane, huge)), placeDistance do
+            local place = map.GetLanePosition(lane, distance)
+            local height = HoN.GetGroundHeight(place) or huge
+
+            if height < lowest then
+                hill.place, lowest = place, height
+            end
+        end
+    end
+
+    hill.place = highest - lowest >= clearing.uphillHeight and hill.place or nil
+
+    return hill
+end
+
+-- Returns How Likely A Hit Of A Hero Misses On Level Ground And Uphill
+-- The Match Server Tells That Only For A Target In Sight, And Only For Where It Stands Now, Which Fits Neither A Camp That Nobody Sees Nor A Creep That Walks Up To The Hero, So The Target Is A Building Of The Team
+local function GetMissChances(hero, isShooter)
+    local found = FindHill()
+    local building, place = found.building, found.place
+    local missChance = building ~= nil and hero:GetMissChance(building, building:GetPosition()) or 0
+
+    if place ~= nil then
+        return missChance, hero:GetMissChance(building, place)
+    end
+
+    return missChance, isShooter and 1 - (1 - missChance) * (1 - usualUphillMissChance) or missChance
+end
+
 -- Returns What Counts Of A Hero Of The Team For A Fight With A Camp; "former" Is What It Was Before If That Is Known, Than Which It Gets No Better While A State Strengthens It In A Way That Nobody Can Tell Apart
 -- What Its Abilities Do When It Uses Them Is Not In Here Yet: It Belongs Into "strikes", Each With The Mana That It Costs, Once The Bots Can Use Abilities
 function clearing.DescribeHero(hero, former)
@@ -389,6 +453,8 @@ function clearing.DescribeHero(hero, former)
         strikes = {},
         heals = {}
     }
+
+    description.missChance, description.uphillMissChance = GetMissChances(hero, description.projectileSpeed ~= nil)
 
     for slot = 0, lastAbilitySlot do
         local ability = hero:GetAbility(slot)
