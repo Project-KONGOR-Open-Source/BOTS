@@ -1502,7 +1502,10 @@ function checks.Group_That_Is_Too_Strong_Keeps_All_Others_From_Coming()
             income.GetClearing(hero, camp)
 
             for _, creeps in ipairs((income.camps.GetContents(camp))) do
-                isKnown = isKnown and creeps.fights[hero:GetUniqueID()].isPlayed
+                local fight = creeps.fights[hero:GetUniqueID()]
+
+                -- Nobody Asks For The Fight With A Group That Cannot Be There
+                isKnown = isKnown and (fight == nil or fight.isPlayed)
             end
 
             return isKnown
@@ -1557,6 +1560,11 @@ function checks.Group_That_Is_Too_Strong_Keeps_All_Others_From_Coming()
     camp.groups[1], camp.counts[1] = { 'Neutral_Goat', 'Neutral_Goat' }, { Neutral_Goat = 2 }
     camp.creeps, camp.arrivals = clearing.DescribeGroup({ 'Neutral_Goat' }, arena.x, arena.y, 1), { 'Neutral_Goat' }
     ExpectNear('how many creeps bring gold after a group that the team has seen in part', GetEarnings(camp, 240).gold / goat.gold, 2, 0.001)
+
+    -- Every Second Time Nobody Comes, Which Keeps Nobody Else From Coming
+    camp = MakeCamp(1, 2)
+    camp.groups[2], camp.counts[2], camp.shares = {}, {}, { 1, 0 }
+    ExpectNear('how many fights bring gold if one of the groups is empty', GetEarnings(camp, 240).gold / goat.gold, 3, 0.001)
 end
 
 function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits_For_It()
