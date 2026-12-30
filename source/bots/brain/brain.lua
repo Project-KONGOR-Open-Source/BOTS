@@ -187,9 +187,9 @@ function brain.Plan()
     brain.plan = not failed.farming and Ask('farming', object.farming.Plan) or {}
     brain.destination = not failed.positioning and Ask('positioning', object.positioning.GetPlace) or nil
 
-    -- Whatever Has Failed, The Hero Still Walks To Its Lane
+    -- Whatever Has Failed, The Hero Still Walks To Its Lane, Unless The Map Has Never Told Where That Is
     if brain.destination == nil and next(failed) ~= nil and brain.lane ~= nil then
-        brain.destination = Ask('map', object.map.GetCreepMeeting, brain.lane)
+        brain.destination = not failed.map and Ask('map', object.map.GetCreepMeeting, brain.lane) or object.map.GetLastCreepMeeting(brain.lane)
     end
 
     if not failed.health then

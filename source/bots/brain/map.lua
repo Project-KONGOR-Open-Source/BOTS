@@ -476,6 +476,9 @@ function map.GetLaneDistance(laneName, position)
     return (FindOnLine(lane.ownLine, position))
 end
 
+-- Where The Creeps Met On Each Lane When This Bot Was Told So Last
+local lastMeetings = {}
+
 -- Returns Where The Creeps Of Both Teams Fight On A Lane, Or Where They Will Meet Next, As Far As The Team Can Know; Once Creeps Of The Enemy Have Come Into The Bot's Own Base, That Is Beside The Lane, Where They Stand
 function map.GetCreepMeeting(laneName)
     local teamBrain = HoN.GetTeamBotBrain()
@@ -485,7 +488,22 @@ function map.GetCreepMeeting(laneName)
         return nil
     end
 
-    return teamBrain.map.FindCreepMeeting(laneName)
+    local meeting = teamBrain.map.FindCreepMeeting(laneName)
+
+    if meeting ~= nil then
+        local last = lastMeetings[laneName] or {}
+
+        lastMeetings[laneName], last.x, last.y = last, meeting.x, meeting.y
+    end
+
+    return meeting
+end
+
+-- Returns What "GetCreepMeeting" Has Answered Last, Or Nothing If It Never Has; It Works Nothing Out, So That It Can Be Asked When That One Fails
+function map.GetLastCreepMeeting(laneName)
+    local last = lastMeetings[laneName]
+
+    return last and Vector3.Create(last.x, last.y)
 end
 
 -- Works Out What "GetCreepMeeting" Answers, Which Is For The Team Brain Only

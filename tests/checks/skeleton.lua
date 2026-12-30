@@ -278,6 +278,23 @@ function checks.Hero_Goes_To_Its_Lane_Whatever_Fails()
     end)
 end
 
+function checks.Hero_Goes_Where_The_Creeps_Met_Last_When_The_Map_Fails()
+    ClearMap()
+
+    local start = object.map.GetLanePosition('middle', 2500)
+    local hero, heroID = ResetHeroes { player = object, position = start }
+    local well = object.health.GetWell().position
+    local distance = Vector3.Distance2D(start, well)
+
+    CatchErrors()
+    WaitFor('the hero to know where the creeps meet', 5, function() return object.brain.destination end)
+    Replace(object.map, 'GetCreepMeeting', function() error('a mistake in the map made for this check') end)
+    coroutine.yield()
+    Testing.OrderHold(heroID)
+    Testing.SetPosition(heroID, start.x, start.y)
+    WaitFor('the hero to walk to its lane although the map fails', 10, function() return Vector3.Distance2D(hero:GetPosition(), well) > distance + 800 end)
+end
+
 function checks.Mistakes_That_Are_Never_The_Same_Do_Not_Fill_The_Log()
     local logged, failCount = CatchErrors(), 0
 
