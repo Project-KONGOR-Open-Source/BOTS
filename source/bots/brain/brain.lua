@@ -41,7 +41,7 @@ local hurtShare = 0.35
 -- Whether The Hero Went Home In The Last Frame
 local isGoingHome = false
 
--- For How Long A Module That Has Made A Mistake Is Neither Asked Nor Believed, In Milliseconds; This Has To Be Longer Than Any Of Them Waits Until It Decides Anew, Since It Only Fails Then, And Would Tell What It Knew Before The Mistake In Between
+-- For How Long A Module That Has Made A Mistake Is Not Believed, In Milliseconds, And Only Asked To Take In What The Bot Sees; This Has To Be Longer Than Any Of Them Waits Until It Decides Anew, Since It Only Fails Then, And Would Tell What It Knew Before The Mistake In Between
 brain.restingTime = 1000
 
 -- The Modules That Have Made A Mistake, With Until When They Rest
@@ -183,8 +183,9 @@ function brain.Observe()
     Ask('danger', object.danger.Update)
     Ask('positioning', object.positioning.Update)
 
-    -- "positioning.lua" Judges Places By The Last Look Of "danger.lua", Which Is An Old One If That Has Failed
+    -- "positioning.lua" And "farming.lua" Judge Places By The Last Look Of "danger.lua", Which Is An Old One If That Has Failed
     failed.positioning = failed.positioning or failed.danger
+    failed.farming = failed.farming or failed.danger
 
     object.journal.Update()
 end

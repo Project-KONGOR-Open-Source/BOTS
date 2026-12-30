@@ -4,7 +4,7 @@ local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
 local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, ResetHeroes, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.ResetHeroes, checking.ReloadScripts
-local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
+local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, CatchErrors, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.CatchErrors, checking.arena
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, alive = 0x01, 0x20
@@ -1707,6 +1707,37 @@ function checks.Creep_That_Costs_More_Than_It_Brings_Is_Left_Alone()
     WaitFor('the death of the creep', 10, function() return IsDead(creeps[1]) end)
     coroutine.yield()
     Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+end
+
+-- Without A Look At The Dangers, No Place Would Seem To Cost Anything, Not Even One Under A Tower
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.No_Creep_Is_Taken_While_Nobody_Knows_The_Dangers()
+    local hero = SendToArena(object)
+    local kills, failCount = hero:GetCreepKills(), 0
+
+    CatchErrors()
+    Replace(object.danger, 'Update', function()
+        failCount = failCount + 1
+        error('a mistake in the look at the dangers made for this check')
+    end)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 350 }
+    }
+
+    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.8)
+
+    -- The Mistake Lasts Longer Than A Module Rests
+    local endTime = HoN.GetGameTime() + 2 * object.brain.restingTime
+
+    WaitFor('the bot to have rested twice', 5, function()
+        Expect('how many swings are planned at the creep', #object.brain.plan, 0)
+
+        return HoN.GetGameTime() >= endTime
+    end)
+
+    Expect('whether the look at the dangers has failed more than once', failCount > 1, true)
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 0)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
