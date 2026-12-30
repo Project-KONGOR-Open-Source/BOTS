@@ -527,7 +527,7 @@ local function LookAtCamp(camp, hero)
         NoteArrivals(camp)
         hasChanged = hasChanged or camp.isGuessed
         camp.isGuessed, camp.seenTime = false, time
-    elseif next(known) ~= nil then
+    elseif next(known) ~= nil or #newCreeps > 0 then
         camp.seenTime = time
     end
 
@@ -541,6 +541,17 @@ local function LookAtCamp(camp, hero)
         camp.version = camp.version + 1
         CountStacks(camp)
     end
+end
+
+-- Returns Whether Creeps That Nobody Has Seen Can Keep A Camp From Being Filled Now
+local function HidesCreeps(camp)
+    if not camp.isGuessed or #camp.arrivals == 0 then
+        -- A Group Of Which Nobody Has Seen Anything Stays, Or Another One Would Come Each Minute Without A Reason
+        return camp.isGuessed
+    end
+
+    -- If Nobody Has Seen Any Of Them Since The Last Filling, Somebody Else Can Have Killed The Others Before That
+    return #FindGroups(camp, camp.arrivals) > 0 and camp.seenTime >= (camp.fillTime or -huge)
 end
 
 -- Notes That The Camps Have Been Filled, As Far As Nobody Who The Team Knows Of Has Stood In The Way
@@ -564,9 +575,7 @@ local function Refill()
         local camp = list[index]
 
         if camp.nextSpawnTime ~= nil and camp.nextSpawnTime ~= present.nextSpawnTime then
-            local places, isComplete = FindLastGroups(camp)
-            -- If Nobody Has Seen All Who Came The Last Time, The Others Still Stand There
-            local isBlocked = camp.isGuessed and #places > 0 and not isComplete or camp.maximumStacks ~= nil and camp.stacks >= camp.maximumStacks
+            local isBlocked = HidesCreeps(camp) or camp.maximumStacks ~= nil and camp.stacks >= camp.maximumStacks
 
             for _, creep in ipairs(camp.creeps) do
                 isBlocked = isBlocked or Vector3.Distance2D(Vector3.Create(creep.x, creep.y), camp.position) <= camp.radius
@@ -578,6 +587,8 @@ local function Refill()
                 camp.version = camp.version + 1
                 CountStacks(camp)
             end
+
+            camp.fillTime = camp.nextSpawnTime
         end
 
         camp.nextSpawnTime = present.nextSpawnTime

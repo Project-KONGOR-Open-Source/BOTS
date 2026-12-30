@@ -962,7 +962,7 @@ function checks.Camp_Seen_In_Part_Holds_One_Group()
     Expect('which group the team takes for the last one', camp.shares[FindGroup(camp, kinds)], 1)
 end
 
-function checks.Creep_That_Nobody_Has_Seen_Keeps_Its_Camp_From_Being_Filled()
+function checks.Creep_That_Nobody_Has_Seen_Keeps_Its_Camp_From_Being_Filled_Once()
     ClearMap()
     ResetHeroes { position = arena }
     EmptyCamps()
@@ -972,6 +972,9 @@ function checks.Creep_That_Nobody_Has_Seen_Keeps_Its_Camp_From_Being_Filled()
 
     FillCamps()
     camp.shares = nil
+
+    local formerPlace = FindGroup(camp, GetTrueKinds(camp))
+
     HideCreep(camp)
     PutAt(object, found.place)
     WaitForLooks()
@@ -995,6 +998,17 @@ function checks.Creep_That_Nobody_Has_Seen_Keeps_Its_Camp_From_Being_Filled()
     -- The Dead Lie There For A While
     WaitFor('one creep to be left', 30, function() return not GetTrueKinds(camp):find(' ') end)
     Expect('whether that is what stands there', GetTrueKinds(camp), guesses)
+
+    -- Nobody Has Seen Anybody There For Longer Than A Minute, So Somebody Else Can Have Killed The Last One Before The Camp Was Filled Again
+    spawnTime = camp.nextSpawnTime
+    WaitFor('the minute after', 70, function() return camp.nextSpawnTime ~= spawnTime end)
+    WaitForLooks()
+
+    local contents, shares = GetIncome().camps.GetContents(camp)
+
+    Expect('how many groups the camp can hold after two minutes', #contents, #camp.groups)
+    Expect('how likely the group that came last has come again', shares[formerPlace], 0)
+    Expect('how many groups there are after two minutes', camp.stacks, 1)
 end
 
 -- Has The Team See All But One Creep Of A Camp, And All But One Place, And Returns What Shows That Creep Again
