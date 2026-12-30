@@ -256,8 +256,7 @@ end
 
 -- Notes All That Decides Whether A Weak Creep Is Worth A Thought, And Returns Whether It Is
 local function JudgeCreep(creep)
-    creep.worth = shared.GetWorth(creep, ownHeroes, enemies)
-    creep.judgedWorth = creep.worth * levels.GetJudgement('swing', creep.unit)
+    creep.judgedWorth = shared.GetWorth(creep, ownHeroes, enemies) * levels.GetJudgement('swing', creep.unit)
 
     -- A Creep Can Be Worth A Hit From A Tower, But Not More Than It Brings
     if creep.judgedWorth <= 0 or GetLoss(creep) >= creep.judgedWorth then
@@ -322,8 +321,8 @@ local function FindCreeps()
     table.sort(creeps, function(first, second) return first.deathStep < second.deathStep end)
 end
 
--- The Swings Of The Last Plan, What They Bring Together, And Whom The Hero Swung At When It Was Made
-local plan, planWorth, plannedSwungAtUnit = {}, 0, nil
+-- The Last Plan, And Whom The Hero Swung At When It Was Made
+local plan, plannedSwungAtUnit = {}, nil
 
 -- Returns Whether It Is The Hero's Turn To Plan; The Heroes Of A Team On The Same Lane Have Theirs Together, Since They Share What They Work Out, And All Others At Other Times
 function farming.IsTurn()
@@ -400,7 +399,7 @@ end
 -- Returns The Next Swings In Their Order, Each With Its "target", The "time" At Which It Starts, The "landingTime" Of Its Hit, Whether It "takes" The Creep Or Only Prepares It, From How Far Away, As "reach", And What The Creep Is Worth, As "worth"
 function farming.Plan()
     if not LookAtHero() then
-        plan, planWorth, quietFuture = {}, 0, nil
+        plan, quietFuture = {}, nil
 
         return plan
     elseif IsPlanKept() then
@@ -408,15 +407,12 @@ function farming.Plan()
     end
 
     forecast.Look()
-    plan, planWorth, plannedSwungAtUnit = {}, 0, swungAtUnit
+    plan, plannedSwungAtUnit = {}, swungAtUnit
     fighter = GetFighter(hero, timing.impactTime ~= nil, timing.readyTime)
     shared.fighter = fighter
     FindCreeps()
 
-    local order, orderWorth = shared.FindOrder(creeps, fighter, swungAtUnit)
-    local worth, judgedWorth = 0, 0
-
-    for index, swing in ipairs(order) do
+    for index, swing in ipairs(shared.FindOrder(creeps, fighter, swungAtUnit)) do
         local creep, step = swing.creep, swing.step
         local distance = sqrt((creep.x - fighter.x) ^ 2 + (creep.y - fighter.y) ^ 2)
 
@@ -428,14 +424,8 @@ function farming.Plan()
             reach = creep.reach,
             worth = creep.judgedWorth
         }
-
-        if swing.takes then
-            worth, judgedWorth = worth + creep.worth, judgedWorth + creep.judgedWorth
-        end
     end
 
-    -- How Wrong The Bot Is About Its Creeps Decides Only Between Them, Since It Is Wrong About Taking Creeps At All In Another Way
-    planWorth = judgedWorth > 0 and orderWorth * worth / judgedWorth or 0
     object.journal.NotePlan(plan, creeps, refused)
 
     return plan
@@ -487,18 +477,17 @@ local function IsOver()
     return false
 end
 
--- Returns The Plan To Take The Creeps On The Lane, Which Brings What The Next Swings Do, But No Less Than A Hero Usually Gets There, Since Creeps Come Again
+-- Returns The Plan To Take The Creeps On The Lane, Which Brings What A Hero Usually Gets There
+-- What The Next Swings Bring Does Not Count For More As Long As Nobody Can Tell How Likely The Hero Is To Die Meanwhile, Or A Hurt Hero Would Stay For One Creep After The Other; It Only Ends A Swing That It Has Begun
 function farming.GetPlan()
     swings = farming.Plan()
 
-    local usualWorth = object.worth.GetSecondWorth() * horizon / 1000
-
     return {
         name = 'farming',
-        worth = swings == plan and max(planWorth, usualWorth) or usualWorth,
-        duration = horizon,
+        worth = object.worth.GetSecondWorth(),
+        duration = 1000,
         risk = 0,
-        isIdle = swings[1] == nil,
+        isIdle = swungAtUnit == nil,
         targets = FindTargets(),
         nextTime = GetNextTime(),
         Act = ActOnSwings,

@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.ResetHeroes
+local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.ResetHeroes
 local SpawnCreeps, LowerHealth, GetEnemyTeam, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetEnemyTeam, checking.arena
 
 -- Has The Bot Forget What It Has Decided Before The Check, And Decide Nothing By Itself Any More, With The Errors Of A Level
@@ -202,32 +202,28 @@ function checks.Easy_Goes_Home_At_Another_Health_Than_Master()
     end
 end
 
+-- What A Creep Brings Must Not Speak For Staying As Long As Nobody Can Tell How Likely The Hero Is To Die Meanwhile
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
-function checks.Hurt_Hero_Takes_A_Sure_Creep_Before_It_Goes_Home()
+function checks.Hurt_Hero_Goes_Home_Instead_Of_Waiting_For_A_Creep()
     ClearMap()
 
     local place = GetPlaceOnLane(6000)
 
     Replace(object.map, 'GetCreepMeeting', function() return Vector3.Create(place.x, place.y) end)
-
-    -- As If An Enemy Hero Could Deny The Creep
     Replace(object.farming.shared, 'GetWorth', function() return 105 end)
 
     local hero, heroID = ResetHeroes { player = object, position = place, items = {} }
-    local kills, Act = hero:GetCreepKills(), object.brain.Act
-
-    Replace(object.brain, 'Act', function() end)
-    object:Order(hero, 'Hold')
-
+    local kills = hero:GetCreepKills()
     local creeps, creepIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = 'Ranged', position = place + Vector3.Create(350, 0) } }
+    local weakTime = HoN.GetGameTime() + 4000
 
-    -- The Creep Cannot Hurt The Hero, Which Would Go At Once Without It
+    -- The Creep Cannot Hurt The Hero, And Seems To Be Weak Enough Only Later
     Testing.Stun(creepIDs[1], 60000)
+    ReplaceHealth { [creeps[1]] = function(time) return time < weakTime and 200 or 20 end }
+    WaitFor('the hero to plan for the creep', 5, function() return object.farming.GetSwings()[1] ~= nil end)
+    Expect('whether a healthy hero goes home', object.health.IsGoingHome(), false)
+
     LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
-    LowerHealth(creeps[1], creepIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.7)
-    object.brain.Act = Act
-    WaitFor('the death of the creep', 5, function() return not creeps[1]:IsValid() or creeps[1]:IsAlive() == false end)
-    coroutine.yield()
-    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
-    WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+    WaitFor('the hero to go home', 1, function() return object.health.IsGoingHome() end)
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 0)
 end

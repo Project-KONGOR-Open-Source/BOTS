@@ -135,7 +135,7 @@ local function Begin(candidates, swinger, begunUnit)
     bestWorth, bestCount, searchCount = 0, 0, 0
 end
 
--- Returns The Best Order Of Swings, Each With The "creep", The "step" In Which The Hit Lands, And Whether It "takes" The Creep, And What They Are Worth Together
+-- Returns The Best Order Of Swings, Each With The "creep", The "step" In Which The Hit Lands, And Whether It "takes" The Creep
 function shared.FindOrder(candidates, swinger, begunUnit)
     local order, worthLeft = {}, 0
 
@@ -153,7 +153,7 @@ function shared.FindOrder(candidates, swinger, begunUnit)
         order[index] = { creep = bestCreeps[index], step = bestSteps[index], takes = bestTakes[index] }
     end
 
-    return order, bestWorth
+    return order
 end
 
 -- Returns Whether The Hero Would Swing At A Creep If There Were No Other
