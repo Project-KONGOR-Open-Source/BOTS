@@ -915,6 +915,15 @@ local function HideCreep(camp)
     return function() HoN.GetUnitsInRadius, HoN.CanSeePosition = GetUnitsInRadius, CanSeePosition end
 end
 
+-- Waits Until No Camp Will Be Filled For So Many Seconds, Since A Check Can Take That Long In Which Nothing May Come Between
+local function WaitForFilling(camp, seconds)
+    local spawnTime = camp.nextSpawnTime
+
+    if spawnTime - HoN.GetMatchTime() < seconds * 1000 then
+        WaitFor('the next minute', seconds + 5, function() return camp.nextSpawnTime ~= spawnTime end)
+    end
+end
+
 function checks.Camp_Seen_In_Part_Holds_One_Group()
     ClearMap()
     ResetHeroes { position = arena }
@@ -970,6 +979,7 @@ function checks.Creep_That_Nobody_Has_Seen_Keeps_Its_Camp_From_Being_Filled_Once
     local found = FindCamps(object, 1)[1]
     local camp = found.camp
 
+    WaitForFilling(camp, 20)
     FillCamps()
     camp.shares = nil
 
@@ -1074,6 +1084,7 @@ function checks.Stack_That_Comes_Into_Sight_One_By_One_Is_Not_Taken_For_A_Larger
     local outside = camp.position + (found.place - camp.position) * (1.5 * camp.radius / lookingDistance)
     local positions = {}
 
+    WaitForFilling(camp, 30)
     FillCamps()
 
     -- The First Group Is Away While The Second One Comes
@@ -1189,6 +1200,7 @@ function checks.Camp_Is_Empty_Once_A_Whole_Group_Has_Died()
 
     Testing.LevelMax(heroID)
     Testing.Refresh(heroID)
+    WaitForFilling(camp, 20)
     FillCamps()
 
     -- As If A Tree Stood Before A Place In The Camp Where Nobody Is
