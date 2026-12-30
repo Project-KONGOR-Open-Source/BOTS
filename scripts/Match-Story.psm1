@@ -11,9 +11,9 @@ Import-Module (Join-Path $PSScriptRoot 'Match-Logs.psm1') -Scope Local -Force
 # The Limits By Which Mistakes Are Judged
 # ---------------------------------------------------------------------------
 
-# Which Creeps Count As Lost Is Not Decided Here, But By The Brain, With The Limits In "journal.lua"
+# Which Creeps Count As Lost Is Not Decided Here, But By The Brain, With The Limits In "journal_losses.lua"
 
-# Only These Seconds Before A Death Or A Lost Creep Count As What Led To It; The Brain Has The Same Limit In "journal.lua", Where It Keeps Pictures Of As Many Seconds
+# Only These Seconds Before A Death Or A Lost Creep Count As What Led To It; The Brain Has The Same Limit In "journal_pictures.lua", Where It Keeps Pictures Of As Many Seconds
 $lastSeconds = 10
 
 # A Line Tells Of A Death No Longer Before It Than This, In Milliseconds, And Of A Creep That Died No Farther From The Place That It Names Than This, In Game Units
@@ -113,7 +113,7 @@ $teammateHeading = 'Creeps That A Teammate Took Instead'
 # Choices: All That The Hero Can Choose, Without What Stands Behind A "#"; A Death After Any Other Choice Is Blamed On That Choice By Its Name, Since "Blame" Does Not Know It; Without This, "Blame" Is Asked About Every Choice
 # Blame: Returns What A Death Is Blamed On When This Was The Last Decision Since The Hero's Death Before It, As A Part Of A Sentence About Many Deaths, Or Nothing; It Can Be Asked Long After The Decision, So One That Can Be Over By Then, Such As A Fight, Has To Compare Its Own Time With "$Time", When The Hero Died
 # BlameRank: Which Blame Counts If Several Speak, The Lowest First, And Those Without This Last
-# Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"; Only The Brain Can Write That Word, In "GetIntention" And "FollowPlan" In "journal.lua"
+# Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"; Only The Brain Can Write That Word, In "GetIntention" And "FollowPlan" In "journal_losses.lua"
 # Heading: Under Which Heading A Summary Counts A Kind Of Mistake
 # Counted: Returns What A Summary Counts About Such A Mistake, Or Nothing If It Went Well After All: Its "Heading", If That Is Another One Than The Entry Has, Its "Cause", As A Part Of A Sentence About Many, How Often It Happened, As "Number", If The Line Tells Of More Than One, How Much Too "Late" The Hit Of The Bot Would Have Landed, If It Was About One, And The "Details" That Stand Below The Cause, By Their Names, Each As A Text, Or As Whether It Was So
 # Scene: "Told" If A Scene Tells The Decision That Held Then, By "Holds", "Compared" If It Does So Only When The Picture Has The Same, And "Restored" If The Scene Puts It Back Without A Word; The Last Two Need More In "Get-Scene", Which Compares Only The Plan For The Creeps, And Puts Back Only The Level, The Lane, And The Items
