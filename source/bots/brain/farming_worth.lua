@@ -8,7 +8,7 @@ local attack = object.attack
 
 local experienceRange = HoN.GetExperienceRange()
 
-local abs, max = math.abs, math.max
+local abs, floor, max = math.abs, math.floor, math.max
 
 -- Returns Whether A Hero Gets The Experience Of A Unit That Dies Where It Is Now, For Which The Nearest Edge Of The Square Around The Hero Counts
 local function IsNear(hero, position)
@@ -30,22 +30,23 @@ local function GetLossName(heroName, unit, count)
     return heroName .. ' ' .. unit:GetTypeName() .. ' ' .. count
 end
 
--- Returns The Names Of The Enemy Heroes Out Of Sight That Most Likely Still Are Near A Place: They Were When The Team Last Saw Them, And Cannot Have Gone Farther Since Than Experience Reaches
+-- Returns The Enemy Heroes Out Of Sight That Were Near A Place When The Team Last Saw Them, Each With Its Name, And With How Likely It Still Is There, As "likelihood"
+-- Most Heroes Leave Along The Lane, So The Likelihood Falls With The Distance That The Hero Can Have Walked, And Not With The Area Around It
 local function FindHiddenEnemies(position)
-    local teamBrain, now, names = HoN.GetTeamBotBrain(), HoN.GetGameTime(), {}
+    local teamBrain, now, hidden = HoN.GetTeamBotBrain(), HoN.GetGameTime(), {}
 
     for heroName, enemy in pairs(teamBrain ~= nil and teamBrain.memory.enemies or {}) do
-        if enemy.unit == nil and not enemy.isDead and enemy.GetReach(now) <= experienceRange and Vector3.Distance2D(enemy.position, position) <= experienceRange then
-            table.insert(names, heroName)
+        if enemy.unit == nil and not enemy.isDead and Vector3.Distance2D(enemy.position, position) <= experienceRange then
+            table.insert(hidden, { name = heroName, likelihood = experienceRange / max(experienceRange, enemy.GetReach(now)) })
         end
     end
 
-    return names
+    return hidden
 end
 
--- Returns How Much Experience Those Of These Heroes That Are Near A Creep Lose Together If Its Own Team Denies It, With Those Out Of Sight That Have These Names
-local function GetDeniedExperience(unit, heroes, hiddenNames)
-    local position, near, denied = unit:GetPosition(), {}, 0
+-- Returns How Much Experience Those Of These Heroes That Are Near A Creep Lose Together If Its Own Team Denies It, With Those Out Of Sight That Can Still Be There
+local function GetDeniedExperience(unit, heroes, hiddenEnemies)
+    local position, near, hiddenCount, denied = unit:GetPosition(), {}, 0, 0
 
     for _, hero in ipairs(heroes) do
         if IsNear(hero, position) then
@@ -53,7 +54,12 @@ local function GetDeniedExperience(unit, heroes, hiddenNames)
         end
     end
 
-    local count = #near + #hiddenNames
+    for _, enemy in ipairs(hiddenEnemies) do
+        hiddenCount = hiddenCount + enemy.likelihood
+    end
+
+    -- Among How Many Heroes The Experience Is Divided, Of Which Those Out Of Sight Count By How Likely They Are There
+    local count = max(1, #near + floor(hiddenCount + 0.5))
 
     for _, hero in ipairs(near) do
         local experience = unit:GetDeathExperience(hero, count)
@@ -66,8 +72,8 @@ local function GetDeniedExperience(unit, heroes, hiddenNames)
         end
     end
 
-    for _, heroName in ipairs(hiddenNames) do
-        denied = denied + (formerLosses[GetLossName(heroName, unit, count)] or 0)
+    for _, enemy in ipairs(hiddenEnemies) do
+        denied = denied + (formerLosses[GetLossName(enemy.name, unit, count)] or 0) * enemy.likelihood
     end
 
     return denied

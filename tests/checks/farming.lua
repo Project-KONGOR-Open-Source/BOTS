@@ -391,20 +391,51 @@ function checks.Deny_Still_Counts_When_The_Enemy_Has_Just_Gone_Out_Of_Sight()
     local enemyHero = enemy:GetHeroUnit()
     local _, _, creep, Remove = GetWorthOfCreep(hero, object:GetTeam())
     local denied = GetDeniedExperience(creep, { enemyHero })
+    local health = creep:GetHealth()
 
+    -- The Creep Would Recover Until One Hit Does Not Take It Any More
+    ControlHealth { [creep] = function() return health end }
     Testing.ApplyState(enemyID, 'State_Pet_Stealth', 60000)
     WaitFor('the enemy hero to go out of sight', 1, function() return enemyHero:GetPosition() == nil end)
 
-    for _ = 1, 10 do
-        coroutine.yield()
+    -- Returns What The Deny Is Worth After Some More Steps
+    local function GetWorthAfter(steps)
+        for _ = 1, steps do
+            coroutine.yield()
+        end
+
+        local swing = object.farming.GetSwings()[1]
+
+        return swing ~= nil and swing.worth or 0
     end
 
-    local swing = object.farming.GetSwings()[1]
-
     -- The Bot Does Not See Any More Whether The Enemy Hero Could Take The Creep, But Knows That It Cannot Be Far
-    ExpectWorth('a deny beside an enemy hero who was there a moment ago', swing ~= nil and swing.worth or 0, denied)
-    WaitFor('the bot to give the deny up, since the enemy hero can be far away', 10, function() return object.farming.GetSwings()[1] == nil end)
+    ExpectWorth('a deny beside an enemy hero who was there a moment ago', GetWorthAfter(10), denied)
+
+    -- The Longer The Enemy Hero Is Gone, The Less Likely It Still Is There
+    local first, second = GetWorthAfter(120), GetWorthAfter(120)
+
+    if first <= 0 or first >= denied or second <= 0 or second >= first then
+        error('a deny that takes away ' .. denied .. ' is worth ' .. first .. ' after some seconds, and ' .. second .. ' after some more')
+    end
+
+    -- Another One Who Is In Sight Does Not Share The Experience With Somebody Who Is Most Likely Gone
+    local other = BringEnemy(arena + east * 700 + north * 150, 2)
+    local gold = object.attack.GetBounty(creep)
+
+    denied = GetDeniedExperience(creep, { other:GetHeroUnit() })
+
+    local worth = GetWorthAfter(20)
+
+    if worth < gold + denied or worth > gold + denied * 1.5 then
+        error('a deny that takes away ' .. denied .. ' from another enemy hero is worth ' .. worth .. ', of which ' .. gold .. ' is gold')
+    end
+
+    Testing.Kill(GetHeroID(other))
+    Testing.Kill(enemyID)
+    WaitFor('the bot to give the deny up, since the enemy hero is dead', 5, function() return object.farming.GetSwings()[1] == nil end)
     Remove()
+    ResetHeroes()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4
