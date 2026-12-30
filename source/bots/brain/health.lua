@@ -601,14 +601,14 @@ local function IsHomeBest(expected)
     return worth > choice.worth + math.max(0, GetWorthOfGoingHome(expected + choice.healed))
 end
 
--- Decides Whether The Hero Uses An Item, Goes Home, Or Comes Back, Which Is To Be Called Once In A Frame After The Place Was Chosen
-function health.Decide()
+-- Decides Whether The Hero Uses An Item, Goes Home, Or Comes Back, Which Is To Be Called Once In A Frame After The Place Was Chosen, With Whether The Hero Dies Wherever It Stands On The Lane
+function health.Decide(isDeadly)
     local now = HoN.GetGameTime()
     local hasDecided, expected, pending = hero ~= nil, nil, nil
 
     if hero == nil then
         choice, isGoingHome = nil, false
-    elseif object.positioning.IsDeadly() and health.GetWell() then
+    elseif isDeadly and health.GetWell() then
         isFleeing = isFleeing or not isGoingHome
         choice, isGoingHome = nil, true
     elseif current >= maximum * health.healthyShare then

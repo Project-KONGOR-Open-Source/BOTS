@@ -102,6 +102,8 @@ local function CatchErrors()
         end
     end)
 
+    table.insert(BrainCheck.replaced, function() BrainCheck.restingEnd = HoN.GetGameTime() + object.brain.restingTime end)
+
     return logged
 end
 
@@ -509,6 +511,11 @@ end
 
 -- Runs The Present Check Up To Where It Waits For The Next Frame
 function BrainCheck.RunChecks()
+    -- A Part Of The Brain That The Last Check Had Fail Would Still Rest In The Next One
+    if BrainCheck.running == nil and HoN.GetGameTime() < (BrainCheck.restingEnd or 0) then
+        return
+    end
+
     if BrainCheck.running == nil then
         BrainCheck.name = table.remove(BrainCheck.names, 1)
 

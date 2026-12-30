@@ -35,13 +35,16 @@ local lastWayHome
 local buyingInterval = 500
 local nextBuyingTime = 0
 
--- A Hero With Less Than This Share Of Its Health Goes Home In A Frame In Which Nobody Can Tell Whether That Is Best
+-- A Hero With Less Than This Share Of Its Health Goes Home While Nobody Can Tell Whether That Is Best
 local hurtShare = 0.35
 
 -- Whether The Hero Went Home In The Last Frame
 local isGoingHome = false
 
--- Which Modules Have Made A Mistake In This Frame
+-- For How Long A Module That Has Made A Mistake Is Neither Asked Nor Believed, In Milliseconds; This Has To Be Longer Than Any Of Them Waits Until It Decides Anew, Since It Only Fails Then, And Would Tell What It Knew Before The Mistake In Between
+brain.restingTime = 1000
+
+-- The Modules That Have Made A Mistake, With Until When They Rest
 local failed = {}
 
 -- How Many Different Mistakes Are Logged At Most, Since One That Names A Number Can Be Another One In Every Frame
@@ -59,7 +62,7 @@ brain.plan = {}
 -- Takes In A Mistake That A Module Has Made, Of Which Each Different One Is Logged Once, Up To A Limit, While The Journal Counts Them All
 function brain.NoteError(name, message)
     message = tostring(message)
-    failed[name] = true
+    failed[name] = HoN.GetGameTime() + brain.restingTime
 
     if not loggedErrors[message] and loggedErrorCount < errorLimit then
         loggedErrors[message], loggedErrorCount = true, loggedErrorCount + 1
@@ -181,7 +184,7 @@ function brain.Plan()
     -- There Is No Lane Before The Team Brain Has Thought For The First Time, Nor On A Map Without Lanes; The Hero Then Stays Where It Is
     brain.lane = brain.heroUnit ~= nil and lanes[brain.heroUnit:GetUniqueID()] or nil
     object.journal.Note('lane', brain.lane)
-    brain.plan = Ask('farming', object.farming.Plan) or {}
+    brain.plan = not failed.farming and Ask('farming', object.farming.Plan) or {}
     brain.destination = not failed.positioning and Ask('positioning', object.positioning.GetPlace) or nil
 
     -- Whatever Has Failed, The Hero Still Walks To Its Lane
@@ -190,7 +193,7 @@ function brain.Plan()
     end
 
     if not failed.health then
-        Ask('health', object.health.Decide)
+        Ask('health', object.health.Decide, not failed.positioning and object.positioning.IsDeadly())
     end
 end
 
@@ -225,8 +228,10 @@ end
 
 -- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame
 function object:onthink(variables)
-    if next(failed) ~= nil then
-        failed = {}
+    for name, endTime in pairs(failed) do
+        if HoN.GetGameTime() >= endTime then
+            failed[name] = nil
+        end
     end
 
     Ask('brain', brain.TakeLevel, variables)

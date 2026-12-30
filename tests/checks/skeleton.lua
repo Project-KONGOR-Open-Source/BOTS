@@ -140,6 +140,7 @@ function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
 end
 
 -- What A Module Does In A Frame, Of Which Each Can Fail, With What That Needs; "forecast.Look" Leaves The Bot Without Any Picture Of The Fight
+-- Most Of Them Fail In Every Frame, But The Last Two Only When "health.lua" And "positioning.lua" Decide Anew, Which They Do Now And Then
 local moduleParts = {
     { module = 'forecast', name = 'Update' },
     { module = 'forecast', name = 'Look' },
@@ -153,7 +154,9 @@ local moduleParts = {
     { module = 'health', name = 'Decide' },
     { module = 'health', name = 'GetWayHome' },
     { module = 'farming', name = 'Act' },
-    { module = 'health', name = 'UseItem' }
+    { module = 'health', name = 'UseItem' },
+    { module = 'danger', name = 'GetQuietTime' },
+    { module = 'danger', name = 'AddLosses' }
 }
 
 -- Has One Part After The Other Fail In Every Frame, And The Reasons Of Everything That The Bot Writes Down, While "Do" Looks At What The Hero Still Does, And Returns How Many Of Them Have Really Failed
@@ -200,7 +203,11 @@ local function FailOneByOne(Do)
 
         Do(name, function() failing = name end)
         failing = nil
-        coroutine.yield()
+
+        -- A Module That Has Failed Is Not Asked Again At Once
+        local endTime = HoN.GetGameTime() + object.brain.restingTime + 500
+
+        WaitFor('the end of what ' .. name .. ' has brought about', 5, function() return HoN.GetGameTime() >= endTime end)
 
         -- What Is Only Asked In Some Frames Has Failed In None Of Them If The Hero Did Something Else
         Expect('how often a mistake in ' .. name .. ' was logged at most', #logged - loggedCount <= 1, true)
@@ -212,8 +219,12 @@ end
 function checks.Hurt_Hero_Goes_Home_Whatever_Fails()
     ClearMap()
 
+    -- Without A Tree, And With Somebody Who Always Hits The Hero Before Its Potion Heals It, It Is Best To Go Home, Which The Bot Knows Only After It Has Judged What The Hero Carries
+    Replace(HoN, 'GetTreesInRadius', function() return {} end)
+    Replace(object.danger, 'GetQuietTime', function() return 0 end)
+
     local start = object.map.GetLanePosition('middle', 5000)
-    local hero, heroID = ResetHeroes { player = object, position = start, items = {} }
+    local hero, heroID = ResetHeroes { player = object, position = start }
     local well = object.health.GetWell().position
 
     local failedCount = FailOneByOne(function(name, Fail)
@@ -231,7 +242,9 @@ function checks.Hurt_Hero_Goes_Home_Whatever_Fails()
         end
 
         LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
-        WaitFor('the hurt hero to go home although ' .. name .. ' fails', 10, function() return Vector3.Distance2D(hero:GetPosition(), well) < distance - 800 end)
+
+        -- One That Turns Back Again And Again Comes A Little Nearer Too
+        WaitFor('the hurt hero to go home although ' .. name .. ' fails', 10, function() return Vector3.Distance2D(hero:GetPosition(), well) < distance - 2000 end)
     end)
 
     -- Those Of The Modules, And The Reasons
@@ -239,21 +252,29 @@ function checks.Hurt_Hero_Goes_Home_Whatever_Fails()
 end
 
 function checks.Hero_Goes_To_Its_Lane_Whatever_Fails()
-    ClearMap()
+    local former, later = object.map.GetLanePosition('middle', 2800), object.map.GetLanePosition('middle', 4500)
+    local AddLosses = object.danger.AddLosses
+    local meeting, isDeadly = former, false
 
-    local start = object.map.GetLanePosition('middle', 2500)
-    local hero, heroID = ResetHeroes { player = object, position = start, items = {} }
-    local well = object.health.GetWell().position
+    ClearMap()
+    Replace(object.map, 'GetCreepMeeting', function() return Vector3.Create(meeting.x, meeting.y) end)
+    Replace(object.danger, 'AddLosses', function(...) return isDeadly and math.huge or AddLosses(...) end)
+
+    local hero, heroID = ResetHeroes { player = object, position = former }
 
     FailOneByOne(function(name, Fail)
-        local distance = Vector3.Distance2D(start, well)
+        meeting, isDeadly = former, true
+        Testing.Refresh(heroID)
+        Testing.SetPosition(heroID, former.x, former.y)
+        WaitFor('the hero to flee before ' .. name .. ' fails', 5, function() return Vector3.Distance2D(hero:GetPosition(), former) < 300 and object.health.IsGoingHome() end)
 
+        -- Nothing That The Bot Knew Before The Mistake Holds Any More
         Fail()
+        meeting, isDeadly = later, false
         coroutine.yield()
         Testing.OrderHold(heroID)
-        Testing.SetPosition(heroID, start.x, start.y)
-        coroutine.yield()
-        WaitFor('the hero to walk to its lane although ' .. name .. ' fails', 10, function() return Vector3.Distance2D(hero:GetPosition(), well) > distance + 800 end)
+        Testing.SetPosition(heroID, former.x, former.y)
+        WaitFor('the hero to walk to where the creeps meet although ' .. name .. ' fails', 10, function() return Vector3.Distance2D(hero:GetPosition(), later) < 1000 end)
     end)
 end
 
