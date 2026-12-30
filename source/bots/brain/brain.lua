@@ -182,6 +182,10 @@ function brain.Observe()
     Ask('health', object.health.Update)
     Ask('danger', object.danger.Update)
     Ask('positioning', object.positioning.Update)
+
+    -- "positioning.lua" Judges Places By The Last Look Of "danger.lua", Which Is An Old One If That Has Failed
+    failed.positioning = failed.positioning or failed.danger
+
     object.journal.Update()
 end
 

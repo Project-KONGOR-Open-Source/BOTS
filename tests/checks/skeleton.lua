@@ -140,7 +140,7 @@ function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
 end
 
 -- What A Module Does In A Frame, Of Which Each Can Fail, With What That Needs; "forecast.Look" Leaves The Bot Without Any Picture Of The Fight
--- Most Of Them Fail In Every Frame, But The Last Two Only When "health.lua" And "positioning.lua" Decide Anew, Which They Do Now And Then
+-- Most Of Them Fail In Every Frame, But The Last Three Only When "danger.lua" Looks Anew, And When "health.lua" And "positioning.lua" Decide Anew, Which They Do Now And Then
 local moduleParts = {
     { module = 'forecast', name = 'Update' },
     { module = 'forecast', name = 'Look' },
@@ -155,6 +155,7 @@ local moduleParts = {
     { module = 'health', name = 'GetWayHome' },
     { module = 'farming', name = 'Act' },
     { module = 'health', name = 'UseItem' },
+    { module = 'map', name = 'GetEnemyTowers' },
     { module = 'danger', name = 'GetQuietTime' },
     { module = 'danger', name = 'AddLosses' }
 }
@@ -254,23 +255,23 @@ end
 function checks.Hero_Goes_To_Its_Lane_Whatever_Fails()
     local former, later = object.map.GetLanePosition('middle', 2800), object.map.GetLanePosition('middle', 4500)
     local AddLosses = object.danger.AddLosses
-    local meeting, isDeadly = former, false
+    local meeting, safeTime = former, 0
 
     ClearMap()
     Replace(object.map, 'GetCreepMeeting', function() return Vector3.Create(meeting.x, meeting.y) end)
-    Replace(object.danger, 'AddLosses', function(...) return isDeadly and math.huge or AddLosses(...) end)
+    Replace(object.danger, 'AddLosses', function(...) return object.danger.GetLook().time < safeTime and math.huge or AddLosses(...) end)
 
     local hero, heroID = ResetHeroes { player = object, position = former }
 
     FailOneByOne(function(name, Fail)
-        meeting, isDeadly = former, true
+        meeting, safeTime = former, math.huge
         Testing.Refresh(heroID)
         Testing.SetPosition(heroID, former.x, former.y)
         WaitFor('the hero to flee before ' .. name .. ' fails', 5, function() return Vector3.Distance2D(hero:GetPosition(), former) < 300 and object.health.IsGoingHome() end)
 
-        -- Nothing That The Bot Knew Before The Mistake Holds Any More
+        -- What The Bot Saw Before The Mistake Is Deadly Everywhere, And Nothing Of It Holds Any More
         Fail()
-        meeting, isDeadly = later, false
+        meeting, safeTime = later, HoN.GetGameTime()
         coroutine.yield()
         Testing.OrderHold(heroID)
         Testing.SetPosition(heroID, former.x, former.y)
