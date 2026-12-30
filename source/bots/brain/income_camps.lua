@@ -315,7 +315,7 @@ function camps.GetFillings(camp)
         return camp.fillings
     end
 
-    camp.fillings = {}
+    camp.fillings = { places = {} }
 
     for place, kinds in ipairs(camp.groups) do
         local title = table.concat({ camp.chaseTime or huge, camp.chaseDistance or huge, unpack(kinds) }, ' ')
@@ -327,13 +327,14 @@ function camps.GetFillings(camp)
             fillings[title].isAnywhere = true
         end
 
-        camp.fillings[place] = fillings[title]
+        camp.fillings[place], camp.fillings.places[place] = fillings[title], place
     end
 
     return camp.fillings
 end
 
 -- Returns All That A Camp Can Hold Now As Far As The Team Knows, Each As A List Of Creeps, And How Likely Each Of Them Is
+-- If The Team Still Guesses Which Group Came Last, "places" Has That Of The Group For Each Of Them
 function camps.GetContents(camp)
     local shares = camp.isGuessed and (camp.shares or camps.GetNextShares(camp)) or nil
 
@@ -343,8 +344,8 @@ function camps.GetContents(camp)
         return camp.contents, camp.contents.shares
     end
 
-    local contents = { version = camp.version, shares = {} }
     local places = camp.isGuessed and FindGroups(camp, camp.arrivals) or {}
+    local contents = { version = camp.version, shares = {}, places = #places > 0 and places or nil }
     local total = 0
 
     for _, place in ipairs(places) do

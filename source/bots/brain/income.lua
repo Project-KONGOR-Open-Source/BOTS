@@ -184,12 +184,15 @@ local function CanGetExperience(hero)
 end
 
 -- Returns The Average Over All That A Camp Can Hold Of What A Hero With So Much Health Pays And Gets, Or Nothing If It Can Win None Of The Fights, And Whether That Is Only Because They Have Not Been Played Through Yet
+-- The Sum Of The Shares Is How Likely Any Of The Contents Is There, And "wonShare" How Likely The Hero Wins One Of The Fights; "indices" Tells Which Of The Contents Each Of The Endings Belongs To
 local function Average(hero, contents, contentShares, health)
     -- The Bots Cannot Use Abilities Yet, So Nothing Costs Mana
-    local average = { duration = 0, healthCost = 0, manaCost = 0, gold = 0, experience = 0, endings = {}, shares = {} }
-    local knownShare = 0
+    local average = { duration = 0, healthCost = 0, manaCost = 0, gold = 0, experience = 0, endings = {}, shares = {}, indices = {}, wonShare = 0 }
+    local totalShare, knownShare = 0, 0
 
     for index, creeps in ipairs(contents) do
+        totalShare = totalShare + contentShares[index]
+
         -- A Group That Cannot Be There, Such As The One That Came Last, Is No Fight That The Hero Can Win
         if contentShares[index] > 0 then
             local fight = GetFight(hero, creeps)
@@ -205,21 +208,22 @@ local function Average(hero, contents, contentShares, health)
             if fight.ending ~= nil and fight.ending.neededHealth < health then
                 table.insert(average.endings, fight.ending)
                 table.insert(average.shares, contentShares[index])
+                table.insert(average.indices, index)
             end
         end
     end
 
     for index, ending in ipairs(average.endings) do
-        local share = average.shares[index] / knownShare
+        local share = average.shares[index] * totalShare / knownShare
 
-        average.shares[index] = share
+        average.shares[index], average.wonShare = share, average.wonShare + share
         average.duration = average.duration + ending.duration * share
         average.healthCost = average.healthCost + ending.healthCost * share
         average.gold = average.gold + ending.gold * share
         average.experience = average.experience + (CanGetExperience(hero) and ending.experience * share or 0)
     end
 
-    return #average.endings > 0 and average or nil, #average.endings == 0 and knownShare < 1 - shareTolerance
+    return #average.endings > 0 and average or nil, #average.endings == 0 and knownShare < totalShare - shareTolerance
 end
 
 -- Returns What It Costs A Hero To Clear A Camp By Itself, And What It Gets For It, Or Nothing If The Hero Cannot Do That And Live, Or If The Camp Is Empty
@@ -412,6 +416,26 @@ local function AddFights(earnings, hero, average, startTime, endTime, count)
     end
 end
 
+-- Returns How Likely Each Group Of A Camp Has Come Last And Is Gone After Some Fights, Since One That The Hero Cannot Win Stays, And Keeps All Others From Coming
+local function GetGoneShares(camp, contents, average)
+    -- The Team Knew Who Was There
+    if contents.places == nil then
+        return camp.shares
+    end
+
+    local shares = {}
+
+    for place = 1, #camp.groups do
+        shares[place] = 0
+    end
+
+    for index, share in ipairs(average.shares) do
+        shares[contents.places[average.indices[index]]] = share
+    end
+
+    return shares
+end
+
 local function GetCampEarnings(hero, camp, duration, count)
     local earnings = { gold = 0, experience = 0, isGuessed = camp.isGuessed }
     local time, health = GetWayDuration(hero, camp, camp.position), hero:GetHealth()
@@ -421,12 +445,17 @@ local function GetCampEarnings(hero, camp, duration, count)
 
     -- Whatever Is Still There When The Minute Is Full Keeps The Camp From Being Filled, And So Does The Hero Itself, Which Waits Outside And Then Walks In
     local walkingTime = camp.radius / description.speed * 1000
-    local clearedTime = -huge
+    local clearedTime, lastShares = -huge, camp.shares
+
+    -- Adds The Fights That The Hero Can Win Next, After Which Only Those Go On In Which It Has Won
+    local function Fight(startTime)
+        AddFights(earnings, hero, average, startTime, duration, count)
+        time, health = startTime + average.duration / average.wonShare, health - average.healthCost / average.wonShare
+        clearedTime, lastShares = time + walkingTime, GetGoneShares(camp, contents, average)
+    end
 
     if average ~= nil then
-        AddFights(earnings, hero, average, time, duration, count)
-        time, health = time + average.duration, health - average.healthCost
-        clearedTime = time + walkingTime
+        Fight(time)
     elseif not camp.isEmpty then
         -- The Creeps Stay There, And Keep Others From Coming
         return earnings, isUnknown
@@ -436,7 +465,6 @@ local function GetCampEarnings(hero, camp, duration, count)
         return earnings, false
     end
 
-    local lastShares = camp.shares
     local fillTime, formerTime = camp.nextSpawnTime - HoN.GetMatchTime(), time
 
     while fillTime < duration do
@@ -445,16 +473,14 @@ local function GetCampEarnings(hero, camp, duration, count)
             local startTime = max(fillTime + walkingTime, time)
 
             health = min(description.maximumHealth, health + (startTime - formerTime) / 1000 * description.healthRegen)
-            lastShares = camps.GetNextShares(camp, lastShares)
-            average, isUnknown = Average(hero, camps.GetFillings(camp), lastShares, health)
+            contents = camps.GetFillings(camp)
+            average, isUnknown = Average(hero, contents, camps.GetNextShares(camp, lastShares), health)
 
             if average == nil then
                 return earnings, isUnknown
             end
 
-            AddFights(earnings, hero, average, startTime, duration, count)
-            time, health = startTime + average.duration, health - average.healthCost
-            clearedTime = time + walkingTime
+            Fight(startTime)
             earnings.isGuessed, formerTime = true, time
         end
 
@@ -484,6 +510,7 @@ end
 -- Returns The "gold" And The "experience" That A Hero Gets In The Next So Many Seconds If It Goes Now To A Place, Which Is The Name Of A Lane Or One Of The Camps, Or Nothing For A Dead Hero And For A Lane That There Is Not
 -- "isGuessed" Is TRUE If The Hero Would Fight Creeps That Nobody Has Seen Yet; Where Nobody Has Measured The Way Yet, An Estimate Of It Counts
 -- The Second Answer Is TRUE If Nobody Knows Yet Whether The Hero Can Win The Next Fight In The Camp, As That Of "GetClearing" Is; That Fight And Those After It Bring Nothing Until Then
+-- A Group That Is Too Strong For The Hero Stays And Keeps All Others From Coming, So The Later Fights In A Camp Count Only As Far As The Hero Has Won Those Before
 -- In A Camp, It Goes By The Same Fights As "GetClearing", So What That Does Not Reckon With, Such As The Creeps Of A Near Camp, Can Kill The Hero Here As Well
 -- Without "allyCount", All Heroes Share Who Are There Now, Or Whose Lane It Is; In A Camp, The Hero Still Has To Win The Fight By Itself
 function income.GetEarnings(hero, place, seconds, allyCount)

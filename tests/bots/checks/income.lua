@@ -1384,6 +1384,104 @@ function checks.Group_That_Came_Last_Does_Not_Count_Among_Those_That_Can_Be_Ther
     Strengthen(30, false)
 end
 
+function checks.Group_That_Is_Too_Strong_Keeps_All_Others_From_Coming()
+    ClearMap()
+
+    local hero = ResetHeroes { position = arena }
+
+    EmptyCamps()
+    WaitForLooks()
+
+    local clearing, income = HoN.GetTeamBotBrain().clearing, GetIncome()
+    local gold = clearing.DescribeGroup({ 'Neutral_Goat' }, 0, 0, 1)[1].gold
+    local duration, healthCost
+
+    -- The Hero Wins Every Fight Without A Dragon, And All Of Them Go Alike
+    Replace(clearing, 'Play', function(fighter, creeps, options)
+        local ending = { duration = duration, healthCost = healthCost, lowestHealth = fighter.health - healthCost, order = {}, deathTimes = {} }
+
+        for index, creep in ipairs(creeps) do
+            if creep.kind == 'Neutral_Dragon' then
+                return nil
+            end
+
+            ending.order[index], ending.deathTimes[index] = index, duration
+        end
+
+        return ending
+    end)
+
+    -- Returns A Camp With Groups Of One Creep Each Of Which The Hero Can Win So Many
+    local function MakeCamp(wonCount, count)
+        local groups, counts, shares = {}, {}, {}
+
+        for place = 1, count do
+            local kind = place <= wonCount and 'Neutral_Goat' or 'Neutral_Dragon'
+
+            groups[place], counts[place], shares[place] = { kind }, { [kind] = 1 }, 1 / count
+        end
+
+        return {
+            position = arena, radius = 300, chaseTime = 5000, chaseDistance = 500, respawnInterval = 60000, nextSpawnTime = HoN.GetMatchTime() + 30000, isGuessed = true, isEmpty = false,
+            stacks = 1, version = 0, creeps = {}, arrivals = {}, groups = groups, counts = counts, shares = shares
+        }
+    end
+
+    local function GetEarnings(camp, seconds)
+        WaitFor('the fights to be known', 10, function()
+            local isKnown = true
+
+            for _, creeps in ipairs((income.camps.GetContents(camp))) do
+                income.GetClearing(hero, camp)
+                isKnown = isKnown and (#creeps == 0 or creeps.fights[hero:GetUniqueID()].isPlayed)
+            end
+
+            return isKnown
+        end)
+
+        camp.nextSpawnTime = HoN.GetMatchTime() + 30000
+
+        return income.GetEarnings(hero, camp, seconds, 0)
+    end
+
+    -- Returns How Many Fights The Hero Has And Wins On Average, If It Stays Through So Many Of Them, And The First Groups Come This Likely
+    local function CountFights(camp, shares, wonCount, fightCount)
+        local count = 0
+
+        for _ = 1, fightCount do
+            local cleared = {}
+
+            for place = 1, #camp.groups do
+                cleared[place] = place <= wonCount and shares[place] or 0
+                count = count + cleared[place]
+            end
+
+            shares = income.camps.GetNextShares(camp, cleared)
+        end
+
+        return count
+    end
+
+    -- A Short And Easy Fight, One That Takes Longer Than A Minute, And One Of Which The Hero Cannot Have Many In A Row
+    for index, fight in ipairs { { 10000, 1 }, { 65000, 1 }, { 10000, 0.3 * hero:GetMaxHealth() } } do
+        duration, healthCost = unpack(fight)
+
+        for seconds = 60, 360, 60 do
+            local all = GetEarnings(MakeCamp(5, 5), seconds)
+            local fightCount = math.floor(all.gold / gold + 0.5)
+
+            for _, case in ipairs { { 1, 3 }, { 2, 3 }, { 3, 5 }, { 4, 5 } } do
+                local camp = MakeCamp(unpack(case))
+                local count, what = CountFights(camp, camp.shares, case[1], fightCount), case[1] .. ' of ' .. case[2] .. ' groups in ' .. seconds .. ' seconds of fight ' .. index
+                local earnings = GetEarnings(camp, seconds)
+
+                ExpectNear('how many fights bring gold with ' .. what, earnings.gold / gold, count, 0.001)
+                ExpectNear('how many fights bring experience with ' .. what, earnings.experience / all.experience * fightCount, count, 0.001)
+            end
+        end
+    end
+end
+
 function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits_For_It()
     ClearMap()
 
