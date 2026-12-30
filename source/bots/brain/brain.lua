@@ -72,7 +72,9 @@ function brain.NoteError(name, message)
     failed[name] = HoN.GetGameTime() + brain.restingTime
     LogError(tostring(message))
 
-    local succeeded, problem = pcall(object.journal.NoteError, name, tostring(message))
+    local succeeded, problem = pcall(function()
+        object.journal.NoteError(name, tostring(message))
+    end)
 
     if not succeeded then
         LogError(tostring(problem))
