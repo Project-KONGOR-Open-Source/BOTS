@@ -3,7 +3,7 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, Replace, GetBots = checking.Expect, checking.Replace, checking.GetBots
+local Expect, Replace, GetBots, GetEnemyTeam = checking.Expect, checking.Replace, checking.GetBots, checking.GetEnemyTeam
 
 local lowestLevel, highestLevel = 1, 5
 local drawCount = 10000
@@ -282,14 +282,14 @@ function checks.Forgotten_Acts_Take_No_Memory()
 
     for _ = 1, 4 do
         Advance(20)
-        levels.Set(lowestLevel)
+        levels.Update()
         Expect('the error of the damage of an act that is asked about every 20 seconds', levels.GetDamageError('check', kept), keptDamage)
     end
 
     Expect('the acts that are asked about every 20 seconds', levels.GetActCount(), 1)
 
     Advance(40)
-    levels.Set(lowestLevel)
+    levels.Update()
     Expect('the acts that nobody has asked about for 40 seconds', levels.GetActCount(), 0)
 
     levels.Forget('check', 'Nobody Has Asked About This')
@@ -315,28 +315,30 @@ function checks.Each_Bot_Gets_The_Level_Of_Its_Line_Up()
     end
 end
 
-function checks.A_Level_That_Does_Not_Exist_Leaves_The_Level_As_It_Was()
+function checks.A_Level_That_Does_Not_Exist_Is_An_Error()
     local levels = object.levels
-    local act = MakeAct()
 
-    -- A Delay Can Be Equal At Two Levels, Since It Is A Whole Number Of Steps, But The Error Of The Damage Cannot
-    levels.Set(highestLevel)
-    Expect('the error of the damage at the highest level', levels.GetDamageError('check', act), 0)
+    local function ExpectAnError(level)
+        local succeeded, problem = pcall(levels.Set, level)
 
-    for _, unusable in ipairs { 0, 6, -1, 2.5, 'Easy', 0 / 0, math.huge, {}, true } do
-        levels.Set(unusable)
-        Expect('the error of the damage after a level of ' .. tostring(unusable), levels.GetDamageError('check', act), 0)
+        Expect('whether a level of ' .. tostring(level) .. ' is taken', succeeded, false)
+        Expect('whether the error names the level of ' .. tostring(level), string.find(problem, tostring(level), 1, true) ~= nil, true)
     end
 
-    levels.Set(nil)
-    Expect('the error of the damage after no level', levels.GetDamageError('check', act), 0)
-    levels.Set()
-    Expect('the error of the damage after nothing at all', levels.GetDamageError('check', act), 0)
+    for _, unusable in ipairs { 0, 6, -1, 2.5, 'Easy', 0 / 0, math.huge, {}, true } do
+        ExpectAnError(unusable)
+    end
 
-    levels.Set(lowestLevel)
+    ExpectAnError(nil)
+end
 
-    local damage = levels.GetDamageError('check', act)
+-- A Mistake In Any Other Part Of The Brain Is Logged While The Rest Goes On, But A Bot Without A Level Must Not Play At One That Nobody Has Chosen
+function checks.Bot_Without_A_Level_Does_Not_Play()
+    -- The Bot That Runs The Checks Cannot Think In The Middle Of One
+    local bot = GetBots(GetEnemyTeam())[1]
+    local hasGoneOn = false
 
-    levels.Set(0)
-    Expect('the error of the damage at the lowest level, after a level of 0', levels.GetDamageError('check', act), damage)
+    Replace(bot.brain, 'Observe', function() hasGoneOn = true end)
+    Expect('whether the bot thinks without a level', pcall(bot.onthink, bot, { nDifficulty = 0 }), false)
+    Expect('whether it goes on after the error', hasGoneOn, false)
 end

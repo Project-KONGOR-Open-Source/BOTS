@@ -25,7 +25,8 @@ levels.spreads = {
 local forgetAfter = 30000
 local sweepInterval = 5000
 
-local spread = levels.spreads[1]
+-- The Level Of The Bot, And What It Means, Which Nobody Knows Before The Game Has Told It
+local currentLevel, spread
 
 -- What Was Drawn For Each Act That Is Going On, By The Word For What The Bot Does, Such As "swing", And Then By Whom Or What It Does That To, So That Two Things That It Does To The Same Unit Have Errors Of Their Own
 local acts = {}
@@ -71,10 +72,18 @@ local function DescribeSpread()
     return 'late:' .. spread.timing .. ' damage:' .. spread.damage * 100 .. ' distance:' .. spread.distance .. ' judgement:' .. spread.judgement * 100
 end
 
--- Called In Every Frame With The Level The Game Gives; Anything That Is Not A Level Leaves The Level As It Was, Which Is The Weakest One Before The First Valid Call
+-- Called In Every Frame With The Level The Game Gives; Anything That Is Not A Level Is An Error
 function levels.Set(level)
-    spread = levels.spreads[level] or spread
-    object.journal.Note('level', levels.spreads[level] ~= nil and level or nil, DescribeSpread)
+    if levels.spreads[level] == nil then
+        error('A Bot Needs A Level From 1 To ' .. #levels.spreads .. ', And Got "' .. tostring(level) .. '"')
+    end
+
+    currentLevel, spread = level, levels.spreads[level]
+end
+
+-- Called In Every Frame; Writes The Level Down, And Now And Then Forgets What Nobody Has Asked About For Long
+function levels.Update()
+    object.journal.Note('level', currentLevel, DescribeSpread)
 
     local time = HoN.GetGameTime()
 

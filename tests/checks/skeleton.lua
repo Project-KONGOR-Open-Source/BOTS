@@ -95,9 +95,7 @@ function checks.Brain_Loads_For_Every_Test_Hero()
 end
 
 function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
-    -- Handing The Level Over Is A Part Of The Frame Too, And Is Replaced Where It Ends
     local parts = {
-        { owner = object.levels, name = 'Set' },
         { owner = object.brain, name = 'Observe' },
         { owner = object.brain, name = 'Plan' },
         { owner = object.brain, name = 'Act' }
@@ -130,7 +128,7 @@ function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
                 coroutine.yield()
             end
 
-            Expect('what ran in three frames with ' .. kind .. ' in ' .. part.name, table.concat(run, ' '), 'Set Observe Plan Act Set Observe Plan Act Set Observe Plan Act')
+            Expect('what ran in three frames with ' .. kind .. ' in ' .. part.name, table.concat(run, ' '), 'Observe Plan Act Observe Plan Act Observe Plan Act')
             Expect('how often ' .. kind .. ' in ' .. part.name .. ' was logged', #logged - loggedCount, 1)
 
             -- "Test-Bots.ps1" Knows The Brain's Mistakes By These Words
@@ -142,6 +140,7 @@ end
 -- What A Module Does In A Frame, Of Which Each Can Fail, With What That Needs; "forecast.Look" Leaves The Bot Without Any Picture Of The Fight
 -- Most Of Them Fail In Every Frame, But The Last Three Only When "danger.lua" Looks Anew, And When "health.lua" And "positioning.lua" Decide Anew, Which They Do Now And Then
 local moduleParts = {
+    { module = 'levels', name = 'Update' },
     { module = 'forecast', name = 'Update' },
     { module = 'forecast', name = 'Look' },
     { module = 'knowledge', name = 'Update' },

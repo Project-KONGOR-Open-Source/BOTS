@@ -171,12 +171,13 @@ end
 
 -- Hands Over The Level That The Game Has Given The Bot
 function brain.TakeLevel(variables)
-    object.levels.Set(variables and variables.nDifficulty)
+    object.levels.Set(variables.nDifficulty)
 end
 
 -- Takes In What The Bot Can See
 function brain.Observe()
     brain.heroUnit = object:GetHeroUnit()
+    Ask('levels', object.levels.Update)
     Ask('forecast', object.forecast.Update)
     Ask('knowledge', object.knowledge.Update)
     Ask('health', object.health.Update)
@@ -239,15 +240,16 @@ function brain.Act()
     end
 end
 
--- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame
+-- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame, But A Bot Without A Level Does Not Play At All
 function object:onthink(variables)
+    brain.TakeLevel(variables)
+
     for name, endTime in pairs(failed) do
         if HoN.GetGameTime() >= endTime then
             failed[name] = nil
         end
     end
 
-    Ask('brain', brain.TakeLevel, variables)
     Ask('brain', brain.Observe)
     Ask('brain', brain.Plan)
     Ask('brain', brain.Act)
