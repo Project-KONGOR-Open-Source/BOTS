@@ -1621,6 +1621,36 @@ function checks.Picture_Tells_What_The_Hero_Is_About_To_Do()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Creep_Of_The_Jungle_That_Aims_At_Nobody_Is_In_The_Pictures()
+    local hero = SendToArena(object)
+
+    Replace(object.brain, 'Act', DoNothing)
+    object:Order(hero, 'Hold')
+
+    local position = hero:GetPosition()
+    local creepID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), position.x + 800, position.y)
+
+    WaitFor('the bot to see the creep', 5, function() return #object.forecast.GetScene().bystanders == 1 end)
+
+    -- Until The Next Picture
+    for _ = 1, 30 do
+        coroutine.yield()
+    end
+
+    local Read = FollowLog(object)
+
+    object.journal.Tell('check')
+    coroutine.yield()
+
+    local x, y, health = ReadPictures(Read)[1]:match(' units:Neutral_Catman=(%-?%d+),(%-?%d+),(%d+)')
+
+    Expect('whether the creep is in the newest picture', x ~= nil, true)
+    Expect('whether it is where it stands', math.abs(x - 800) < 60 and math.abs(y) < 60, true)
+    Expect('whether its health is told', tonumber(health) > 0, true)
+    Testing.Delete(creepID)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Journal_Changes_No_Decision()
     -- The Bot With The Most Errors Draws Random Numbers For Everything That It Does
     local player = GetBots(object:GetTeam())[2]

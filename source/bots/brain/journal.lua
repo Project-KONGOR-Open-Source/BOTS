@@ -562,12 +562,15 @@ local function TakePicture(hero, scene, heroActor)
     -- A Hero That Has No Creep To Hit Goes To Where The Creeps Of Its Lane Meet, Which The Team Can Remember From Long Ago
     picture.meeting = object.brain.lane ~= nil and object.map.GetCreepMeeting(object.brain.lane) or nil
 
-    for _, actor in ipairs(scene.actors) do
-        local x, y = actor.startX - heroX, actor.startY - heroY
+    -- The Hero Can Go Around A Creep Of The Jungle That Takes No Part In Any Fight
+    for _, actors in ipairs { scene.actors, scene.bystanders } do
+        for _, actor in ipairs(actors) do
+            local x, y = actor.startX - heroX, actor.startY - heroY
 
-        if actor ~= heroActor and x * x + y * y <= pictureRadius * pictureRadius then
-            -- Creeps Have No Levels
-            AddUnit(picture, actor.unit, (actor.isOwn and '+' or actor.team ~= neutralTeam and '-' or '') .. actor.typeName, not actor.isCreep and actor.unit:GetLevel() or 1, x, y, actor.health, actor.targetUnit, scene.time - actor.time)
+            if actor ~= heroActor and x * x + y * y <= pictureRadius * pictureRadius then
+                -- Creeps Have No Levels
+                AddUnit(picture, actor.unit, (actor.isOwn and '+' or actor.team ~= neutralTeam and '-' or '') .. actor.typeName, not actor.isCreep and actor.unit:GetLevel() or 1, x, y, actor.health, actor.targetUnit, scene.time - actor.time)
+            end
         end
     end
 
