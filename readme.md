@@ -324,7 +324,6 @@ A field has a name, a colon, and its values, of which the list has the names in 
 - **`health`** is what the bot does for its health: nothing if it is `healthy`, `stay`, `use#<type>` with an item, `home`, or `flee` if it would die wherever it stays.
   - `expected:<health>`: how much health it has once all shots in the air have landed, and its items have worked
   - `pending:<health>`: how much of that its items still give, if they do
-  - `worth:<worth>`: what it is worth to go home, which is less than nothing if it is better to stay, and missing on a map without a well
   - `item:<worth>,<healed>`: what it is worth to use the best item, and how much health that gives back, if it has one to use
   - `weighed:no`: instead of all of these, if it has weighed nothing, as when it is healthy, or flees
 - **`way`** is how it goes home: `straight`, or `around` the danger.

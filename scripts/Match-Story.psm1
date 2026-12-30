@@ -475,8 +475,6 @@ function Get-PlaceSentence {
 function Get-HealthSentence {
     param([object] $Decision)
 
-    $worth = Get-Field -Text $Decision.Text -Name 'worth'
-    $worth = $worth ? (ConvertTo-Number $worth) : $null
     $expected = Get-Field -Text $Decision.Text -Name 'expected'
     $item = Get-Row -Text $Decision.Text -Name 'item'
 
@@ -490,14 +488,14 @@ function Get-HealthSentence {
         $coming -gt 1 ? "$coming damage by shots in the air is taken off" : $null
         $pending ? "$($isFull ? 'up to ' : '')$pending of it is still to come from what it has used" : $null
     ) | Where-Object { $_ }
-    $expectation = "$($isFull ? 'all of its' : $expected) health$($notes ? " ($(Join-Words -Words $notes))" : '')"
+    $expectation = $expected ? " It expects to have $($isFull ? 'all of its' : $expected) health$($notes ? " ($(Join-Words -Words $notes))" : '')." : ''
 
     switch -Regex ($Decision.Choice) {
         '^healthy$' { return 'has nearly all of its health, and thinks neither of an item nor of the way home.' }
-        '^stay$'    { return "does not go home$($null -ne $worth ? ", because the trip would cost it $(Format-Worth ([Math]::Max(0, -$worth))) more than the health that it would get there is worth. It expects to have $expectation" : '')." }
-        '^home$'    { return "wants to go home, because that is worth $(Format-Worth $worth) more than to stay with $expectation." }
+        '^stay$'    { return "does not go home.$expectation" }
+        '^home$'    { return "wants to go home.$expectation" }
         '^flee$'    { return 'wants to run home, because it expects to die at every place that it has looked at.' }
-        '^use#(.*)' { return "wants to use its $(Split-Name $Matches[1]), which gives back $($item.Healed) health and is worth $(Format-Worth (ConvertTo-Number $item.Worth)): it expects to have $expectation." }
+        '^use#(.*)' { return "wants to use its $(Split-Name $Matches[1]), which gives back $($item.Healed) health and is worth $(Format-Worth (ConvertTo-Number $item.Worth)).$expectation" }
         default     { return "decides ""$($Decision.Choice)"" about its health." }
     }
 }

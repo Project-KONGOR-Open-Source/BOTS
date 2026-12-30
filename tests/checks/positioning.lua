@@ -215,7 +215,8 @@ function checks.Creep_Is_Worth_A_Hit_From_A_Tower_But_Not_Death()
     local tower, direction = GetEnemyTower()
     local start = tower:GetPosition() + direction * 1000
 
-    Replace(object.health, 'IsGoingHome', function() return false end)
+    -- The Hero Never Goes Home, As On A Map Where Nothing Heals It
+    Replace(object.health, 'GetWell', function() return false end)
 
     -- The Gold Of A Creep Alone Is Not Worth A Hit Of A Tower
     Replace(object.farming.shared, 'GetWorth', function() return 105 end)
@@ -859,7 +860,7 @@ function checks.Walks_To_The_Next_Creep_Before_It_Needs_The_Hit()
     LowerHealth(creep, creepID, damage * 0.8)
 
     WaitFor('the swing', 10, function()
-        local swing = object.brain.plan[1]
+        local swing = object.farming.GetSwings()[1]
 
         -- The Hero Does Not Walk On When It Is As Near To Its Place As This, Which Can Leave It A Little Out Of Reach
         if arrivalTime == nil and swing ~= nil and Vector3.Distance2D(hero:GetPosition(), creep:GetPosition()) <= swing.reach + object.positioning.tolerance then

@@ -29,6 +29,13 @@ local wayPoint, wayStart, wayCost
 -- The Corners Of The Walk Home From Where The Hero Was At The Last Look, Without A Detour And By The Place It Goes By; They Are Kept, Since Asking For A Long Walk Is Dear
 local homeWalk, detourWalk
 
+-- Where The Hero Has Asked How Far It Has To Walk Home, How Much Longer Than A Straight Line That Was, And How Far Away From There It Asks Again, Since That Is Nearly The Same From Every Place Nearby, In Game Units
+local askedPlace, bends
+local askingDistance = 1000
+
+-- At Which Share Of How Far Away The Well Works The Hero Stays
+local stayingShare = 0.5
+
 -- How Far Around The Well The Hero Looks For Its Goal, As A Share Of How Far Away The Well Works, And How Far Apart The Places Are That It Tries, In Game Units And In Degrees
 local goalShare, goalStep, goalAngle = 0.5, 100, 45
 
@@ -182,7 +189,7 @@ function health.GetWayHome()
     local now, position = HoN.GetGameTime(), object.brain.heroUnit:GetPosition()
     local distance = Vector3.Distance2D(position, well.position)
 
-    if distance < well.radius / 2 then
+    if distance < well.radius * stayingShare then
         wayPoint = nil
 
         return position
@@ -275,6 +282,30 @@ function health.GetWayHome()
     object.journal.NoteWay(wayPoint == well.position, wayCost, leastAverage)
 
     return wayPoint
+end
+
+-- Returns How Far The Hero Is From Where It Heals, Which No Way Is Shorter Than
+function shared.GetStraightDistance()
+    return math.max(0, Vector3.Distance2D(object.brain.heroUnit:GetPosition(), well.position) - well.radius * stayingShare)
+end
+
+-- Returns How Far The Hero Has To Walk Until It Heals, If It Goes Around Nothing But What Always Stands In Its Way
+function shared.GetWalkingDistance()
+    local position = object.brain.heroUnit:GetPosition()
+
+    if askedPlace == nil or Vector3.Distance2D(position, askedPlace) > askingDistance then
+        local length = 0
+
+        homeWalk = homeWalk ~= nil and FindRest(homeWalk, position) or FindWalk(position)
+
+        for index = 2, #homeWalk do
+            length = length + Vector3.Distance2D(homeWalk[index - 1], homeWalk[index])
+        end
+
+        askedPlace, bends = position, math.max(0, length - Vector3.Distance2D(position, well.position))
+    end
+
+    return shared.GetStraightDistance() + bends
 end
 
 -- Ends The Trip, After Which The Hero Looks For A Way Again Wherever It Is Then

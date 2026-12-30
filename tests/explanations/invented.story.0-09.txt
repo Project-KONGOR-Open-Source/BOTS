@@ -21,7 +21,7 @@
 0:56  Glacius (Legion) cannot attack any creep, for a reason that this tool does not know: "frozen". [It has 600 of 600 health]
 0:57  Glacius (Legion) wants to "flank" the Hellbourne melee creep with 120 health (worth 107 gold) in 1.0 seconds. [It has 600 of 600 health]
 0:57  Glacius (Legion) decides "wait" about the creeps.
-0:58  Glacius (Legion) wants to go home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
+0:58  Glacius (Legion) wants to go home. It expects to have 100 health. [It has 100 of 600 health]
 0:58  Glacius (Legion) wants to go home by the way "zigzag", which can cost it up to 45 gold on the first part of the way. [It has 100 of 600 health]
 1:00  Magmus (Hellbourne) writes: scene begins
 1:00  Magmus (Hellbourne) writes: dance swing
@@ -48,11 +48,11 @@
 1:25  Glacius (Legion) wants to run home, because it expects to die at every place that it has looked at. [It has 100 of 600 health]
 1:26  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
 1:26  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus. It decided to go home 1.00 seconds before its death, which was too late.
-1:37  Glacius (Legion) wants to go home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
+1:37  Glacius (Legion) wants to go home. It expects to have 100 health. [It has 100 of 600 health]
 1:38  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
 1:38  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus. It decided to go home 0.50 seconds before its death, which was too late.
 1:40  Glacius (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 600 of 600 health]
-1:45  Glacius (Legion) wants to go home, because that is worth 200 gold more than to stay with 100 health. [It has 100 of 600 health]
+1:45  Glacius (Legion) wants to go home. It expects to have 100 health. [It has 100 of 600 health]
 1:45  Glacius (Legion) is frozen for 0.80 seconds, until it dies.
 1:46  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
 1:46  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus. It decided to go home 0.80 seconds before its death. It was frozen for the last 0.80 seconds.

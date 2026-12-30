@@ -151,10 +151,10 @@ local moduleParts = {
     { module = 'journal', name = 'Update' },
     { module = 'farming', name = 'Plan' },
     { module = 'positioning', name = 'GetPlace' },
-    { module = 'health', name = 'Decide' },
+    { module = 'health', name = 'GetPlan' },
+    { module = 'deciding', name = 'Choose' },
     { module = 'health', name = 'GetWayHome' },
     { module = 'farming', name = 'Act' },
-    { module = 'health', name = 'UseItem' },
     { module = 'map', name = 'GetEnemyTowers' },
     { module = 'danger', name = 'GetQuietTime' },
     { module = 'danger', name = 'AddLosses' }

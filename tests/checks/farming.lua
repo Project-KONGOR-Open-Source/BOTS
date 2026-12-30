@@ -327,7 +327,7 @@ local function GetWorthOfCreep(hero, team)
         coroutine.yield()
     end
 
-    local swing, gold = object.brain.plan[1], object.attack.GetBounty(creeps[1])
+    local swing, gold = object.farming.GetSwings()[1], object.attack.GetBounty(creeps[1])
     local worth = swing ~= nil and swing.target == creeps[1] and swing.worth or 0
 
     return worth, gold, creeps[1], function()
@@ -419,7 +419,7 @@ function checks.Own_Creep_Is_Not_Attacked_Before_It_Can_Be_Denied()
     local second, _, EndSecond = StartFight(arena + east * 300 - north * 250, object:GetTeam(), 'Melee', first:GetHealth() + 30, { 'Melee', 'Melee', 'Melee' }, true)
 
     WaitFor('the death of both creeps', 30, function()
-        for _, swing in ipairs(object.brain.plan) do
+        for _, swing in ipairs(object.farming.GetSwings()) do
             local _, health = object.forecast.GetHealth(swing.target, swing.time)
 
             if health ~= nil then
@@ -608,7 +608,7 @@ function checks.Hit_In_Advance_Is_Found_In_A_Crowd()
     healths[preparedCreep] = DieIn(3200, damage * 1.5)
     coroutine.yield()
 
-    local swing = object.brain.plan[1]
+    local swing = object.farming.GetSwings()[1]
 
     Expect('whether a swing is planned', swing ~= nil, true)
     Expect('whether the hero swings at the creep that is worth the most', swing.target == preparedCreep, true)
@@ -626,8 +626,8 @@ function checks.Plan_Goes_On_After_A_Begun_Swing()
     -- What Is Left After The Swing Is Worth Less Than The Margin That Speaks For It
     healths[creeps[1]], healths[creeps[2]] = DieIn(1200, damage), DieIn(5500, damage)
     coroutine.yield()
-    Expect('how many swings are planned', #object.brain.plan, 2)
-    Expect('whether the second one is at the other creep', object.brain.plan[2].target == creeps[2], true)
+    Expect('how many swings are planned', #object.farming.GetSwings(), 2)
+    Expect('whether the second one is at the other creep', object.farming.GetSwings()[2].target == creeps[2], true)
 
     for _, entityID in ipairs(entityIDs) do
         Testing.Delete(entityID)
@@ -650,8 +650,8 @@ function checks.Begun_Swing_Goes_On_In_A_Crowd()
     end
 
     coroutine.yield()
-    Expect('whether a swing is planned', #object.brain.plan > 0, true)
-    Expect('whether the first one is that which has begun', object.brain.plan[1].target == creeps[1], true)
+    Expect('whether a swing is planned', #object.farming.GetSwings() > 0, true)
+    Expect('whether the first one is that which has begun', object.farming.GetSwings()[1].target == creeps[1], true)
 
     for _, entityID in ipairs(entityIDs) do
         Testing.Delete(entityID)
@@ -692,8 +692,8 @@ function checks.Shot_That_Can_Miss_Is_Worth_Less()
         healths[creepBeside] = DieIn(1300, damage * 0.8)
         LetPlan()
         coroutine.yield()
-        Expect('whether a swing is planned', #object.brain.plan > 0, true)
-        Expect('whether it is at the creep beside the hero, when the one above needs ' .. hitCount .. ' hits', object.brain.plan[1].target == creepBeside, true)
+        Expect('whether a swing is planned', #object.farming.GetSwings() > 0, true)
+        Expect('whether it is at the creep beside the hero, when the one above needs ' .. hitCount .. ' hits', object.farming.GetSwings()[1].target == creepBeside, true)
 
         for _, entityID in ipairs(entityIDs) do
             Testing.Delete(entityID)
@@ -769,7 +769,7 @@ function checks.Hit_Of_An_Enemy_Hero_Is_Misjudged_As_The_Own_One()
         Replace(object.levels, 'GetDamageError', function() return case.error end)
         healths[creeps[1]] = function() return damage * case.hitCount end
         coroutine.yield()
-        Expect('whether a creep that withstands ' .. case.hitCount .. ' hits is prepared with an error of ' .. case.error, #object.brain.plan > 0, case.isPrepared)
+        Expect('whether a creep that withstands ' .. case.hitCount .. ' hits is prepared with an error of ' .. case.error, #object.farming.GetSwings() > 0, case.isPrepared)
     end
 
     Testing.Delete(entityIDs[1])
@@ -795,13 +795,13 @@ function checks.Creep_Is_Not_Prepared_For_Two_Enemy_Heroes_Together()
     -- After A Hit Of The Hero, The Creep Withstands Another One Of Either Enemy Hero, But Not One Of Both
     healths[creeps[1]] = function() return damage * 1.7 end
     coroutine.yield()
-    Expect('how many swings are planned at a creep that the two enemy heroes would take', #object.brain.plan, 0)
+    Expect('how many swings are planned at a creep that the two enemy heroes would take', #object.farming.GetSwings(), 0)
 
     Testing.Kill(secondID)
     coroutine.yield()
     coroutine.yield()
 
-    local swing = object.brain.plan[1]
+    local swing = object.farming.GetSwings()[1]
 
     Expect('whether a swing is planned once one of them is gone', swing ~= nil, true)
     Expect('whether the hit takes the creep', swing.takes, false)
@@ -891,7 +891,7 @@ function checks.Enemy_Hero_That_Has_Struck_Out_Of_Sight_Is_Not_Ready()
     coroutine.yield()
     Expect('whether the hero still swings', hero:GetAttackTiming().impactTime ~= nil, true)
     Expect('whether the game tells that the enemy hero is not ready', enemyHero:GetAttackTiming().readyTime, nil)
-    Expect('whether the swing goes on', #object.brain.plan > 0 and object.brain.plan[1].target == creeps[1], true)
+    Expect('whether the swing goes on', #object.farming.GetSwings() > 0 and object.farming.GetSwings()[1].target == creeps[1], true)
 
     for _, entityID in ipairs(entityIDs) do
         Testing.Delete(entityID)
@@ -1078,7 +1078,7 @@ function checks.Creep_That_Can_Die_Early_Comes_First_Beside_An_Enemy_Hero()
     healths[creeps[2]] = function(time) return DieEarly(time), DieLate(time) end
     coroutine.yield()
 
-    local plan = object.brain.plan
+    local plan = object.farming.GetSwings()
 
     Expect('how many swings are planned', #plan, 2)
     Expect('whether the first one is at the creep that can die early', plan[1].target == creeps[2], true)
@@ -1108,7 +1108,7 @@ function checks.Creep_Is_Prepared_Before_Others_Are_Free_To_Kill_It()
     healths[creeps[2]] = function(time, future) return DieIn(future ~= nil and future.hits ~= nil and 3000 or 10000, damage * 1.5)(time) end
     coroutine.yield()
 
-    local plan = object.brain.plan
+    local plan = object.farming.GetSwings()
 
     Expect('how many swings are planned', #plan, 3)
     Expect('whether the first one is at the creep that others will turn to', plan[1].target == creeps[2], true)
@@ -1160,7 +1160,7 @@ function checks.Creep_That_Only_An_Enemy_Hero_Can_Take_First_Counts_Too()
 
     coroutine.yield()
 
-    local plan = object.brain.plan
+    local plan = object.farming.GetSwings()
 
     Expect('how many swings are planned', #plan, 2)
     Expect('whether the first one is at the creep that others will turn to', plan[1].target == creeps[2], true)
@@ -1202,7 +1202,7 @@ function checks.Creep_That_Is_Dead_Before_Any_Hit_Is_Not_The_First()
 
     coroutine.yield()
 
-    local plan = object.brain.plan
+    local plan = object.farming.GetSwings()
 
     Expect('how many swings are planned', #plan, 3)
     Expect('whether the first one is at the creep that others will turn to', plan[1].target == creeps[3], true)
@@ -1291,7 +1291,7 @@ function checks.Swing_Of_An_Enemy_Hero_At_Another_Creep_Does_Not_Change_The_Plan
 
         local description = ''
 
-        for _, swing in ipairs(object.brain.plan) do
+        for _, swing in ipairs(object.farming.GetSwings()) do
             description = description .. (swing.takes and ' takes ' or ' prepares ') .. (swing.target == creeps[1] and 'the first' or 'the second')
         end
 
@@ -1413,7 +1413,7 @@ function checks.Hero_Plans_Anew_In_The_Frame_In_Which_It_Can_Strike_Again()
         Testing.Stun(entityIDs[1], 60000)
         LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.7)
         Replace(object.brain, 'Act', function()
-            canStrike, isPlanned = object.attack.GetLandingTime(hero, creeps[1]) ~= nil, object.brain.plan[1] ~= nil
+            canStrike, isPlanned = object.attack.GetLandingTime(hero, creeps[1]) ~= nil, object.farming.GetSwings()[1] ~= nil
         end)
         Replace(object.farming, 'IsTurn', function() return true end)
         WaitFor('the plan before ' .. hindrance.name, 5, function() return isPlanned end)
@@ -1473,7 +1473,7 @@ function checks.Hero_Plans_Anew_Once_A_Hit_Has_Shown_How_Hard_It_Was()
     for index = 1, 2 do
         CountPlans(5)
 
-        local health, swing = creep:GetHealth(), object.brain.plan[1]
+        local health, swing = creep:GetHealth(), object.farming.GetSwings()[1]
 
         Expect('whether the hero wants to strike long after hit ' .. index, swing ~= nil and swing.landingTime > HoN.GetGameTime() + 1500, true)
         WaitFor('hit ' .. index, 3, function() return creep:GetHealth() < health end)
@@ -1797,7 +1797,7 @@ function checks.Creep_That_Costs_More_Than_It_Brings_Is_Left_Alone()
     LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.8)
 
     for _ = 1, 60 do
-        Expect('how many swings are planned at the creep', #object.brain.plan, 0)
+        Expect('how many swings are planned at the creep', #object.farming.GetSwings(), 0)
         coroutine.yield()
     end
 
@@ -1830,7 +1830,7 @@ function checks.No_Creep_Is_Taken_While_Nobody_Knows_The_Dangers()
     local endTime = HoN.GetGameTime() + 2 * object.brain.restingTime
 
     WaitFor('the bot to have rested twice', 5, function()
-        Expect('how many swings are planned at the creep', #object.brain.plan, 0)
+        Expect('how many swings are planned at the creep', #object.farming.GetSwings(), 0)
 
         return HoN.GetGameTime() >= endTime
     end)
@@ -1943,7 +1943,7 @@ function checks.Creep_Out_Of_Reach_Is_Walked_To_In_Time()
 
     WaitFor('the hero to swing at the creep', 30, function()
         if hero:GetAttackTiming().impactTime == nil or hero:GetAttackTarget() ~= creep then
-            swing = object.brain.plan[1]
+            swing = object.farming.GetSwings()[1]
 
             return false
         end
@@ -2025,10 +2025,10 @@ function checks.Bot_That_Takes_Over_In_A_Fight_Plans_At_Once_And_Takes_The_Creep
 
     ReloadScripts()
 
-    local brain = GetBots(object:GetTeam())[1].brain
+    local farming = GetBots(object:GetTeam())[1].farming
 
     WaitFor('a plan for the creep', 1, function()
-        local swing = brain.plan[1]
+        local swing = farming.GetSwings()[1]
 
         return swing ~= nil and swing.takes and swing.target == creep
     end)

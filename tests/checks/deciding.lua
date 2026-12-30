@@ -3,7 +3,8 @@
 local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
-local Expect, WaitFor, Replace, ClearMap, ResetHeroes, arena = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.ResetHeroes, checking.arena
+local Expect, WaitFor, Replace, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.ResetHeroes
+local SpawnCreeps, LowerHealth, GetEnemyTeam, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetEnemyTeam, checking.arena
 
 -- Has The Bot Forget What It Has Decided Before The Check, And Decide Nothing By Itself Any More, With The Errors Of A Level
 local function TakeOver(level)
@@ -74,6 +75,12 @@ function checks.Running_Plan_Is_Not_Dropped_For_A_Trifle()
     Choose(running)
     Expect('the plan while the former one is not offered', Choose(first), 'first')
     Expect('the plan once the former one is offered again', Choose(first, running), 'first')
+
+    -- One That Only Waits Loses Nothing Either
+    Choose()
+    running.isIdle = true
+    Expect('the plan without another one that is any better', Choose(running, MakePlan('last', 90)), 'running')
+    Expect('the plan when another one is a little better, and the former one only waits', Choose(first, running), 'first')
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -139,4 +146,88 @@ function checks.Dead_Hero_Decides_Nothing()
     Choose()
     Replace(object.brain, 'heroUnit', nil)
     Expect('the plan without a hero', Choose(MakePlan('running', 100)), 'none')
+end
+
+-- Returns A Place On The Middle Lane This Far From Where It Begins
+local function GetPlaceOnLane(distance)
+    return object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', object.health.GetWell().position) + distance)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Easy_Goes_Home_At_Another_Health_Than_Master()
+    ClearMap()
+
+    local place = GetPlaceOnLane(3000)
+    local hero, heroID = ResetHeroes { player = object, position = place, items = {} }
+    local level = 5
+
+    Replace(object.brain, 'Act', function() end)
+    Replace(object.brain, 'TakeLevel', function() object.levels.Set(level) end)
+    Replace(object.farming, 'Plan', function() return {} end)
+    object:Order(hero, 'Hold')
+
+    -- Returns With How Many Percent Of Its Health The Hero Goes Home
+    local function FindPercentage()
+        Testing.Refresh(heroID)
+        WaitFor('the end of the trip', 5, function() return not object.health.IsGoingHome() end)
+
+        for percentage = 90, 5, -5 do
+            LowerHealth(hero, heroID, hero:GetMaxHealth() * percentage / 100)
+
+            for _ = 1, 8 do
+                coroutine.yield()
+            end
+
+            if object.health.IsGoingHome() then
+                return percentage
+            end
+        end
+
+        error('a hero of level ' .. level .. ' does not go home at all')
+    end
+
+    local usual, earlier, later = FindPercentage(), 0, 0
+
+    Expect('at which health Master goes home the second time', FindPercentage(), usual)
+    level = 1
+
+    for _ = 1, 12 do
+        local percentage = FindPercentage()
+
+        earlier, later = earlier + (percentage > usual and 1 or 0), later + (percentage < usual and 1 or 0)
+    end
+
+    if earlier == 0 or later == 0 then
+        error('of 12 times, Easy goes home ' .. earlier .. ' times earlier and ' .. later .. ' times later than Master, which does so with ' .. usual .. ' percent of its health')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hurt_Hero_Takes_A_Sure_Creep_Before_It_Goes_Home()
+    ClearMap()
+
+    local place = GetPlaceOnLane(6000)
+
+    Replace(object.map, 'GetCreepMeeting', function() return Vector3.Create(place.x, place.y) end)
+
+    -- As If An Enemy Hero Could Deny The Creep
+    Replace(object.farming.shared, 'GetWorth', function() return 105 end)
+
+    local hero, heroID = ResetHeroes { player = object, position = place, items = {} }
+    local kills, Act = hero:GetCreepKills(), object.brain.Act
+
+    Replace(object.brain, 'Act', function() end)
+    object:Order(hero, 'Hold')
+
+    local creeps, creepIDs = SpawnCreeps { { team = GetEnemyTeam(), kind = 'Ranged', position = place + Vector3.Create(350, 0) } }
+
+    -- The Creep Cannot Hurt The Hero, Which Would Go At Once Without It
+    Testing.Stun(creepIDs[1], 60000)
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
+    LowerHealth(creeps[1], creepIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.7)
+    object.brain.Act = Act
+    WaitFor('the death of the creep', 5, function() return not creeps[1]:IsValid() or creeps[1]:IsAlive() == false end)
+    coroutine.yield()
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+    WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
 end

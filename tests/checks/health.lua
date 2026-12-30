@@ -132,6 +132,11 @@ local function ShowForAMoment(unitID, place, victimID)
     return actor
 end
 
+-- Has The Hero Never Go Home, As On A Map Where Nothing Heals It
+local function KeepOnLane()
+    Replace(object.health, 'GetWell', function() return false end)
+end
+
 -- Returns Where The Tower Of The Enemy On The Middle Lane Stands That Is The Nearest To A Place
 local function FindTower(place)
     local nearest
@@ -170,7 +175,7 @@ function checks.Drinks_A_Potion_When_It_Is_Worth_It()
     local quietTime = 0
 
     Replace(object.danger, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
-    Replace(object.health, 'IsGoingHome', function() return false end)
+    KeepOnLane()
 
     -- The Damage In This Check Comes From Nobody, Which The Bot Remembers For A While As A Hit That Can Come Again, So Everything Here Takes Longer Than That
     local function ExpectNoPotion(reason)
@@ -254,7 +259,7 @@ function checks.Uses_An_Item_At_A_Tree_In_Time()
     end)
 
     Replace(object.farming, 'Act', function() return false end)
-    Replace(object.health, 'IsGoingHome', function() return false end)
+    KeepOnLane()
 
     LowerHealth(hero, heroID, hero:GetMaxHealth() / 2)
 
@@ -274,7 +279,7 @@ function checks.Hits_That_Land_Together_Count_As_One()
 
     Replace(object.brain, 'Act', object.health.UseItem)
     Replace(object.danger, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
-    Replace(object.health, 'IsGoingHome', function() return false end)
+    KeepOnLane()
     object:Order(hero, 'Hold')
     LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
 
@@ -306,7 +311,7 @@ function checks.Does_Not_Use_An_Item_Again_While_It_Works()
         Replace(object.positioning, 'GetPlace', function() return place end)
         Replace(object.farming, 'Plan', function() return {} end)
         Replace(object.farming, 'Act', function() return false end)
-        Replace(object.health, 'IsGoingHome', function() return false end)
+        KeepOnLane()
         Replace(object.danger, 'GetQuietTime', function(duration) return duration end)
         Replace(object.health, 'UseItem', function() return false end)
         LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
@@ -388,7 +393,7 @@ function checks.Leaves_A_Tree_Alone_Where_It_Would_Die()
 
         Replace(object.farming, 'Plan', function() return {} end)
         Replace(object.farming, 'Act', function() return false end)
-        Replace(object.health, 'IsGoingHome', function() return false end)
+        KeepOnLane()
 
         -- Only The Item Moves The Hero
         Replace(object.positioning, 'GetPlace', function() return place end)
@@ -439,7 +444,7 @@ function checks.Tree_Can_Disappear_On_The_Way()
     Replace(object, 'OrderItemEntity', function(bot, item, target) return OrderItemEntity(bot, item, target == fellableTree and tree or target) end)
     Replace(object.farming, 'Plan', function() return {} end)
     Replace(object.farming, 'Act', function() return false end)
-    Replace(object.health, 'IsGoingHome', function() return false end)
+    KeepOnLane()
     Replace(_G, 'Echo', function(text) table.insert(mistakes, text) end)
     LowerHealth(hero, heroID, 60)
     WaitFor('the hero to walk to the tree', 5, function() return hero:GetBehavior() ~= nil and hero:GetBehavior():GetType() == 'Ability' end)
@@ -454,7 +459,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Choice_Of_An_Item_Can_Come_To_Nothing()
-    local OrderItemEntity = object.OrderItemEntity
+    local OrderItemEntity, Choose = object.OrderItemEntity, object.deciding.Choose
     local tree = GrowTreesAndFindNearest(arena)
     local isGone, isChosen, isBusy = false, false, true
     local fellableTree = { GetPosition = function() return not isGone and tree:GetPosition() or nil end, IsValid = function() return true end }
@@ -486,7 +491,8 @@ function checks.Choice_Of_An_Item_Can_Come_To_Nothing()
 
         Replace(object.farming, 'Plan', function() return {} end)
         Replace(object.farming, 'Act', function() return isBusy end)
-        Replace(object.health, 'IsGoingHome', function() return false end)
+        Replace(object.deciding, 'Choose', function(plans) return isBusy and plans[1] or Choose(plans) end)
+        KeepOnLane()
         LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
         isChosen = false
         WaitFor('the choice', 5, function() return isChosen end)
@@ -517,7 +523,7 @@ function checks.Tree_Out_Of_Reach_Is_Given_Up()
     Replace(HoN, 'GetTreesInRadius', function() return { tree } end)
     Replace(object.farming, 'Plan', function() return {} end)
     Replace(object.farming, 'Act', function() return false end)
-    Replace(object.health, 'IsGoingHome', function() return false end)
+    KeepOnLane()
     Testing.ApplyState(heroID, 'State_SkeletonBoss_Ability1', 20000)
     LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.3)
     WaitFor('the hero to walk to the tree', 5, IsUsingItem)
@@ -531,6 +537,26 @@ function checks.Tree_Out_Of_Reach_Is_Given_Up()
     -- As If All Trees Had Grown Again Meanwhile
     Replace(object.health, 'growingTime', 1000)
     WaitFor('the hero to try it again once the trees have grown again', 5, IsUsingItem)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hero_Walks_On_When_The_Use_Of_An_Item_Fails()
+    local hero, heroID = PutHero(arena, { 'Item_HealthPotion' })
+    local goal = arena + Vector3.Create(600, 0)
+    local failCount = 0
+
+    checking.CatchErrors()
+    KeepOnLane()
+    Replace(object.positioning, 'GetPlace', function() return goal end)
+    Replace(object.danger, 'GetQuietTime', function(duration) return duration end)
+
+    Replace(object.health, 'UseItem', function()
+        failCount = failCount + 1
+        error('a mistake in the use of an item made for this check')
+    end)
+
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.4)
+    WaitFor('the hero to come to its place', 10, function() return failCount > 0 and Vector3.Distance2D(hero:GetPosition(), goal) < 100 end)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -551,8 +577,8 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Goes_On_Once_Its_Place_Is_Not_Deadly_Any_More()
-    -- Only The Second Hero Has So Little Health That It Goes Home In Any Case
-    for _, case in ipairs { { share = 0.8, isGoingHome = false }, { share = 0.1, isGoingHome = true } } do
+    -- Only The Second Hero Has So Little Health That It Goes Home In Any Case, And Only The Third One Is So Near To Its Home That It Goes On With Half Of Its Health
+    for _, case in ipairs { { share = 0.8, isGoingHome = false, isGoingOn = false }, { share = 0.1, isGoingHome = true, isGoingOn = false }, { share = 0.1, isGoingHome = true, isGoingOn = true, isNear = true } } do
         local hero, heroID = PutHero(arena, {})
         local isDeadly = false
 
@@ -570,15 +596,20 @@ function checks.Goes_On_Once_Its_Place_Is_Not_Deadly_Any_More()
 
         Expect('whether a hero with a share of its health of ' .. case.share .. ' still goes home', object.health.IsGoingHome(), case.isGoingHome)
 
-        -- This Would Not Be Enough To Set Out
+        if case.isNear then
+            local place = GetWell():GetPosition() + Vector3.Normalize(arena - GetWell():GetPosition()) * 1500
+
+            Testing.SetPosition(heroID, place.x, place.y)
+        end
+
         Testing.Refresh(heroID)
-        Testing.DamageEntity(heroID, hero:GetMaxHealth() * 0.4)
+        Testing.DamageEntity(heroID, hero:GetMaxHealth() * 0.5)
 
         for _ = 1, 10 do
             coroutine.yield()
         end
 
-        Expect('whether it does so with ' .. hero:GetHealth() .. ' health', object.health.IsGoingHome(), case.isGoingHome)
+        Expect('whether it does so with ' .. hero:GetHealth() .. ' health' .. (case.isNear and ' near its home' or ''), object.health.IsGoingHome(), case.isGoingOn)
     end
 end
 
@@ -609,6 +640,28 @@ function checks.Goes_Home_And_Comes_Back()
     end
 
     WaitFor('the hero to come back to the lane', 60, function() return Vector3.Distance2D(hero:GetPosition(), place) < 1500 end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Way_Home_Counts_As_Long_As_The_Hero_Really_Walks()
+    local well = GetWell():GetPosition()
+
+    -- By A Straight Line, The Hero Would Go Home From Both Places
+    for _, case in ipairs { { distance = 5000, isBending = true }, { distance = 6500, isBending = false } } do
+        local place = object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', well) + case.distance)
+        local hero, heroID = PutHero(place, {})
+
+        Replace(object.brain, 'Act', function() end)
+        Replace(HoN, 'GetPath', function(from, to) return case.isBending and { from, from + Vector3.Create(0, 12000), to } or { from, to } end)
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
+
+        for _ = 1, 20 do
+            coroutine.yield()
+        end
+
+        Expect('whether the hero goes home by a way that ' .. (case.isBending and 'leads around much' or 'is straight'), object.health.IsGoingHome(), not case.isBending)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -1209,7 +1262,7 @@ function checks.Turns_At_Once_When_The_Way_Home_Changes()
     local hero = PutHero(arena, {})
     local goal = arena
 
-    Replace(object.health, 'IsGoingHome', function() return true end)
+    Replace(object.positioning, 'IsDeadly', function() return true end)
     Replace(object.health, 'GetWayHome', function() return goal end)
 
     -- The Way Can Change At Any Time After The Last Order

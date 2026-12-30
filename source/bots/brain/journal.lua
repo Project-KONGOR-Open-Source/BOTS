@@ -318,7 +318,7 @@ end
 
 -- Returns What The Hero Means To Do With A Creep Now: To Go Home Instead ("home"), To Take It Or To Prepare It With Its Next Swing ("take" Or "prepare"), To Do So After Other Creeps ("later"), To Hit Only Others ("other"), Or To Hit None ("none")
 local function GetIntention(unit)
-    local plan = object.brain.plan or {}
+    local plan = object.farming.GetSwings()
 
     if object.health.IsGoingHome() then
         return 'home'
@@ -463,12 +463,10 @@ function journal.NotePlace(best, places, ...)
     journal.Note('place', best == nil and 'nowhere' or tempting ~= nil and 'back' or 'best', DescribePlaces, best, tempting, ...)
 end
 
--- Returns What It Is Worth To Go Home With The Health That The Hero Expects To Have, How Much Of That Its Items Still Give It, And What It Is Worth To Use Another One, With How Much Health That Gives Back
-local function DescribeHealth(item, expected, pending, GetWorthOfGoingHome)
+-- Returns How Much Health The Hero Expects To Have, How Much Of That Its Items Still Give It, And What It Is Worth To Use Another One, With How Much Health That Gives Back
+local function DescribeHealth(item, expected, pending)
     return 'expected:' .. Round(expected)
         .. (pending > 0 and ' pending:' .. Round(pending) or '')
-        -- Some Maps Have No Well To Go Home To
-        .. (object.health.GetWell() and ' worth:' .. Round(GetWorthOfGoingHome(expected)) or '')
         .. (item ~= nil and ' item:' .. Round(item.worth) .. ',' .. Round(item.healed) or '')
 end
 
@@ -476,12 +474,14 @@ local function DescribeUnweighed()
     return 'weighed:no'
 end
 
--- Takes In What The Hero Has Decided About Its Health, Where "expected" Is How Much Of It Is Left Once Everything Has Landed That Is In The Air, And Once Its Items Have Worked, Of Which "pending" Is What They Still Give
+-- Takes In What The Hero Does For Its Health, By The Plan That It Has Chosen, Where "expected" Is How Much Health Is Left Once Everything Has Landed That Is In The Air, And Once Its Items Have Worked, Of Which "pending" Is What They Still Give
 -- A Hero That Is Healthy Enough, Or That Dies Wherever It Stands, Has Not Weighed Anything, So It Has Neither Of Them
-function journal.NoteHealth(isGoingHome, isFleeing, item, expected, pending, GetWorthOfGoingHome)
+function journal.NoteHealth(plan, item, expected, pending)
     if not isOpen then
         return
     end
+
+    local isGoingHome, isFleeing = object.health.IsGoingHome(), plan ~= nil and plan.name == 'flee'
 
     if not isGoingHome then
         EndDecision('way')
@@ -492,7 +492,7 @@ function journal.NoteHealth(isGoingHome, isFleeing, item, expected, pending, Get
     if expected == nil then
         journal.Note('health', choice, DescribeUnweighed)
     else
-        journal.Note('health', choice, DescribeHealth, item, expected, pending, GetWorthOfGoingHome)
+        journal.Note('health', choice, DescribeHealth, item, expected, pending)
     end
 end
 
@@ -535,7 +535,7 @@ local function TakePicture(hero, scene, heroActor)
     picture.wounds, wounds = wounds, {}
 
     -- The Plan And The Place Are Those Of The Last Frame, Which The Hero Still Follows
-    picture.swing, picture.place = object.brain.plan ~= nil and object.brain.plan[1] or nil, object.brain.destination
+    picture.swing, picture.place = object.farming.GetSwings()[1], object.brain.destination
     picture.states = hero:GetStates()
 
     -- A Hero That Has No Creep To Hit Goes To Where The Creeps Of Its Lane Meet, Which The Team Can Remember From Long Ago
@@ -769,7 +769,7 @@ end
 
 -- Returns Whether The Hero Swings At A Creep Now To Take It, And Not Only To Wound It
 local function IsTaking(unit, heroActor)
-    local swing = object.brain.plan ~= nil and object.brain.plan[1] or nil
+    local swing = object.farming.GetSwings()[1]
 
     return heroActor ~= nil and heroActor.hitStep ~= nil and heroActor.targetUnit == unit and (swing == nil or swing.target ~= unit or swing.takes)
 end
@@ -821,7 +821,7 @@ local function FollowCreeps(hero, heroActor, now)
     takenTime = kills > (formerKills or kills) and now or takenTime
     formerKills = kills
 
-    for _, swing in ipairs(object.brain.plan or {}) do
+    for _, swing in ipairs(object.farming.GetSwings()) do
         if swing.takes and wanted[swing.target] ~= nil then
             wanted[swing.target].plannedTime = now
         end
