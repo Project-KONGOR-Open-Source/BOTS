@@ -314,6 +314,47 @@ function checks.Decisions_Tell_What_The_Bot_Went_By()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Choice_Between_Plans_Is_Told_With_All_Of_Them()
+    SendToArena(object)
+    Replace(object.brain, 'Plan', DoNothing)
+    Replace(object.brain, 'Act', DoNothing)
+    Replace(object.brain, 'TakeLevel', DoNothing)
+    coroutine.yield()
+
+    local function MakePlan(name, worth, duration, risk)
+        return { name = name, worth = worth, duration = duration, risk = risk, Act = DoNothing, IsOver = DoNothing }
+    end
+
+    local farming, raid = MakePlan('farming', 40, 5000, 0), MakePlan('raid', 900, 10000, 0.1)
+    local Read = FollowLog(object)
+
+    object.deciding.Choose({})
+    object.levels.Set(1)
+    object.journal.EndDecisions()
+
+    -- Only A Change Is Told
+    object.deciding.Choose({ farming })
+    object.deciding.Choose({ farming })
+
+    local _, _, mistake = object.levels.GetErrors('plan', 'farming')
+    local percentage = math.floor(mistake * 100 + 0.5)
+
+    object.deciding.Choose({ farming, raid })
+    _, _, mistake = object.levels.GetErrors('plan', 'raid')
+    object.deciding.Choose({})
+
+    local texts = Read('plan')
+    local count = #texts
+
+    Expect('the choice when there is no plan', texts[count], 'plan none')
+    Expect('the choice when there is a better one', texts[count - 1]:match('^plan (%a+)'), 'raid')
+    Expect('what is told of both, the chosen one first', GetValue(texts[count - 1], 'plans'), 'raid,900,10000,10,' .. math.floor(mistake * 100 + 0.5) .. ';farming,40,5000,0,' .. percentage .. ',kept')
+    Expect('what is told of the death of the hero', GetValue(texts[count - 1], 'death'), tostring(math.floor(object.worth.GetDeathCost() + 0.5)))
+    Expect('the choice of the only one', texts[count - 2]:match('^plan (%a+)'), 'farming')
+    Expect('what is told of it', GetValue(texts[count - 2], 'plans'), 'farming,40,5000,0,' .. percentage)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Creeps_That_Come_Later_Are_Told_Apart_From_Those_Left_Out()
     local hero = SendToArena(object)
     local Read, NotePlan = FollowLog(object), object.journal.NotePlan

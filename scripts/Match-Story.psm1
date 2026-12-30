@@ -79,6 +79,14 @@ $retreatReasons = @{
     caught  = 'after the bot had decided to go home, but before it got there'
 }
 
+# What The Hero Does By Each Plan, As A Part Of A Sentence
+$planPhrases = @{
+    farming = 'to take the creeps on its lane'
+    home    = 'to go home and to come back healthy'
+    flee    = 'to run home for its life'
+    item    = 'to use an item for its health'
+}
+
 # What A Bot Meant To Do With The Creeps When It Lost One
 $intentions = @{
     take    = 'taking this creep next'
@@ -126,6 +134,13 @@ $subjects = [ordered] @{
         Blame     = { param($Decision) $Decision.Choice -in 'back', 'nowhere' ? 'while the bot kept away from danger' : $null }
         BlameRank = 3
         Scene     = 'Told'
+    }
+
+    plan     = @{
+        Tell  = { param($Decision) Get-PlanSentence -Decision $Decision }
+        # What A Plan Brings Changes All The Time, But Which One Has The Hero Holds Until The Next Line
+        Holds = { param($Decision, $Time) $Decision.Time -ge $Time - $reasonLifetime }
+        Scene = 'Told'
     }
 
     health   = @{
@@ -469,6 +484,43 @@ function Get-PlaceSentence {
         'nowhere' { return "finds no place within its reach where it would survive$($there ? ": the one that is worth most $there" : '')." }
         default   { return "chooses the place ""$($Decision.Choice)""." }
     }
+}
+
+# Returns What The Hero Does By A Plan, As A Part Of A Sentence
+function Get-PlanName {
+    param([string] $Name)
+
+    return $planPhrases[$Name] ?? "to follow its plan ""$Name"""
+}
+
+# Returns A Plan As A Sentence Names It, With What It Brings In How Much Time, And How Wrong The Bot Is About That, If It Is
+function Get-PlanPhrase {
+    param([object] $Plan)
+
+    $mistake = ConvertTo-Number $Plan.Error
+    $notes = @(
+        "$(Format-Worth (ConvertTo-Number $Plan.Worth)) in $(Format-Seconds (ConvertTo-Number $Plan.Duration))"
+        $mistake -ne 0 ? "which it takes for $([Math]::Abs($mistake)) percent too $($mistake -gt 0 ? 'much' : 'little')" : $null
+        (ConvertTo-Number $Plan.Risk) -gt 0 ? "with a risk of $($Plan.Risk) percent to die" : $null
+    ) | Where-Object { $_ }
+
+    return "$(Get-PlanName -Name $Plan.Name) ($($notes -join ', '))"
+}
+
+# Returns What A Decision Between The Plans Says
+function Get-PlanSentence {
+    param([object] $Decision)
+
+    $chosen, $others = @(Get-Rows -Text $Decision.Text -Name 'plans').Where({ $_.Name -eq $Decision.Choice }, 'Split')
+
+    if ($Decision.Choice -eq 'none') {
+        return "finds nothing worth doing$($others ? ", neither $(Join-Words -Words @($others | ForEach-Object { Get-PlanPhrase -Plan $_ }) -Last 'nor')" : '')."
+    }
+
+    $death = Get-Field -Text $Decision.Text -Name 'death'
+    $choice = $chosen ? (Get-PlanPhrase -Plan $chosen[0]) : (Get-PlanName -Name $Decision.Choice)
+
+    return "decides $choice$($others ? ", and not $(Join-Words -Words @($others | ForEach-Object { Get-PlanPhrase -Plan $_ }) -Last 'or')" : '').$($death ? " Its death would cost it $(Format-Worth (ConvertTo-Number $death))." : '')"
 }
 
 # Returns What A Decision About The Health Of The Hero Says

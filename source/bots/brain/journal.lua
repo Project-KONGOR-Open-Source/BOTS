@@ -463,6 +463,27 @@ function journal.NotePlace(best, places, ...)
     journal.Note('place', best == nil and 'nowhere' or tempting ~= nil and 'back' or 'best', DescribePlaces, best, tempting, ...)
 end
 
+-- Returns The Plans Between Which The Bot Has Chosen, The Chosen One First, Each With What It Brings, How Long It Takes, How Likely The Hero Is To Die Of It In Percent, By How Many Percent The Bot Takes Its Worth For Too High, And Whether The Hero Had Begun It; And What The Death Of The Hero Would Cost, If It Could Die
+local function DescribeChoice(chosen, plans, kept)
+    local parts, isDangerous = {}, false
+
+    for _, plan in ipairs(plans) do
+        local _, _, judgementError = object.levels.GetErrors('plan', plan.name)
+
+        isDangerous = isDangerous or plan.risk > 0
+        insert(parts, plan == chosen and 1 or #parts + 1, concat({ plan.name, Round(plan.worth), Round(plan.duration), Round(plan.risk * 100), Round((judgementError or 0) * 100), plan == kept and 'kept' or nil }, ','))
+    end
+
+    return parts[1] == nil and '' or 'plans:' .. concat(parts, ';') .. (isDangerous and ' death:' .. Round(object.worth.GetDeathCost()) or '')
+end
+
+-- Takes In Which Plan Gets The Hero, If Any Does, Between Which It Was Chosen, And Which Of Them The Hero Had Begun, If It Had
+function journal.NoteChoice(chosen, plans, kept)
+    if isOpen then
+        journal.Note('plan', chosen ~= nil and chosen.name or 'none', DescribeChoice, chosen, plans, kept)
+    end
+end
+
 -- Returns How Much Health The Hero Expects To Have, How Much Of That Its Items Still Give It, And What It Is Worth To Use Another One, With How Much Health That Gives Back
 local function DescribeHealth(item, expected, pending)
     return 'expected:' .. Round(expected)
@@ -1018,7 +1039,7 @@ function journal.Update()
 end
 
 -- Whatever Fails In The Journal, The Bot Decides What It Would Have Decided Without It
-for _, name in ipairs { 'Note', 'EndDecisions', 'NotePlan', 'NotePlace', 'NoteHealth', 'NoteWay', 'Tell', 'Update' } do
+for _, name in ipairs { 'Note', 'EndDecisions', 'NotePlan', 'NotePlace', 'NoteChoice', 'NoteHealth', 'NoteWay', 'Tell', 'Update' } do
     local Do = journal[name]
 
     journal[name] = function(...)

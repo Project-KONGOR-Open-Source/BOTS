@@ -19,6 +19,7 @@
 1:08  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
 1:08  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus.
 1:10  Glacius (Legion) decides "hide" about its health. [It has 100 of 600 health]
+1:10  Glacius (Legion) decides to follow its plan "raid" (900 gold in 10.0 seconds), and not to take the creeps on its lane (40 gold in 5.0 seconds). [It has 100 of 600 health]
 1:11  Glacius (Legion) wants to "guard" the Legion melee creep with 300 health (worth 107 gold) in 1.0 seconds. [It has 100 of 600 health]
 1:12  Glacius (Legion) IS KILLED by Magmus (Hellbourne).
 1:12  Glacius (Legion) has died. In its last 10 seconds, it took 600 damage from Magmus.

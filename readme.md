@@ -321,6 +321,9 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `here-damage:<type>,<damage>;…`: who can hurt the hero there how much, if anybody can
   - `there:<gain>,<loss>,<kept>,<blocking cost>`: the same about the better place that it keeps away from, if there is one
   - `there-damage:<type>,<damage>;…`: who can hurt the hero at that one
+- **`plan`** is which plan has the hero: `farming` if it takes the creeps on its lane, `home` if it goes home and comes back, `flee` if it runs home for its life, `item` if it uses one for its health, or `none`.
+  - `plans:<name>,<worth>,<duration>,<risk>,<error>,<kept>;…`: the plans that the bot has compared, the chosen one first, with what each brings, how long it takes, how likely the hero is to die of it in percent, and by how many percent the level of the bot has it take the worth for too high. The last value is `kept` for the one that the hero had begun already.
+  - `death:<loss>`: what it would cost the hero to die, if it could die of any of them
 - **`health`** is what the bot does for its health: nothing if it is `healthy`, `stay`, `use#<type>` with an item, `home`, or `flee` if it would die wherever it stays.
   - `expected:<health>`: how much health it has once all shots in the air have landed, and its items have worked
   - `pending:<health>`: how much of that its items still give, if they do

@@ -8,6 +8,11 @@ DECISION time:65000 player:0 hero:"Hero_Frosty" hindered silenced,disarmed held:
 DECISION time:66000 player:0 hero:"Hero_Frosty" creep unable by:immobilised health:590/600
 DECISION time:68000 player:0 hero:"Hero_Frosty" hindered immobilised held:2000
 DECISION time:69000 player:0 hero:"Hero_Frosty" creep unable by:unable health:590/600
+DECISION time:69500 player:0 hero:"Hero_Frosty" plan farming plans:farming,40,5000,0,0;home,200,45000,0,-12 health:590/600
+DECISION time:69600 player:0 hero:"Hero_Frosty" plan home plans:home,400,40000,5,8,kept;farming,40,5000,0,0 death:450 health:590/600
+DECISION time:69700 player:0 hero:"Hero_Frosty" plan none plans:flee,-10,40000,0,0;item,0,250,0,0 health:590/600
+DECISION time:69800 player:0 hero:"Hero_Frosty" plan item plans:item,30,250,0,0 health:590/600
+DECISION time:69900 player:0 hero:"Hero_Frosty" plan none
 DECISION time:70000 player:0 hero:"Hero_Frosty" creep none refused:Creep_HellbourneRanged,90,300,86,60,unsure health:590/600
 DECISION time:70500 player:0 hero:"Hero_Frosty" creep none refused:Creep_LegionMelee,90,560,0,0,worthless health:590/600
 DECISION time:71000 player:0 hero:"Hero_Frosty" creep take#101 creeps:Creep_HellbourneMelee,120,560,107,0,1000 rival:1100 health:590/600

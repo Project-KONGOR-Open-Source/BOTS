@@ -108,5 +108,9 @@ function deciding.Choose(plans)
         end
     end
 
-    return filler or best
+    local chosen = filler or best
+
+    object.journal.NoteChoice(chosen, plans, kept)
+
+    return chosen
 end
