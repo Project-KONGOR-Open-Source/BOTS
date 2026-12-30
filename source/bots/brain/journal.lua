@@ -220,7 +220,8 @@ end
 local function DescribeCreep(creep)
     local unit = creep.unit
 
-    return unit:GetTypeName() .. ',' .. Round(unit:GetHealth()) .. ',' .. Round(unit:GetMaxHealth()) .. ',' .. Round(creep.judgedWorth) .. ',' .. Round(creep.loss)
+    -- The Bot Does Not Ask What A Creep Costs That Brings Nothing
+    return unit:GetTypeName() .. ',' .. Round(unit:GetHealth()) .. ',' .. Round(unit:GetMaxHealth()) .. ',' .. Round(creep.judgedWorth) .. ',' .. Round(creep.judgedWorth > 0 and creep.loss or 0)
 end
 
 -- Returns Whether A Shot Of The Hero That Is To Take A Creep Is On Its Way; Once It Is, The Bot Plans For The Next Creep
@@ -272,13 +273,15 @@ local function DescribeCreeps(plan, creeps)
     return 'creeps:' .. concat(parts, ';') .. (rivalTime ~= nil and ' rival:' .. rivalTime or '') .. DescribeErrors(planned[1].unit)
 end
 
--- Returns The Best Creep That Costs More Than It Brings, One That A Shot Of The Hero Is On Its Way To, And The Best One That No Hit Of The Hero Takes, Each With What Speaks Against Another Hit, Or "none" If No Creep Gets Weak Enough
+-- Returns The Best Creep That Costs More Than It Brings, One That Brings Nothing, One That A Shot Of The Hero Is On Its Way To, And The Best One That No Hit Of The Hero Takes, Each With What Speaks Against Another Hit, Or "none" If No Creep Gets Weak Enough
 local function DescribeRefused(creeps, refused)
-    local now, dangerous, others, parts = HoN.GetGameTime(), {}, {}, {}
+    local now, dangerous, worthless, others, parts = HoN.GetGameTime(), {}, nil, {}, {}
 
     for _, creep in ipairs(refused) do
         if creep.judgedWorth > 0 then
             insert(dangerous, creep)
+        else
+            worthless = worthless or creep
         end
     end
 
@@ -297,12 +300,16 @@ local function DescribeRefused(creeps, refused)
         insert(parts, DescribeCreep(dangerous[1]) .. ',danger')
     end
 
+    if worthless ~= nil then
+        insert(parts, DescribeCreep(worthless) .. ',worthless')
+    end
+
     if others[1] ~= nil then
         -- The Hero Would Have Taken A Creep That Nothing Speaks Against
         insert(parts, DescribeCreep(others[1]) .. ',' .. (object.farming.GetObstacle(others[1].unit) or 'unsure'))
     end
 
-    return parts[1] ~= nil and 'refused:' .. concat(parts, ';') or refused[1] == nil and 'refused:none' or ''
+    return parts[1] ~= nil and 'refused:' .. concat(parts, ';') or 'refused:none'
 end
 
 local function DescribeHindrance(hindrance)

@@ -17,6 +17,7 @@ KILL time:122000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attac
 KILL time:123000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
 KILL time:124000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
 KILL time:125000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
+KILL time:125500 x:1000 y:1000 z:128 team:2 target:"Creep_LegionMelee" attacker:"Creep_HellbourneMelee" lane:"middle"
 KILL time:126000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
 KILL time:127000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"
 KILL time:128000 x:1000 y:1000 z:128 team:1 target:"Creep_HellbourneMelee" attacker:"Creep_LegionMelee" lane:"middle"

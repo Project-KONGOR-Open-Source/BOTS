@@ -217,6 +217,9 @@ function checks.Creep_Is_Worth_A_Hit_From_A_Tower_But_Not_Death()
 
     Replace(object.health, 'IsGoingHome', function() return false end)
 
+    -- The Gold Of A Creep Alone Is Not Worth A Hit Of A Tower
+    Replace(object.farming.shared, 'GetWorth', function() return 105 end)
+
     -- The Hero Reaches The Creep Only From Under The Tower, Which Has Nobody Else To Attack; A Hit Of The Tower Leaves The Hero Some Health In The First Case, And None In The Second One
     for _, case in ipairs { { health = 1, isTaken = true }, { health = 0.1, isTaken = false } } do
         local hero = PutHero(object, start, function() return start end)
@@ -844,6 +847,9 @@ function checks.Walks_To_The_Next_Creep_Before_It_Needs_The_Hit()
 
     -- An Own Creep Can Be Attacked Only With Less Than Half Of Its Health, However Strong The Hero Is
     local startingHealth = math.min(damage * 5, creep:GetMaxHealth() * 0.45)
+
+    -- No Enemy Hero Is There Who Would Lose Anything By The Deny
+    Replace(object.farming.shared, 'GetWorth', function() return 60 end)
 
     -- The Creep Can Be Taken Only After Some Time, And Only For A Moment
     ReplaceHealth { [creep] = function(time) return time < weakTime and startingHealth or time < weakTime + 600 and damage * 0.8 or 0 end }

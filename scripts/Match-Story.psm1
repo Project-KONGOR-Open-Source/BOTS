@@ -57,6 +57,7 @@ $obstacleReasons = @{
     late        = @{ Sentence = 'It had given this one up, because it expected the creep to be dead before its own hit could land.'; Cause = 'after the bot had seen that its own hit would come too late' }
     strong      = @{ Sentence = 'It had given this one up, because it no longer expected the creep to get weak enough soon.'; Cause = 'after the bot had seen that the creep would not get weak enough soon' }
     danger      = @{ Sentence = 'It had given this one up, because the creep would have cost more than it brings.'; Cause = 'after the bot had found that the creep cost more than it brought' }
+    worthless   = @{ Sentence = 'It had given this one up, because no enemy hero would have lost anything by a deny any more.'; Cause = 'after the bot had seen that no enemy hero would lose anything by a deny' }
     unsure      = @{ Sentence = 'It had given this one up, because a hit would have taken the creep too seldom to be worth what it costs.'; Cause = 'after the bot had found its own hit too unlikely to take the creep' }
     other       = @{ Sentence = 'It had given this one up, to hit another creep instead.'; Cause = 'after the bot had given the creep up for another one' }
     stunned     = @{ Sentence = 'It had given this one up, because it was stunned.'; Cause = 'after the bot had been stunned' }
@@ -350,12 +351,13 @@ function Get-RefusalSentence {
         $phrase = Get-CreepPhrase -Match $Match -Creep $creep
 
         switch ($creep.Obstacle) {
-            'flying' { "its shot at $phrase is in the air already" }
-            'danger' { "$phrase costs more than it brings" }
-            'late'   { "$phrase will be dead before its own hit can land" }
-            'strong' { "$phrase does not get weak enough to be taken soon" }
-            'unsure' { "its hit would take $phrase too seldom to be worth what it costs" }
-            default  { "$phrase has something against it that this tool does not know (""$_"")" }
+            'flying'    { "its shot at $phrase is in the air already" }
+            'worthless' { "no enemy hero would lose anything by a deny of $phrase" }
+            'danger'    { "$phrase costs more than it brings" }
+            'late'      { "$phrase will be dead before its own hit can land" }
+            'strong'    { "$phrase does not get weak enough to be taken soon" }
+            'unsure'    { "its hit would take $phrase too seldom to be worth what it costs" }
+            default     { "$phrase has something against it that this tool does not know (""$_"")" }
         }
     })
 

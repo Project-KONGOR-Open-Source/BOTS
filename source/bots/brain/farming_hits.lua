@@ -144,6 +144,22 @@ function shared.IsPreparing(creep, preparingCount, landingStep, swingsLeft)
     return false
 end
 
+-- Returns In Which Step A Hit Of An Enemy Hero Could Take A Creep At The Earliest, Or Nothing If None Could Within The Forecast
+function shared.FindRivalStep(creep)
+    local first = stepCount
+
+    for _, threat in ipairs(creep.threats) do
+        local step = max(threat.step, FindFall(creep, false, threat.damage))
+
+        -- Nobody Takes A Creep That Is Dead In Any Case By Then
+        if step < first and select(2, GetHealth(creep, step)) > 0 then
+            first = step
+        end
+    end
+
+    return first < stepCount and first or nil
+end
+
 -- Returns In Which Step A Hit That Does This Much Damage Can Take A Creep First, If None Can Land Before The Given Step, Or "math.huge" If The Creep Is Dead By Then
 function shared.FindFirstStep(creep, landingStep, damage)
     local step = max(landingStep, FindFall(creep, true, damage))

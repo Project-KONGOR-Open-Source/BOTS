@@ -22,6 +22,7 @@ shared.stepCount = stepCount
 
 runfile '/bots/brain/farming_hits.lua'
 runfile '/bots/brain/farming_order.lua'
+runfile '/bots/brain/farming_worth.lua'
 
 local CountFlight, FindFall, FindFirstStep, FindTakingStep = shared.CountFlight, shared.FindFall, shared.FindFirstStep, shared.FindTakingStep
 local GetHealth, GetOpenings, IsWeak, SetFuture = shared.GetHealth, shared.GetOpenings, shared.IsWeak, shared.SetFuture
@@ -47,6 +48,9 @@ local now, hero, timing, readyStep, swungAtUnit
 -- What Held When The Hero Has Planned Last, Counted From Then: How It Fought, And How The Enemy Heroes Did That The Bot Saw, Who Can Take The Creeps As Well
 local fighter
 local rivals = {}
+
+-- The Enemy Heroes That The Bot Saw Then, Whether Or Not They Could Attack, And All Heroes Of Its Own Team That Were Alive
+local enemies, ownHeroes = {}, {}
 
 -- The First Weak Creep Of The Last Plan At Which The Hero Could Not Strike, If There Was One
 local unreachableUnit
@@ -94,18 +98,29 @@ local function LookAtHero()
     return true
 end
 
--- Notes How The Enemy Heroes Are At Present
-local function LookAtRivals(seenUnits)
+-- Notes How The Heroes Are At Present
+local function LookAtHeroes(seenUnits)
     local scene = forecast.GetScene()
 
-    rivals = {}
+    rivals, enemies, ownHeroes = {}, {}, {}
+
+    -- A Copy Of A Hero Gets No Experience, But The Bot Cannot Tell One From An Enemy Hero
+    for _, unit in pairs(HoN.GetHeroes(object:GetTeam())) do
+        if unit:IsAlive() then
+            table.insert(ownHeroes, unit)
+        end
+    end
 
     for _, unit in pairs(seenUnits) do
-        if unit:IsHero() and unit:GetTeam() ~= object:GetTeam() and unit:GetCanAttack() then
-            local actor, timing = scene ~= nil and scene.byUnit[unit] or nil, unit:GetAttackTiming()
+        if unit:IsHero() and unit:GetTeam() ~= object:GetTeam() then
+            table.insert(enemies, unit)
 
-            -- The Game Does Not Tell When A Hero Is Ready That Has Struck Out Of The Fog, But The Bot Can Work It Out
-            table.insert(rivals, GetFighter(unit, timing.impactTime ~= nil, timing.readyTime or actor ~= nil and actor.hiddenReadyTime or nil))
+            if unit:GetCanAttack() then
+                local actor, timing = scene ~= nil and scene.byUnit[unit] or nil, unit:GetAttackTiming()
+
+                -- The Game Does Not Tell When A Hero Is Ready That Has Struck Out Of The Fog, But The Bot Can Work It Out
+                table.insert(rivals, GetFighter(unit, timing.impactTime ~= nil, timing.readyTime or actor ~= nil and actor.hiddenReadyTime or nil))
+            end
         end
     end
 end
@@ -187,18 +202,6 @@ local function LookAtCreep(creep)
     return true
 end
 
--- Returns What The Hero Takes A Creep To Be Worth
-local function JudgeWorth(creep)
-    if creep.worth == nil then
-        local gold, experience = attack.GetBounty(creep.unit)
-
-        -- A Deny Only Keeps The Experience From The Enemy
-        creep.worth = (creep.deniableHealth ~= nil and 0 or gold) + experience
-    end
-
-    return creep.worth * levels.GetJudgement('swing', creep.unit)
-end
-
 -- Returns What The Hero Loses Where It Strikes At A Creep, Until It Has Struck
 local function GetLoss(creep)
     if creep.lookCount ~= danger.GetLookCount() then
@@ -253,7 +256,7 @@ end
 
 -- Notes All That Decides Whether A Weak Creep Is Worth A Thought, And Returns Whether It Is
 local function JudgeCreep(creep)
-    creep.judgedWorth = JudgeWorth(creep)
+    creep.judgedWorth = shared.GetWorth(creep, ownHeroes, enemies) * levels.GetJudgement('swing', creep.unit)
 
     -- A Creep Can Be Worth A Hit From A Tower, But Not More Than It Brings
     if creep.judgedWorth <= 0 or GetLoss(creep) >= creep.judgedWorth then
@@ -276,7 +279,7 @@ local function FindCreeps()
     local all, weak, seen = {}, {}, {}
     local seenUnits = HoN.GetUnitsInRadius(hero:GetPosition(), fighter.stride * stepCount + hero:GetAttackRange(), units + heroes + alive)
 
-    LookAtRivals(seenUnits)
+    LookAtHeroes(seenUnits)
     creeps, refused, unreachableUnit, quietFuture = {}, {}, nil, forecast.LeaveOutPlayers()
 
     for _, unit in pairs(seenUnits) do
@@ -430,18 +433,9 @@ end
 
 -- Returns In How Many Milliseconds After The Last Plan A Hit Of An Enemy Hero Could Take A Creep At The Earliest, If One Could Within The Forecast, For The Journal
 function farming.GetRivalTime(creep)
-    local first = stepCount
+    local step = shared.FindRivalStep(creep)
 
-    for _, threat in ipairs(creep.threats) do
-        local step = max(threat.step, FindFall(creep, false, threat.damage))
-
-        -- Nobody Takes A Creep That Is Dead In Any Case By Then
-        if step < first and select(2, GetHealth(creep, step)) > 0 then
-            first = step
-        end
-    end
-
-    return first < stepCount and first * stepLength or nil
+    return step ~= nil and step * stepLength or nil
 end
 
 -- Returns What Keeps The Hero From Any Hit Now, For The Journal, If Anything Does: It Is Stunned ("stunned"), Or It Is Disarmed ("disarmed")
@@ -470,7 +464,7 @@ function farming.GetHindrance()
 end
 
 -- Returns What Speaks Against A Hit At A Creep, As Of The Last Plan, For The Journal, Or Nothing If The Hero Would Take It If There Were No Other
--- Either Something Keeps The Hero From It, As Above, Or The Creep Is Too Far Away Or Out Of Sight ("away"), Nobody Can Tell How Its Health Goes On ("unknown"), It Does Not Get Weak Enough ("strong"), It Costs More Than It Brings ("danger"), It Is Dead Before The Hit Lands ("late"), Or The Hit Is Not Likely Enough To Take It ("unsure")
+-- Either Something Keeps The Hero From It, As Above, Or The Creep Is Too Far Away Or Out Of Sight ("away"), Nobody Can Tell How Its Health Goes On ("unknown"), It Does Not Get Weak Enough ("strong"), No Enemy Hero Would Lose Anything By A Deny ("worthless"), It Costs More Than It Brings ("danger"), It Is Dead Before The Hit Lands ("late"), Or The Hit Is Not Likely Enough To Take It ("unsure")
 function farming.GetObstacle(unit)
     local creep, hindrance = known[unit], GetHeroHindrance()
 
@@ -485,7 +479,7 @@ function farming.GetObstacle(unit)
     elseif creep.landingStep == nil then
         return GetWalkingHindrance()
     elseif not creep.isWorthwhile then
-        return 'danger'
+        return creep.judgedWorth <= 0 and 'worthless' or 'danger'
     end
 
     if shared.IsWorthSwinging(creep, fighter, swungAtUnit) then

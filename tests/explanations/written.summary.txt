@@ -29,7 +29,7 @@ Deaths: 11
         Stunned Or Immobilised For At Least Half A Second Of Their Last Three Seconds: 0 of 1
         What They Had Decided Before: not to go home (once)
         When: Predator (Legion) At 2:12
-Creeps That The Bots Had Planned For And Did Not Get: 24
+Creeps That The Bots Had Planned For And Did Not Get: 25
     2: after the bot had decided to go home
         Taken By: other creeps (twice)
         What They Had Decided Before: going home (twice)
@@ -82,6 +82,10 @@ Creeps That The Bots Had Planned For And Did Not Get: 24
         Taken By: somebody that the log does not tell (once)
         What They Had Decided Before: taking no creep (once)
         When: Glacius (Legion) At 2:14
+    1: after the bot had seen that no enemy hero would lose anything by a deny
+        Taken By: other creeps (once)
+        What They Had Decided Before: hitting another creep (once)
+        When: Glacius (Legion) At 2:05
     1: after the bot had seen that the creep would not get weak enough soon
         Taken By: other creeps (once)
         What They Had Decided Before: hitting another creep (once)

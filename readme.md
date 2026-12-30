@@ -314,7 +314,7 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `creeps:<type>,<health>,<maximum>,<worth>,<loss>,<landing>;…`: the creeps that it means to hit, in their order, and then the best ones that it leaves out, with their health now and at most, what they bring, what they can cost, and in how much time the hit lands. The last value is `flying` for a creep that a shot is on its way to, and missing for one that the bot leaves out.
   - `rival:<time>`: in how much time an enemy hero could take the first creep, if one could
   - `errors:<delay>,<damage>,<worth>`: which errors the level of the bot has it make at the first creep, if any: by how much time it swings late, by how many percent its damage is higher than it believes, and by how many percent it takes the worth of the creep for too high
-  - `refused:<type>,<health>,<maximum>,<worth>,<loss>,<obstacle>;…`: for `none`, which creeps it has looked at, with what speaks against each: `flying` if a shot is on its way there already, `danger`, `late`, `strong`, or `unsure`. The field is `refused:none` if no creep gets weak enough soon.
+  - `refused:<type>,<health>,<maximum>,<worth>,<loss>,<obstacle>;…`: for `none`, which creeps it has looked at, with what speaks against each: `flying` if a shot is on its way there already, `worthless` for one of its own team if no enemy hero would lose anything by a deny, `danger`, `late`, `strong`, or `unsure`. The field is `refused:none` if no creep gets weak enough soon.
   - `by:<obstacle>`: for `unable`, what keeps it from attacking: `stunned`, `disarmed`, `immobilised`, or `unable` for anything else
 - **`place`** is where the hero goes or stays: `best`, `back` if only danger keeps it away from a better place, or `nowhere` if it would survive at none.
   - `here:<gain>,<loss>,<kept>,<blocking cost>`: what its place brings, which is less than nothing far away from the creeps, and what it can cost, or `tower` at a tower that the bot does not see. The third value is `kept` if the hero is there or on its way already, and the last one is what it costs to be in the way of its own creeps.
@@ -362,7 +362,7 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `worth:<worth>`: what it was worth
   - `plan:<choice>`: what the bot meant to do when the creep died: `take` or `prepare` it with its next hit, hit it `later`, hit only an `other` one, hit `none`, or go `home`
   - `hit:<progress>`: how far its hit had come: `none`, `begun`, or `flying`
-  - `dropped:<obstacle>`: why the bot had given the creep up before that, if it had: `home`, `other`, `stunned`, `disarmed`, `immobilised`, `unable`, `away`, `unknown`, `strong`, `danger`, `late`, or `unsure`
+  - `dropped:<obstacle>`: why the bot had given the creep up before that, if it had: `home`, `other`, `stunned`, `disarmed`, `immobilised`, `unable`, `away`, `unknown`, `strong`, `worthless`, `danger`, `late`, or `unsure`
   - `late:<time>`: in how much time from this line on the hit would have landed, which is less than nothing if it should have landed before
   - `missing:<distance>`: how far the hero still had to walk, if it had to
   - `hits:<count>`: how often it had hit the creep before, if it had

@@ -8,6 +8,7 @@
 1:06  Glacius (Legion) is immobilised for 2.00 seconds.
 1:09  Glacius (Legion) cannot attack any creep, but this log does not tell what keeps it from that. [It has 590 of 600 health]
 1:10  Glacius (Legion) takes no creep, because its hit would take the Hellbourne ranged creep with 90 health (worth 86 gold, at the cost of health that is worth up to 60 gold) too seldom to be worth what it costs. [It has 590 of 600 health]
+1:10  Glacius (Legion) takes no creep, because no enemy hero would lose anything by a deny of the Legion melee creep with 90 health (worth nothing). [It has 590 of 600 health]
 1:11  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 1.0 seconds. An enemy hero could take it at about the same time, in 1.1 seconds. [It has 590 of 600 health]
 1:12  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 1.4 seconds. An enemy hero could take it only later, in 1.6 seconds. [It has 590 of 600 health]
 1:13  Glacius (Legion) wants the last hit on the Hellbourne melee creep with 120 health (worth 107 gold) in 1.6 seconds. An enemy hero could take it first, in 1.4 seconds. [It has 590 of 600 health]
@@ -50,6 +51,7 @@
 2:04  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, because the creep would have cost more than it brings.
 2:04  Predator (Legion) has nearly all of its health, and thinks neither of an item nor of the way home. [It has 800 of 800 health]
 2:05  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, because a hit would have taken the creep too seldom to be worth what it costs.
+2:05  Glacius (Legion) loses the Legion melee creep, which was worth 65 gold to it, to the Hellbourne melee creep. It had given this one up, because no enemy hero would have lost anything by a deny any more.
 2:06  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, to hit another creep instead.
 2:07  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, because it was stunned.
 2:08  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it, to the Legion melee creep. It had given this one up, because it was disarmed.
