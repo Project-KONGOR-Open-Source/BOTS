@@ -1430,6 +1430,28 @@ function checks.Mistakes_Of_A_Module_Are_Counted()
     Expect('how many more there were', mistakes[2]:match('^mistake (%S+ count:%d+)'), 'error#farming count:' .. failCount - 1)
 end
 
+function checks.Mistake_In_The_Count_Of_Mistakes_Stops_No_Other_Part()
+    local player, _, _, logged = BeginWithoutMistakes()
+    local GetPlace, Observe = player.positioning.GetPlace, player.brain.Observe
+    local frameCount, placeCount = 0, 0
+
+    Replace(player.brain, 'Observe', function()
+        frameCount = frameCount + 1
+        Observe()
+    end)
+    Replace(player.positioning, 'GetPlace', function()
+        placeCount = placeCount + 1
+
+        return GetPlace()
+    end)
+    Replace(player.journal, 'NoteError', function() error('a mistake in the count made for this check') end)
+    Replace(player.farming, 'Plan', function() error('a mistake in the plan made for this check') end)
+    WaitFor('some frames after the mistake', 5, function() return frameCount >= 10 end)
+
+    Expect('in how many frames the bot has still looked for a place', placeCount, frameCount)
+    Expect('how many different mistakes were logged', #logged, 2)
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Two_Mistakes_Close_Together_Share_Their_Pictures()
     SendToArena(object)

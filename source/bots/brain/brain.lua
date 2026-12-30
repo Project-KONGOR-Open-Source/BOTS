@@ -59,17 +59,24 @@ brain.events = {}
 -- The Next Swings Of The Hero, Of Which There Is None As Long As Nobody Has Planned Any
 brain.plan = {}
 
--- Takes In A Mistake That A Module Has Made, Of Which Each Different One Is Logged Once, Up To A Limit, While The Journal Counts Them All
-function brain.NoteError(name, message)
-    message = tostring(message)
-    failed[name] = HoN.GetGameTime() + brain.restingTime
-
+-- Logs Each Different Mistake Once, Up To A Limit
+local function LogError(message)
     if not loggedErrors[message] and loggedErrorCount < errorLimit then
         loggedErrors[message], loggedErrorCount = true, loggedErrorCount + 1
         Echo('Brain Error: ' .. message .. ' (' .. object:GetName() .. ')')
     end
+end
 
-    object.journal.NoteError(name, message)
+-- Takes In A Mistake That A Module Has Made, Which Is Logged, And Counted By The Journal; A Mistake In Counting It Must Not Stop Those Who Still Work Either
+function brain.NoteError(name, message)
+    failed[name] = HoN.GetGameTime() + brain.restingTime
+    LogError(tostring(message))
+
+    local succeeded, problem = pcall(object.journal.NoteError, name, tostring(message))
+
+    if not succeeded then
+        LogError(tostring(problem))
+    end
 end
 
 -- Has A Module Do Something, And Returns What It Answers, Or Nothing If It Makes A Mistake, Which Stops None Of The Other Modules
