@@ -1421,8 +1421,9 @@ function checks.Group_That_Is_Too_Strong_Keeps_All_Others_From_Coming()
             groups[place], counts[place], shares[place] = { kind }, { [kind] = 1 }, 1 / count
         end
 
+        -- Camps With Another Chase Do Not Share The Fights That Have Been Played Through
         return {
-            position = arena, radius = 300, chaseTime = 5000, chaseDistance = 500, respawnInterval = 60000, nextSpawnTime = HoN.GetMatchTime() + 30000, isGuessed = true, isEmpty = false,
+            position = arena, radius = 300, chaseTime = duration, chaseDistance = healthCost, respawnInterval = 60000, nextSpawnTime = HoN.GetMatchTime() + 30000, isGuessed = true, isEmpty = false,
             stacks = 1, version = 0, creeps = {}, arrivals = {}, groups = groups, counts = counts, shares = shares
         }
     end
@@ -1431,9 +1432,11 @@ function checks.Group_That_Is_Too_Strong_Keeps_All_Others_From_Coming()
         WaitFor('the fights to be known', 10, function()
             local isKnown = true
 
+            -- Whoever Asks Has The Fights Played Through
+            income.GetClearing(hero, camp)
+
             for _, creeps in ipairs((income.camps.GetContents(camp))) do
-                income.GetClearing(hero, camp)
-                isKnown = isKnown and (#creeps == 0 or creeps.fights[hero:GetUniqueID()].isPlayed)
+                isKnown = isKnown and creeps.fights[hero:GetUniqueID()].isPlayed
             end
 
             return isKnown
@@ -1480,6 +1483,15 @@ function checks.Group_That_Is_Too_Strong_Keeps_All_Others_From_Coming()
             end
         end
     end
+
+    -- The Team Sees One Of The Two Creeps Of The Only Group That The Hero Can Win, After Which Another One Comes
+    duration, healthCost = 10000, 1
+
+    local camp = MakeCamp(1, 3)
+
+    camp.groups[1], camp.counts[1] = { 'Neutral_Goat', 'Neutral_Goat' }, { Neutral_Goat = 2 }
+    camp.creeps, camp.arrivals = clearing.DescribeGroup({ 'Neutral_Goat' }, arena.x, arena.y, 1), { 'Neutral_Goat' }
+    ExpectNear('how many creeps bring gold after a group that the team has seen in part', GetEarnings(camp, 240).gold / gold, 2, 0.001)
 end
 
 function checks.Answer_Follows_A_Hero_That_Has_Changed_And_Nobody_Who_Asks_Waits_For_It()
