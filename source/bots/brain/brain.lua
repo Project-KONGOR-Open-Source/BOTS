@@ -24,13 +24,6 @@ runfile '/bots/brain/journal.lua'
 -- The Slots Of The Abilities And The Attribute Bonus, In The Order In Which They Are Learned
 local abilitySlots = { 3, 0, 1, 2, 4 }
 
--- Each Order Interrupts The One Before It, So A New One In Every Frame Would Hold The Hero Up
-local walkingInterval = 500
-local nextWalkingTime = 0
-
--- Where The Hero Went To Get Home In The Last Frame
-local lastWayHome
-
 -- Looking Through What The Hero Carries In Every Frame At Its Base Would Only Take Time
 local buyingInterval = 500
 local nextBuyingTime = 0
@@ -127,21 +120,6 @@ local function BuyStartingItems(hero)
     end
 end
 
-local function Walk(hero, destination)
-    if destination == nil or HoN.GetGameTime() < nextWalkingTime or Vector3.Distance2D(hero:GetPosition(), destination) <= object.positioning.tolerance then
-        return
-    end
-
-    nextWalkingTime = HoN.GetGameTime() + walkingInterval
-
-    local behaviour = hero:GetBehavior()
-    local goal = behaviour ~= nil and behaviour:GetType() == 'Move' and behaviour:GetGoalPosition() or nil
-
-    if goal == nil or Vector3.Distance2D(goal, destination) > object.positioning.tolerance then
-        object.orders.Give('OrderPosition', hero, 'Move', destination)
-    end
-end
-
 -- Returns Where The Hero Goes On Its Way Home, Or Nothing If It Does Not Go Home; If "health.lua" Has Failed, A Hero That Is Hurt Goes Straight To Its Well
 local function FindWayHome(hero)
     if not failed.health then
@@ -224,11 +202,6 @@ function brain.Act()
 
     local wayHome = FindWayHome(hero)
 
-    -- A Hero That Is Chased Must Not Go On In The Old Direction For A While
-    if wayHome ~= lastWayHome then
-        lastWayHome, nextWalkingTime = wayHome, 0
-    end
-
     local isBusy = wayHome == nil and not failed.farming and Ask('farming', object.farming.Act, brain.plan)
 
     if wayHome == nil and not isBusy and not failed.health then
@@ -236,7 +209,7 @@ function brain.Act()
     end
 
     if not isBusy then
-        Walk(hero, wayHome or brain.destination)
+        object.orders.Walk(hero, wayHome or brain.destination)
     end
 end
 

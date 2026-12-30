@@ -8,6 +8,12 @@ local orders, shared = object.orders, object.knowledge.shared
 
 local counts = {}
 
+-- After How Long A Walk That Has Come To Nothing, Such As One To Where Somebody Else Stands, Is Ordered Again, In Milliseconds, Since One Order After Another Would Hold The Unit Up
+local repeatingInterval = 500
+
+-- Where Each Unit Was Told To Walk The Last Time, When, And How Many Orders It Had Got By Then
+local walks = {}
+
 -- Returns How Many Orders A Unit Has Got So Far, Without Those That Leave It Alone
 function orders.GetCount(unit)
     return counts[unit] or 0
@@ -35,4 +41,25 @@ function orders.Give(name, target, ...)
     end
 
     return object[name](object, target, ...)
+end
+
+-- Has A Unit Walk To A Place, Unless It Is Near Enough Already, Or On Its Way There
+function orders.Walk(unit, destination)
+    local tolerance = object.positioning.tolerance
+
+    if destination == nil or Vector3.Distance2D(unit:GetPosition(), destination) <= tolerance then
+        return
+    end
+
+    local now, walk, behaviour = HoN.GetGameTime(), walks[unit], unit:GetBehavior()
+    local goal = behaviour ~= nil and behaviour:GetType() == 'Move' and behaviour:GetGoalPosition() or nil
+
+    if goal ~= nil and Vector3.Distance2D(goal, destination) <= tolerance then
+        return
+    elseif walk ~= nil and walk.count == orders.GetCount(unit) and now < walk.time + repeatingInterval and Vector3.Distance2D(walk.destination, destination) <= tolerance then
+        return
+    end
+
+    orders.Give('OrderPosition', unit, 'Move', destination)
+    walks[unit] = { destination = destination, time = now, count = orders.GetCount(unit) }
 end

@@ -975,6 +975,66 @@ function checks.Does_Not_Run_After_A_Meeting_That_Jumps()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hero_Walks_To_A_New_Place_At_Once()
+    local hero = PutHero(object, arena, function() return arena end)
+    local place, orderCount = arena + east * 800, 0
+    local Give = object.orders.Give
+
+    Replace(object.positioning, 'GetPlace', function() return place end)
+    Replace(object.orders, 'Give', function(...)
+        orderCount = orderCount + 1
+
+        return Give(...)
+    end)
+
+    local function IsWalkingThere()
+        local behaviour = hero:GetBehavior()
+
+        return behaviour ~= nil and behaviour:GetType() == 'Move' and Vector3.Distance2D(behaviour:GetGoalPosition(), place) <= object.positioning.tolerance
+    end
+
+    WaitFor('the hero to walk', 5, IsWalkingThere)
+
+    for _, direction in ipairs { north, -north, -east, north } do
+        place, orderCount = arena + direction * 800, 0
+
+        for _ = 1, 4 do
+            coroutine.yield()
+        end
+
+        Expect('whether the hero walks to the new place', IsWalkingThere(), true)
+        Expect('how many orders that has taken', orderCount, 1)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Walk_That_Comes_To_Nothing_Is_Not_Ordered_In_Every_Frame()
+    local hero, heroID = PutHero(object, arena, function() return arena end), GetHeroID(object)
+    local place = arena + east * 800
+    local Give, orderCount = object.orders.Give, 0
+
+    Replace(object.positioning, 'GetPlace', function() return place end)
+    Replace(object.orders, 'Give', function(...)
+        orderCount = orderCount + 1
+
+        return Give(...)
+    end)
+    WaitFor('the hero to walk', 5, function() return hero:GetBehavior() ~= nil and hero:GetBehavior():GetType() == 'Move' end)
+
+    orderCount = 0
+
+    -- Something That The Bot Knows Nothing Of Stops The Hero Again And Again
+    for _ = 1, 40 do
+        Testing.OrderHold(heroID)
+        coroutine.yield()
+    end
+
+    if orderCount < 1 or orderCount > 5 then
+        error('the hero was told to walk ' .. orderCount .. ' times')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Weaker_Bot_Errs_In_Another_Way_After_A_Creep()
     local meeting = arena
 
