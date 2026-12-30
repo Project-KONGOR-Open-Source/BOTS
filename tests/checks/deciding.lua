@@ -76,11 +76,11 @@ function checks.Running_Plan_Is_Not_Dropped_For_A_Trifle()
     Expect('the plan while the former one is not offered', Choose(first), 'first')
     Expect('the plan once the former one is offered again', Choose(first, running), 'first')
 
-    -- One That Only Waits Loses Nothing Either
+    -- A Hero That Would Lose Nothing By Leaving Its Plan Takes A Better One At Once
     Choose()
     running.isIdle = true
     Expect('the plan without another one that is any better', Choose(running, MakePlan('last', 90)), 'running')
-    Expect('the plan when another one is a little better, and the former one only waits', Choose(first, running), 'first')
+    Expect('the plan when another one is a little better, and the hero is idle', Choose(first, running), 'first')
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

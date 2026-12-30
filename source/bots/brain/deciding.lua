@@ -6,7 +6,7 @@
 --   "risk": How Likely The Hero Is To Die Of It, From 0 To 1; What The Hero Surely Loses Belongs Into The Worth
 --   "Act": Gives The Orders, And Returns Whether The Hero Is Busy With Them, Without Which It Walks To Its Place
 --   "IsOver": Returns Whether The Plan Has Reached Its End, After Which It Does Not Count For More Any Longer Because The Hero Has Begun With It
---   "isIdle": Whether The Hero Only Waits By This Plan Now, So That It Would Lose Nothing By Leaving It, And The Plan Counts For No More Than Others Although The Hero Has Begun With It
+--   "isIdle": Whether The Hero Would Lose Nothing By Leaving It At This Moment, As Between Two Swings, So That The Plan Counts For No More Than Others Although The Hero Has Begun With It
 --   "targets": Where The Hero Has To Be For It And When, As "positioning.lua" Takes It, If That Matters
 --   "nextTime": Until When The Hero Is Free For Something Short, If It Is
 --   "canWait": Whether Nothing Is Lost If The Plan Comes Later, As With A Potion, So That It Only Fills The Time Until The "nextTime" Of The Best Plan, And Never Takes The Place Of That
