@@ -254,6 +254,32 @@ local function NoteArrivals(camp)
     camp.arrivals = {}
 end
 
+-- Notes That Another Group Has Come, Of Which Nobody Has Seen Anything Yet
+local function NoteFilling(camp)
+    NoteArrivals(camp)
+    camp.isGuessed, camp.shares = true, camps.GetNextShares(camp, camp.shares)
+end
+
+-- Notes The Creeps That The Team Sees For The First Time
+local function AddArrivals(camp, creeps)
+    local kinds, allKinds = {}, { unpack(camp.arrivals) }
+
+    for _, creep in ipairs(creeps) do
+        table.insert(kinds, creep.kind)
+        table.insert(allKinds, creep.kind)
+    end
+
+    -- If The Team Knew All Who Were There, Or These Cannot Be Of One Group With Those That It Has Seen, They Have Come With A Later One
+    if #FindGroups(camp, kinds) > 0 and (not camp.isGuessed or #FindGroups(camp, allKinds) == 0) then
+        NoteFilling(camp)
+    end
+
+    for _, creep in ipairs(creeps) do
+        table.insert(camp.arrivals, creep.kind)
+        creep.home.arrivals = camp.arrivals
+    end
+end
+
 -- Returns Whether The Team Sees Everybody Who Can Be In A Camp
 local function IsInSight(camp)
     for _, spot in ipairs(camp.spots) do
@@ -439,7 +465,7 @@ end
 
 local function LookAtCamp(camp, hero)
     local time = HoN.GetMatchTime()
-    local creeps, known = {}, {}
+    local creeps, newCreeps, known = {}, {}, {}
     local isInSight, hasChanged = IsInSight(camp), false
 
     for _, creep in ipairs(camp.creeps) do
@@ -482,16 +508,20 @@ local function LookAtCamp(camp, hero)
 
                 -- A Creep Of Which The Team Has Only Lost Sight For A While Has Not Come Anew
                 if not isKnown then
-                    table.insert(camp.arrivals, creep.kind)
-
-                    -- Who Sees Only Some Of The New Creeps Still Has To Guess The Others
-                    home.arrivals, camp.isGuessed = camp.arrivals, not isInSight
+                    table.insert(newCreeps, creep)
                 end
             end
         end
     end
 
     camp.creeps = creeps
+
+    if #newCreeps > 0 then
+        AddArrivals(camp, newCreeps)
+
+        -- Who Sees Only Some Of The New Creeps Still Has To Guess The Others
+        camp.isGuessed = not isInSight
+    end
 
     if isInSight then
         NoteArrivals(camp)
@@ -544,8 +574,7 @@ local function Refill()
 
             -- What The Team Sees It Does Not Have To Guess
             if not isBlocked and not IsInSight(camp) then
-                NoteArrivals(camp)
-                camp.isGuessed, camp.shares = true, camps.GetNextShares(camp, camp.shares)
+                NoteFilling(camp)
                 camp.version = camp.version + 1
                 CountStacks(camp)
             end
