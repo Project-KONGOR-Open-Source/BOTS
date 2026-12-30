@@ -342,9 +342,6 @@ function health.GetWell()
         return well
     end
 
-    -- Not Every Map Has One
-    well = false
-
     for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, buildings + alive)) do
         if building:GetTeam() == object:GetTeam() and building:IsUnitType('Well') then
             for _, node in ipairs(HoN.GetDefinition(building:GetTypeName()).children) do
@@ -359,6 +356,9 @@ function health.GetWell()
             end
         end
     end
+
+    -- Not Every Map Has One, Which Nobody Knows Before The Search Is Over
+    well = false
 
     return well
 end

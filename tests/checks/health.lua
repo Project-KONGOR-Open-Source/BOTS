@@ -5,6 +5,7 @@ local checks = object.checks
 local checking = object.checking
 local Expect, WaitFor, Replace, ClearMap, ResetHeroes = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.ResetHeroes
 local WaitForLook, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.WaitForLook, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
+local ReloadScripts = checking.ReloadScripts
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, buildings, alive = 0x01, 0x02, 0x20
@@ -952,6 +953,29 @@ function checks.Chased_Hero_Goes_Straight_Home_Where_The_Walk_Bends()
     end)
 
     Expect('whether the enemy hero still chases the hero', object.danger.IsChased(), true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Well_Is_Found_Even_After_A_Mistake()
+    local GetDefinition, isFailing = HoN.GetDefinition, true
+
+    -- A Healthy Hero Whose Bot Has Just Read Its Scripts Has Not Looked For Its Well Yet
+    ResetHeroes()
+    ReloadScripts()
+
+    local health = GetBots(object:GetTeam())[1].health
+
+    Replace(HoN, 'GetDefinition', function(...)
+        if isFailing then
+            error('a mistake while the bot looks for its well made for this check')
+        end
+
+        return GetDefinition(...)
+    end)
+
+    Expect('whether the bot finds its well while a mistake keeps it from that', (pcall(health.GetWell)), false)
+    isFailing = false
+    Expect('whether the bot finds its well after the mistake', health.GetWell() ~= false, true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
