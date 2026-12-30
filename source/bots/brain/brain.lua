@@ -20,6 +20,7 @@ runfile '/bots/brain/health.lua'
 runfile '/bots/brain/danger.lua'
 runfile '/bots/brain/positioning.lua'
 runfile '/bots/brain/farming.lua'
+runfile '/bots/brain/deciding.lua'
 runfile '/bots/brain/journal.lua'
 
 -- The Slots Of The Abilities And The Attribute Bonus, In The Order In Which They Are Learned

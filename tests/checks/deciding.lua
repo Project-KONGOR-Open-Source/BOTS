@@ -1,0 +1,142 @@
+-- Checks Of Which Of Several Plans Gets The Hero
+
+local object = getfenv(0).object
+local checks = object.checks
+local checking = object.checking
+local Expect, WaitFor, Replace, ClearMap, ResetHeroes, arena = checking.Expect, checking.WaitFor, checking.Replace, checking.ClearMap, checking.ResetHeroes, checking.arena
+
+-- Has The Bot Forget What It Has Decided Before The Check, And Decide Nothing By Itself Any More, With The Errors Of A Level
+local function TakeOver(level)
+    ClearMap()
+    ResetHeroes { player = object, position = arena }
+    Replace(object.brain, 'Plan', function() end)
+    Replace(object.brain, 'Act', function() end)
+    Replace(object.brain, 'TakeLevel', function() object.levels.Set(level) end)
+    coroutine.yield()
+    object.deciding.Choose({})
+end
+
+-- Returns A Plan That Brings This Much In A Second, With The Other Fields That The Check Gives
+local function MakePlan(name, worth, fields)
+    local plan = { name = name, worth = worth, duration = 1000, risk = 0, Act = function() return true end, IsOver = function() return false end }
+
+    for field, value in pairs(fields or {}) do
+        plan[field] = value
+    end
+
+    return plan
+end
+
+-- Returns The Name Of The Plan That Gets The Hero, Or "none"
+local function Choose(...)
+    local plan = object.deciding.Choose({ ... })
+
+    return plan ~= nil and plan.name or 'none'
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Best_Plan_Wins()
+    TakeOver(5)
+
+    local deathCost = object.worth.GetDeathCost()
+
+    Expect('the plan of two that take as long', Choose(MakePlan('small', 100), MakePlan('great', 200)), 'great')
+    Choose()
+    Expect('the plan of two when the one that brings more takes three times as long', Choose(MakePlan('short', 100), MakePlan('long', 200, { duration = 3000 })), 'short')
+    Choose()
+    Expect('the plan of two when the hero could die of the one that brings more', Choose(MakePlan('safe', 100), MakePlan('risky', 200, { risk = 101 / deathCost })), 'safe')
+    Choose()
+    Expect('the plan of two when it could hardly', Choose(MakePlan('safe', 100), MakePlan('risky', 200, { risk = 99 / deathCost })), 'risky')
+    Choose()
+    Expect('the plan when none brings anything', Choose(MakePlan('nothing', 0), MakePlan('loss', -10)), 'none')
+    Expect('the plan when there is none', Choose(), 'none')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Running_Plan_Is_Not_Dropped_For_A_Trifle()
+    TakeOver(5)
+
+    local isOver = false
+    local running, first, second = MakePlan('running', 100, { IsOver = function() return isOver end }), MakePlan('first', 110), MakePlan('second', 130)
+
+    Expect('the plan without another one', Choose(running), 'running')
+    Expect('the plan when another one is a little better', Choose(first, running), 'running')
+    Expect('the plan when another one is clearly better', Choose(second, running), 'second')
+    Expect('the plan when the former one is a little better than before', Choose(second, MakePlan('running', 140)), 'second')
+
+    -- The Hero Has No Reason To Stay With What Has Come To Its End, Or With What Is Not Offered Any More
+    Choose()
+    Choose(running)
+    isOver = true
+    Expect('the plan when the former one is over', Choose(running, first), 'first')
+    Choose()
+    isOver = false
+    Choose(running)
+    Expect('the plan while the former one is not offered', Choose(first), 'first')
+    Expect('the plan once the former one is offered again', Choose(first, running), 'first')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Plan_That_Can_Wait_Only_Fills_The_Time_Until_The_Next_Step()
+    TakeOver(5)
+
+    local now = HoN.GetGameTime()
+    local filler = MakePlan('filler', 1, { canWait = true })
+
+    Expect('the plan while the best one needs the hero all the time', Choose(MakePlan('busy', 100), filler), 'busy')
+    Expect('the plan when the best one needs the hero too soon', Choose(MakePlan('busy', 100, { nextTime = now + 900 }), filler), 'busy')
+    Expect('the plan when there is time enough', Choose(MakePlan('busy', 100, { nextTime = now + 1100 }), filler), 'filler')
+
+    -- The Hero Goes On With The Best Plan Afterwards, As If It Had Never Left It
+    Expect('the plan after that, when another one is a little better', Choose(MakePlan('other', 110), MakePlan('busy', 100)), 'busy')
+    Expect('the plan without any that cannot wait', Choose(filler), 'filler')
+    Expect('the plan when even that brings nothing', Choose(MakePlan('filler', 0, { canWait = true })), 'none')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Easy_Takes_The_Second_Best_Sometimes_And_The_Worst_Never()
+    -- Returns How Often Each Of Three Plans Is Chosen By A Bot Of This Level, Which Judges Them Anew Each Time
+    local function CountChoices(level)
+        local counts = { best = 0, second = 0, worst = 0 }
+
+        TakeOver(level)
+
+        for _ = 1, 200 do
+            local name = Choose(MakePlan('best', 100), MakePlan('second', 80), MakePlan('worst', -1))
+
+            counts[name] = counts[name] + 1
+
+            -- One Error Holds As Long As The Plans Do
+            Expect('the plan in the next frame', Choose(MakePlan('best', 100), MakePlan('second', 80), MakePlan('worst', -1)), name)
+            Choose()
+        end
+
+        return counts
+    end
+
+    local easy, master = CountChoices(1), CountChoices(5)
+
+    if easy.second < 20 or easy.second > 120 or easy.worst > 0 then
+        error('Easy takes the best plan ' .. easy.best .. ' times, the second one ' .. easy.second .. ' times, and the worst one ' .. easy.worst .. ' times')
+    end
+
+    Expect('how often Master takes the best plan', master.best, 200)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Dead_Hero_Decides_Nothing()
+    TakeOver(5)
+
+    local hero = object.brain.heroUnit
+
+    Expect('the plan of a living hero', Choose(MakePlan('running', 100)), 'running')
+    Testing.Kill(checking.GetHeroID(object))
+    WaitFor('the death of the hero', 5, function() return not hero:IsAlive() end)
+    Expect('the plan of a dead hero', Choose(MakePlan('running', 100)), 'none')
+    ResetHeroes { player = object, position = arena }
+    coroutine.yield()
+    Expect('the plan of a hero that is back', Choose(MakePlan('other', 110), MakePlan('running', 100)), 'other')
+    Choose()
+    Replace(object.brain, 'heroUnit', nil)
+    Expect('the plan without a hero', Choose(MakePlan('running', 100)), 'none')
+end
