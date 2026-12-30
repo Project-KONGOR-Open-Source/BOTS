@@ -233,7 +233,7 @@ local function FindLastGroups(camp)
     return places, false
 end
 
--- Notes Which Group Came Last, Once The Team Has Seen All Of The Camp, Or As Much As It Will Ever See
+-- Notes Which Group Came Last, Once The Team Has Seen All Of It, Or As Much As It Will Ever See
 local function NoteArrivals(camp)
     local places = FindLastGroups(camp)
 
@@ -518,16 +518,16 @@ local function LookAtCamp(camp, hero)
 
     if #newCreeps > 0 then
         AddArrivals(camp, newCreeps)
-
-        -- Who Sees Only Some Of The New Creeps Still Has To Guess The Others
-        camp.isGuessed = not isInSight
+        camp.isGuessed = true
     end
 
-    if isInSight then
+    -- Once The Team Has Seen A Whole Group, It Has Nobody Else To Guess, Even If It Does Not See All Of The Camp
+    if isInSight or camp.isGuessed and select(2, FindLastGroups(camp)) then
         NoteArrivals(camp)
-        hasChanged = hasChanged or camp.isGuessed
-        camp.isGuessed, camp.seenTime = false, time
-    elseif next(known) ~= nil or #newCreeps > 0 then
+        hasChanged, camp.isGuessed = hasChanged or camp.isGuessed, false
+    end
+
+    if isInSight or next(known) ~= nil or #newCreeps > 0 then
         camp.seenTime = time
     end
 

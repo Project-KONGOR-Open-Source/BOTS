@@ -1110,6 +1110,40 @@ function checks.Group_That_The_Team_Has_Seen_Last_Has_Not_Come_Again()
     end
 end
 
+function checks.Camp_Is_Empty_Once_A_Whole_Group_Has_Died()
+    ClearMap()
+
+    local hero, heroID = ResetHeroes { position = arena }
+
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp, CanSeePosition = found.camp, HoN.CanSeePosition
+    local hiddenSpot = camp.spots[#camp.spots]
+
+    Testing.LevelMax(heroID)
+    Testing.Refresh(heroID)
+    FillCamps()
+
+    -- As If A Tree Stood Before A Place In The Camp Where Nobody Is
+    Replace(HoN, 'CanSeePosition', function(position) return position ~= hiddenSpot and CanSeePosition(position) end)
+    PutAt(object, found.place)
+    WaitForLooks()
+    Expect('which creeps the team knows', GetKinds(camp.creeps), GetTrueKinds(camp))
+    Expect('how many groups there are', camp.stacks, 1)
+    Expect('whether the team guesses that there is anybody else', camp.isGuessed, false)
+
+    for _, creep in ipairs(camp.creeps) do
+        Testing.Kill(FindCreepID(creep))
+    end
+
+    WaitForLooks()
+    Expect('how many groups there are once they are dead', camp.stacks, 0)
+    Expect('whether the camp is empty', camp.isEmpty, true)
+    WaitFor('the fights with the next groups to be known', 30, function() return not select(2, GetIncome().GetEarnings(hero, camp, 120, 0)) end)
+    Expect('whether the hero gets something from the next group', GetIncome().GetEarnings(hero, camp, 120, 0).gold > 0, true)
+end
+
 function checks.Creep_That_Nobody_Has_Seen_For_A_Moment_Is_No_New_Group()
     ClearMap()
 
@@ -1131,7 +1165,7 @@ function checks.Creep_That_Nobody_Has_Seen_For_A_Moment_Is_No_New_Group()
 
     -- Has A Creep Vanish From A Place That The Team Sees, As Behind Trees, And Come Back
     local function LoseCreep(isGuessed)
-        local kinds, count, creep = GetKinds(camp.creeps), #camp.creeps, camp.creeps[1]
+        local kinds, guesses, count, creep = GetKinds(camp.creeps), GetGuesses(camp), #camp.creeps, camp.creeps[1]
         local creepID, homeX, homeY = FindCreepID(creep), creep.homeX, creep.homeY
 
         Testing.SetPosition(creepID, arena.x, arena.y)
@@ -1148,7 +1182,7 @@ function checks.Creep_That_Nobody_Has_Seen_For_A_Moment_Is_No_New_Group()
         local told = income.GetClearing(hero, camp)
 
         Expect('how many fights the hero can have to win', told ~= nil and #told.endings, 1)
-        Expect('against whom', GetKinds(told.endings[1].creeps), kinds)
+        Expect('against whom', GetKinds(told.endings[1].creeps), guesses)
     end
 
     Replace(HoN, 'CanSeePosition', CanSeePosition)
@@ -1164,12 +1198,13 @@ function checks.Creep_That_Nobody_Has_Seen_For_A_Moment_Is_No_New_Group()
     Expect('how many groups there are once the team sees all', camp.stacks, 1)
     Expect('which group the team takes for the last one', camp.shares[FindGroup(camp, GetKinds(camp.creeps))], 1)
 
-    -- And One Of Which It Cannot Know That There Is Nobody Else
+    -- And One Of Which It Has Not Seen All
     EmptyCamps()
     WaitForLooks()
     PutAt(object, arena)
     WaitForSight()
     FillCamps()
+    HideCreep(camp)
     HideSpot()
     PutAt(object, found.place)
     WaitForLooks()

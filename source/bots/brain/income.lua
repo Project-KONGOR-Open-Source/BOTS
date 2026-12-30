@@ -8,7 +8,7 @@
 --     creeps          Its Creeps As The Team Has Seen Them Last, Each As "clearing.DescribeCreep" Returns It, With "homeX" And "homeY" Where It Belongs And "seenTime"; Since Then They Have Got Back Health, And Gone Home
 --     seenTime        When The Team Has Seen It Last, On The Clock Of The Match Like "nextSpawnTime", Or Nothing If It Never Has
 --     isEmpty         TRUE If Nobody Is There As Far As The Team Can Know
---     isGuessed       TRUE If It Has Been Filled And Nobody Has Seen All Of It Since, So That It Holds Creeps That Nobody Knows; There Can Be Others In "creeps" As Well
+--     isGuessed       TRUE If It Has Been Filled And Nobody Has Seen The Whole Group Since, So That It Holds Creeps That Nobody Knows; There Can Be Others In "creeps" As Well
 --     stacks          How Many Groups Of Creeps It Holds, Which Is How Many It Takes At Least To Have All Those Creeps
 --     groups          The Groups That Can Come Into It, Each As A List Of Kinds, Which Can Be Empty
 --     shares          How Likely Each Of Them Is The One That Came Last, In The Same Order, Or Nothing Before The First One
