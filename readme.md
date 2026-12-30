@@ -367,7 +367,7 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `missing:<distance>`: how far the hero still had to walk, if it had to
   - `hits:<count>`: how often it had hit the creep before, if it had
   - `errors:<delay>,<damage>,<worth>`: as for `creep`
-- **`mistake error#<part>`** is a mistake in the script of the bot itself, by the file of the brain in which it was noticed, without its ending. The bot writes the first one at once, and then now and then how many more there were, and when its hero dies. The part that has made it rests for a moment, so that one that lasts does not count in every frame. The log of the match server has each different one in full, behind the words `Brain Error`.
+- **`mistake error#<part>`** is a mistake in the script of the bot itself, by the file of the brain in which it was noticed, without its ending. The bot writes the first one at once, and then now and then how many more there were, and when its hero dies. The part that has made it rests for a moment, so that one that lasts does not count in every frame. The log of the match server has each different one in full, behind the words `Brain Error`, up to a limit that `brain.lua` sets.
   - `count:<count>`: how many there were since the last line about the same part
   - `problem:<text>`: what was wrong with the first of them, with underscores for spaces
 - **`mistake death`** is the death of the hero.
