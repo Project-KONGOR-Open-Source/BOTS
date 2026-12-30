@@ -104,8 +104,8 @@ runfile '/bots/brain/knowledge_actions.lua'
 runfile '/bots/brain/knowledge_reading.lua'
 
 local Copy = shared.Copy
-local GetDefinition, GetReadings, Work = shared.GetDefinition, shared.GetReadings, shared.Work
-local ReadAbility, ReadShortened, uses = shared.ReadAbility, shared.ReadShortened, shared.uses
+local ApplyModifiers, GetDefinition, GetReadings, Work = shared.ApplyModifiers, shared.GetDefinition, shared.GetReadings, shared.Work
+local ReadAbility, ReadChanges, ReadShortened, uses = shared.ReadAbility, shared.ReadChanges, shared.ReadShortened, shared.uses
 
 -- How Often The Bots Look For Something That They Have Not Read Yet
 local readingInterval = 1000
@@ -156,6 +156,37 @@ function knowledge.ShortensCooldowns(stateName)
     return ReadShortened(stateName).any == true
 end
 
+-- Returns What A State Strengthens Of A Unit That Has It, Whoever Has Brought It, By The Names That "strengthens" Has, Each With The Value At The Highest Level, Since Nobody Can Ask A State For Its Level
+-- "Holds" Is Asked For The Modifiers Of The State, Each By Its Name; What Comes Second Is TRUE If The State Gives More With Each Charge That It Has Collected, Which Nobody Can Ask For Either
+function knowledge.GetStrengths(stateName, Holds)
+    local definition, strengths, hasMore = GetDefinition(stateName), {}, false
+
+    if not definition then
+        return strengths, hasMore
+    end
+
+    local changed = ApplyModifiers(definition, function(modifier)
+        -- An Exclusive One Holds By Itself, Unless Something Else That The Unit Has Gives The Same
+        return (modifier.attributes.condition or '') == '' and (modifier.attributes.exclusive == 'true' or Holds(modifier.attributes.key or ''))
+    end)
+
+    local former = shared.walk
+
+    -- Of A List With A Value For Each Level, Nothing Is Beyond The Last One
+    shared.walk = { levels = 1 }
+
+    local effect = ReadChanges(changed.attributes, { math.huge }) or {}
+
+    shared.walk = former
+
+    for name, values in pairs(effect.strengthens or {}) do
+        strengths[name] = type(values) == 'table' and values[1] or values
+        hasMore = hasMore or effect.unknown ~= nil and effect.unknown[name] ~= nil
+    end
+
+    return strengths, hasMore
+end
+
 -- Returns Whether "Read" Would Answer At Once, For Whoever Can Wait Until It Was Read Ahead
 function knowledge.IsRead(typeName, modifiers)
     return GetReadings().abilities[GetTitle(typeName, modifiers or {})] ~= nil
@@ -168,12 +199,25 @@ function knowledge.ReadAhead(typeName, modifiers)
     GetReadings().wanted[GetTitle(typeName, keys)] = { typeName = typeName, keys = keys }
 end
 
--- Returns The Reading For An Ability Or An Item As It Is Now, With The Modifiers That Hold
-local function ReadPresent(ability)
+-- Returns A Reading If It Is There, And Otherwise Has It Read Ahead
+local function ReadOrAsk(typeName, keys)
+    if knowledge.IsRead(typeName, keys) then
+        return GetReading(typeName, keys)
+    end
+
+    knowledge.ReadAhead(typeName, keys)
+
+    return nil
+end
+
+-- Returns The Reading For An Ability Or An Item As It Is Now, With The Modifiers That Hold; With "ReadOrAsk" In The Place Of "GetReading", It Is Nothing Until All Of It Has Been Read
+local function ReadPresent(ability, Read)
+    Read = Read or GetReading
+
     local typeName = ability:GetTypeName()
-    local reading = GetReading(typeName, {})
+    local reading = Read(typeName, {})
     local keys = {}
-    local hasNew = reading ~= false
+    local hasNew = reading ~= false and reading ~= nil
 
     -- What A Modifier Brings With It Can Ask For Other Modifiers
     while hasNew do
@@ -202,7 +246,8 @@ local function ReadPresent(ability)
         end
 
         if hasNew then
-            reading = GetReading(typeName, keys)
+            reading = Read(typeName, keys)
+            hasNew = reading ~= nil
         end
     end
 
@@ -338,6 +383,11 @@ local function TakeLevel(value, level)
     end
 
     return taken
+end
+
+-- Returns Whether "GetEffects" Would Answer At Once, And Has What Is Missing Read Ahead If Not
+function knowledge.HasEffects(ability)
+    return ReadPresent(ability, ReadOrAsk) ~= nil
 end
 
 -- Returns The Effects Of An Ability Or An Item Of The Bot As It Is Now, With One Number In The Place Of Each List, And None At All If It Is Not Learned Yet

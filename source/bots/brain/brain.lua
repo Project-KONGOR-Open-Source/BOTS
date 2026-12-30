@@ -7,6 +7,7 @@ object.brain = {}
 
 local brain = object.brain
 
+runfile '/bots/brain/errors.lua'
 runfile '/bots/brain/levels.lua'
 runfile '/bots/brain/map.lua'
 runfile '/bots/brain/attack.lua'
@@ -47,10 +48,6 @@ brain.restingTime = 1000
 -- The Modules That Have Made A Mistake, With Until When They Rest
 local failed = {}
 
--- How Many Different Mistakes Are Logged At Most, Since One That Names A Number Can Be Another One In Every Frame
-local errorLimit = 50
-local loggedErrors, loggedErrorCount = {}, 0
-
 brain.startingItems = { 'Item_RunesOfTheBlight', 'Item_HealthPotion', 'Item_MinorTotem' }
 
 -- The Combat Events Of This Frame
@@ -59,25 +56,17 @@ brain.events = {}
 -- The Next Swings Of The Hero, Of Which There Is None As Long As Nobody Has Planned Any
 brain.plan = {}
 
--- Logs Each Different Mistake Once, Up To A Limit
-local function LogError(message)
-    if not loggedErrors[message] and loggedErrorCount < errorLimit then
-        loggedErrors[message], loggedErrorCount = true, loggedErrorCount + 1
-        Echo('Brain Error: ' .. message .. ' (' .. object:GetName() .. ')')
-    end
-end
-
 -- Takes In A Mistake That A Module Has Made, Which Is Logged, And Counted By The Journal; A Mistake In Counting It Must Not Stop Those Who Still Work Either
 function brain.NoteError(name, message)
     failed[name] = HoN.GetGameTime() + brain.restingTime
-    LogError(tostring(message))
+    object.errors.Log(message)
 
     local succeeded, problem = pcall(function()
         object.journal.NoteError(name, tostring(message))
     end)
 
     if not succeeded then
-        LogError(tostring(problem))
+        object.errors.Log(problem)
     end
 end
 

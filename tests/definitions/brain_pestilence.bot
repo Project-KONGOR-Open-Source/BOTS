@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainPestilenceBot"
+    heroname="Hero_Pestilence"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainPestilenceBot"
+    precachepath="/heroes/pestilence/"
+    unlisted="true"
+/>

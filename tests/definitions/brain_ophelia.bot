@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainOpheliaBot"
+    heroname="Hero_Ophelia"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainOpheliaBot"
+    precachepath="/heroes/ophelia/"
+    unlisted="true"
+/>

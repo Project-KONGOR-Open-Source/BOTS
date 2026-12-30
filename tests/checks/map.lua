@@ -652,14 +652,28 @@ function checks.Team_Looks_At_Its_Creeps_Once_For_All_Its_Bots()
     local GetUnitsInRadius = HoN.GetUnitsInRadius
     local lane = object.map.GetLanes()[1]
     local lookCounts, answers = {}, {}
-    local mostAnswers = 0
+    local mostAnswers, askedTeam = 0, nil
+
+    -- Only The Brain Of A Team Looks At The Creeps, Whether It Wants To Know Something Itself Or A Bot Asks It
+    for _, bot in ipairs { GetBots(GetEnemyTeam())[1], object } do
+        checking.ThinkAs(bot)
+
+        local teamMap, team = HoN.GetTeamBotBrain().map, bot:GetTeam()
+
+        for _, name in ipairs { 'GetCreeps', 'GetCreepMeeting', 'FindCreepMeeting' } do
+            local Ask = teamMap[name]
+
+            Replace(teamMap, name, function(...)
+                askedTeam = team
+
+                return Ask(...)
+            end)
+        end
+    end
 
     Replace(HoN, 'GetUnitsInRadius', function(position, radius, mask)
-        local teamBrain = HoN.GetTeamBotBrain()
-
-        -- The Team's Brain Has No Other One To Ask, And When It Looks By Itself, It Looks At The Enemies
-        if teamBrain ~= nil and radius == math.huge then
-            lookCounts[teamBrain:GetTeam()] = (lookCounts[teamBrain:GetTeam()] or 0) + 1
+        if radius == math.huge and mask == units + alive then
+            lookCounts[askedTeam] = (lookCounts[askedTeam] or 0) + 1
         end
 
         return GetUnitsInRadius(position, radius, mask)
