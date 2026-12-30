@@ -1025,12 +1025,13 @@ local function LookAtPart(found)
     return ShowCreep
 end
 
--- Has Somebody Else Clear All Camps While Nobody Of The Team Looks, After Which They Are Filled With Other Groups
-local function FillUnseen()
+-- Has Somebody Else Clear All Camps While Nobody Of The Team Looks, After Which They Are Filled With Other Groups, As If That Were The Minute For This One
+local function FillUnseen(camp)
     PutAt(object, arena)
     WaitForSight()
     EmptyCamps()
     FillCamps()
+    camp.fillTime = HoN.GetMatchTime()
 end
 
 function checks.Creeps_Of_A_Later_Group_Are_Not_Added_To_What_Was_Left()
@@ -1056,11 +1057,76 @@ function checks.Creeps_Of_A_Later_Group_Are_Not_Added_To_What_Was_Left()
 
         WaitForLooks()
         ShowCreep()
-        FillUnseen()
+        FillUnseen(camp)
     end
 
     LookAtPart(found)
     Expect('what the camp can hold of which the team has seen parts of two groups before', GetGuesses(camp), GetTrueKinds(camp))
+end
+
+function checks.Stack_That_Comes_Into_Sight_One_By_One_Is_Not_Taken_For_A_Larger_One()
+    ClearMap()
+    ResetHeroes { position = arena }
+    EmptyCamps()
+
+    local found = FindCamps(object, 1)[1]
+    local camp = found.camp
+    local outside = camp.position + (found.place - camp.position) * (1.5 * camp.radius / lookingDistance)
+    local positions = {}
+
+    FillCamps()
+
+    -- The First Group Is Away While The Second One Comes
+    for _, creepID in ipairs(GetCreepIDs()) do
+        if IsInCamp(creepID, camp) then
+            positions[creepID] = Testing.GetEntityInfo(creepID).position
+            Testing.SetPosition(creepID, outside.x, outside.y)
+        end
+    end
+
+    coroutine.yield()
+    FillCamps()
+
+    for creepID, position in pairs(positions) do
+        Testing.SetPosition(creepID, position.x, position.y)
+    end
+
+    local kinds, shown, units = GetTrueKinds(camp), {}, {}
+    local GetUnitsInRadius, CanSeePosition = HoN.GetUnitsInRadius, HoN.CanSeePosition
+    local hiddenSpot = camp.spots[#camp.spots]
+
+    -- The Team Sees Only The Creeps That Have Been Shown, And Never All Of The Camp
+    Replace(HoN, 'GetUnitsInRadius', function(...)
+        local others = {}
+
+        for uniqueID, unit in pairs(GetUnitsInRadius(...)) do
+            others[uniqueID] = (unit:GetTeam() ~= HoN.GetNeutralTeam() or shown[uniqueID]) and unit or nil
+        end
+
+        return others
+    end)
+    Replace(HoN, 'CanSeePosition', function(position) return position ~= hiddenSpot and CanSeePosition(position) end)
+    PutAt(object, found.place)
+    WaitForLooks()
+
+    for _, unit in pairs(GetUnitsInRadius(camp.position, camp.radius, 0x01 + 0x20)) do
+        if unit:GetTeam() == HoN.GetNeutralTeam() then
+            table.insert(units, unit)
+        end
+    end
+
+    table.sort(units, function(first, second) return first:GetTypeName() < second:GetTypeName() end)
+
+    -- From Both Ends Of The List, So That Creeps Of Both Groups Take Turns
+    for count = 1, #units do
+        shown[table.remove(units, count % 2 == 1 and 1 or #units):GetUniqueID()] = true
+        WaitForLooks()
+        Expect('how many creeps the team knows', #camp.creeps, count)
+        Expect('whether the team takes ' .. GetKinds(camp.creeps) .. ' for more than two groups', camp.stacks > 2, false)
+    end
+
+    Expect('how many groups there are once the team knows all creeps', camp.stacks, 2)
+    Expect('what the camp can hold then', GetGuesses(camp), kinds)
 end
 
 function checks.Group_That_The_Team_Has_Seen_Last_Has_Not_Come_Again()
@@ -1078,7 +1144,7 @@ function checks.Group_That_The_Team_Has_Seen_Last_Has_Not_Come_Again()
     PutAt(object, found.place)
     WaitForLooks()
     Expect('which creeps the team knows', GetKinds(camp.creeps), formerKinds)
-    FillUnseen()
+    FillUnseen(camp)
 
     local kinds, formerPlace = GetTrueKinds(camp), FindGroup(camp, formerKinds)
     local place = FindGroup(camp, kinds)

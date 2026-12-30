@@ -260,6 +260,11 @@ local function NoteFilling(camp)
     camp.isGuessed, camp.shares = true, camps.GetNextShares(camp, camp.shares)
 end
 
+-- Returns Whether A Camp Can Have Been Filled Since The Team Saw Somebody There
+local function CanHaveBeenFilled(camp)
+    return camp.fillTime ~= nil and camp.seenTime < camp.fillTime
+end
+
 -- Notes The Creeps That The Team Sees For The First Time
 local function AddArrivals(camp, creeps)
     local kinds, allKinds = {}, { unpack(camp.arrivals) }
@@ -269,8 +274,8 @@ local function AddArrivals(camp, creeps)
         table.insert(allKinds, creep.kind)
     end
 
-    -- If The Team Knew All Who Were There, Or These Cannot Be Of One Group With Those That It Has Seen, They Have Come With A Later One
-    if #FindGroups(camp, kinds) > 0 and (not camp.isGuessed or #FindGroups(camp, allKinds) == 0) then
+    -- If The Team Knew All Who Were There, Or These Cannot Be Of One Group With Those That It Saw Before The Last Filling, They Have Come With A Later One
+    if #FindGroups(camp, kinds) > 0 and (not camp.isGuessed or #FindGroups(camp, allKinds) == 0 and CanHaveBeenFilled(camp)) then
         NoteFilling(camp)
     end
 
@@ -552,7 +557,7 @@ local function HidesCreeps(camp)
     end
 
     -- If Nobody Has Seen Any Of Them Since The Last Filling, Somebody Else Can Have Killed The Others Before That
-    return #FindGroups(camp, camp.arrivals) > 0 and camp.seenTime >= (camp.fillTime or -huge)
+    return #FindGroups(camp, camp.arrivals) > 0 and not CanHaveBeenFilled(camp)
 end
 
 -- Notes That The Camps Have Been Filled, As Far As Nobody Who The Team Knows Of Has Stood In The Way
