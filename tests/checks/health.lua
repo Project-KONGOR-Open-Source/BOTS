@@ -1243,8 +1243,11 @@ function checks.Walk_Home_Is_Asked_For_Once()
 
     Replace(object.positioning, 'IsDeadly', function() return true end)
 
+    -- The Team Brain Looks For Ways As Well Now And Then, But Not From Where The Hero Is
     Replace(HoN, 'GetPath', function(from, to)
-        count = count + 1
+        local position = hero:GetPosition()
+
+        count = count + (position ~= nil and Vector3.Distance2D(from, position) < 1 and 1 or 0)
 
         return GetPath(from, to)
     end)
