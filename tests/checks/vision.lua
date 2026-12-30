@@ -106,6 +106,9 @@ local function BeginAnew()
         -- Without Creeps, The Place Where They Would Meet Next Goes To And Fro
         Replace(map, 'GetCreepMeeting', GetMeeting)
         Replace(map, 'FindCreepMeeting', GetMeeting)
+
+        -- The Team Would Take The Camps That A Check Adds Or Leaves Out For Those Of The Map, And Go By Them After The Check As Well
+        Replace(HoN.GetTeamBotBrain().income, 'Update', function() end)
     end)
 
     local hero, heroID = ResetHeroes()
