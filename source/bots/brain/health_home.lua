@@ -33,6 +33,10 @@ local homeWalk, detourWalk
 local askedPlace, bends
 local askingDistance = 1000
 
+-- Nearly Every Slow Is Over After This Time, In Milliseconds, And The Highest Speeds Of The Hero In The Last Span Of That Length And In The One Before, With When The Next One Begins
+local slowDuration = 5000
+local highestSpeed, formerSpeed, nextSpeedTime = 0, 0, 0
+
 -- At Which Share Of How Far Away The Well Works The Hero Stays
 local stayingShare = 0.5
 
@@ -282,6 +286,22 @@ function health.GetWayHome()
     object.journal.NoteWay(wayPoint == well.position, wayCost, leastAverage)
 
     return wayPoint
+end
+
+-- Notes How Fast The Hero Is, Which Is To Be Called In Every Frame
+function shared.NoteSpeed()
+    local now = HoN.GetGameTime()
+
+    if now >= nextSpeedTime then
+        formerSpeed, highestSpeed, nextSpeedTime = highestSpeed, 0, now + slowDuration
+    end
+
+    highestSpeed = math.max(highestSpeed, object.brain.heroUnit:GetMoveSpeed())
+end
+
+-- Returns How Fast The Hero Walks When Nothing Slows It For A Moment, Since A Slow Lasts Much Shorter Than A Trip
+function shared.GetUsualSpeed()
+    return math.max(formerSpeed, highestSpeed)
 end
 
 -- Returns How Far The Hero Is From Where It Heals, Which No Way Is Shorter Than

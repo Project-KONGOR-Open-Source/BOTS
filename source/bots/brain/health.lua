@@ -364,7 +364,7 @@ end
 -- Returns Which Share Of Its Health A Hero Lacks That Expects To Have This Much, What It Is Worth To Have It All, And How Long The Trip Takes To The Well And Back, With The Time There, In Seconds
 -- What The Hero Can Take On The Lane In That Time Is Asked For First With The Shortest Way That There Could Be, Since Asking For The Real One Is Dear
 local function WeighTrip(left)
-    local share, speed = math.min(1, left / maximum), hero:GetMoveSpeed()
+    local share, speed = math.min(1, left / maximum), shared.GetUsualSpeed()
     local worth, healingSeconds = object.worth.GetHealthWorth(1, share), (1 - share) / health.GetWell().rate
     local seconds = 2 * shared.GetStraightDistance() / speed + healingSeconds
 
@@ -482,6 +482,7 @@ function health.Update()
     end
 
     current, maximum, healing = hero:GetHealth(), hero:GetMaxHealth(), hero:GetHealthRegen()
+    shared.NoteSpeed()
 
     local comingDamage, isDealtByOthers = GetComingDamage()
 

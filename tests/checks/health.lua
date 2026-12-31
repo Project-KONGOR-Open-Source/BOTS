@@ -665,6 +665,36 @@ function checks.Way_Home_Counts_As_Long_As_The_Hero_Really_Walks()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Slowed_Hero_Goes_On_Home()
+    local well = GetWell():GetPosition()
+    local place = object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', well) + 6000)
+    local hero, heroID = PutHero(place, {})
+    local speed = hero:GetMoveSpeed()
+
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.2)
+    WaitFor('the hero to go home', 5, function() return object.health.IsGoingHome() end)
+
+    -- The Hero Has To Be On Its Way For A While, As One That Is Chased Is
+    for _ = 1, 20 do
+        coroutine.yield()
+    end
+
+    Testing.ApplyState(heroID, 'State_Riptide_Ability1_Slow', 2000)
+    WaitFor('the hero to be slowed', 1, function() return hero:GetMoveSpeed() < speed * 0.6 end)
+
+    if Vector3.Distance2D(hero:GetPosition(), well) < 5000 then
+        error('the hero is nearly at home already')
+    end
+
+    for frame = 1, 60 do
+        Expect('whether the hero still goes home ' .. frame .. ' frames after it was slowed', object.health.IsGoingHome(), true)
+        coroutine.yield()
+    end
+
+    Expect('whether the slow is over', hero:GetMoveSpeed() > speed * 0.9, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Way_Home_Ends_With_The_Trip()
     local well = GetWell():GetPosition()
 
