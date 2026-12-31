@@ -4,7 +4,7 @@ local object = getfenv(0).object
 local checks = object.checks
 local checking = object.checking
 local Expect, WaitFor, Replace, ReplaceHealth, ClearMap, ResetHeroes, ReloadScripts = checking.Expect, checking.WaitFor, checking.Replace, checking.ReplaceHealth, checking.ClearMap, checking.ResetHeroes, checking.ReloadScripts
-local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.arena
+local SpawnCreeps, LowerHealth, GetBots, GetEnemyTeam, GetHeroID, CatchErrors, arena = checking.SpawnCreeps, checking.LowerHealth, checking.GetBots, checking.GetEnemyTeam, checking.GetHeroID, checking.CatchErrors, checking.arena
 
 -- What "HoN.GetUnitsInRadius" Is Asked For
 local units, alive = 0x01, 0x20
@@ -157,7 +157,7 @@ local function BeginSwing(worths)
 
     ControlHealth(healths)
     Replace(object.brain, 'Act', function() end)
-    Replace(object.attack, 'GetBounty', function(creep) return 0, worthsByCreep[creep] end)
+    Replace(object.attack, 'GetBounty', function(creep) return worthsByCreep[creep], 0 end)
 
     for index = 0, #worths - 1 do
         table.insert(descriptions, { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * (200 + index % 5 * 80) + north * (math.floor(index / 5) * 80 - 160) })
@@ -301,6 +301,9 @@ end
 function checks.Own_Creep_Is_Denied()
     local hero = SendToArena(object)
 
+    -- A Deny Is Worth Nothing Where No Enemy Hero Gets Any Experience
+    BringEnemy(arena + east * 900)
+
     for index = 1, 5 do
         local denies = hero:GetCreepDenies()
         local creep, _, End = StartFight(arena + east * 350, object:GetTeam(), 'Melee', 240 + index * 15, { 'Melee', 'Melee', 'Melee' }, false)
@@ -312,18 +315,165 @@ function checks.Own_Creep_Is_Denied()
     end
 end
 
+-- Returns What A Creep In The Arena That One Hit Of The Hero Takes Is Worth To The Bot, Which Is Nothing If It Does Not Mean To Take It, Together With What The Definition Says Of Its Gold
+local function GetWorthOfCreep(hero, team)
+    Replace(object.brain, 'Act', function() end)
+
+    local creeps, creepIDs = SpawnCreeps { { team = team, kind = 'Ranged', position = arena + north * 350 } }
+
+    LowerHealth(creeps[1], creepIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.7)
+
+    for _ = 1, 40 do
+        coroutine.yield()
+    end
+
+    local swing, gold = object.farming.GetSwings()[1], object.attack.GetBounty(creeps[1])
+    local worth = swing ~= nil and swing.target == creeps[1] and swing.worth or 0
+
+    return worth, gold, creeps[1], function()
+        Testing.Delete(creepIDs[1])
+        coroutine.yield()
+        coroutine.yield()
+    end
+end
+
+-- Returns How Much Less Experience Some Heroes Near A Creep Get Together If Its Own Team Denies It
+local function GetDeniedExperience(creep, heroes)
+    local denied = 0
+
+    for _, hero in ipairs(heroes) do
+        local experience = creep:GetDeathExperience(hero, #heroes)
+
+        denied = denied + experience.killed - experience.denied
+    end
+
+    return denied
+end
+
+-- Expects That A Worth Is As High As Reckoned, Without Being Too Strict About Fractions
+local function ExpectWorth(name, worth, expected)
+    if math.abs(worth - expected) > 0.01 then
+        error(name .. ' is worth ' .. worth .. ' instead of ' .. expected)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4
+function checks.Deny_Is_Worth_What_It_Keeps_From_The_Enemy()
+    local hero = SendToArena(object)
+    local worth, gold, creep, Remove = GetWorthOfCreep(hero, object:GetTeam())
+
+    ExpectWorth('a deny without any enemy nearby', worth, 0)
+    Remove()
+
+    local first = BringEnemy(arena + east * 700)
+
+    worth, gold, creep, Remove = GetWorthOfCreep(hero, object:GetTeam())
+    ExpectWorth('a deny beside an enemy hero', worth, gold + GetDeniedExperience(creep, { first:GetHeroUnit() }))
+    Remove()
+
+    local second = BringEnemy(arena + east * 700 + north * 150, 2)
+
+    worth, gold, creep, Remove = GetWorthOfCreep(hero, object:GetTeam())
+    ExpectWorth('a deny beside two enemy heroes', worth, gold + GetDeniedExperience(creep, { first:GetHeroUnit(), second:GetHeroUnit() }))
+    Remove()
+
+    -- Whoever Could Not Take The Creep Loses Only Experience
+    Replace(object.farming.shared, 'FindRivalStep', function() return nil end)
+    worth, gold, creep, Remove = GetWorthOfCreep(hero, object:GetTeam())
+    ExpectWorth('a deny beside enemy heroes who could not take the creep', worth, GetDeniedExperience(creep, { first:GetHeroUnit(), second:GetHeroUnit() }))
+    Remove()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4
+function checks.Deny_Still_Counts_When_The_Enemy_Has_Just_Gone_Out_Of_Sight()
+    local hero = SendToArena(object)
+    local enemy, enemyID = BringEnemy(arena + east * 700)
+    local enemyHero = enemy:GetHeroUnit()
+    local _, _, creep, Remove = GetWorthOfCreep(hero, object:GetTeam())
+    local denied = GetDeniedExperience(creep, { enemyHero })
+    local health = creep:GetHealth()
+
+    -- The Creep Would Recover Until One Hit Does Not Take It Any More
+    ControlHealth { [creep] = function() return health end }
+    Testing.ApplyState(enemyID, 'State_Pet_Stealth', 60000)
+    WaitFor('the enemy hero to go out of sight', 1, function() return enemyHero:GetPosition() == nil end)
+
+    -- Returns What The Deny Is Worth After Some More Steps
+    local function GetWorthAfter(steps)
+        for _ = 1, steps do
+            coroutine.yield()
+        end
+
+        local swing = object.farming.GetSwings()[1]
+
+        return swing ~= nil and swing.worth or 0
+    end
+
+    -- The Bot Does Not See Any More Whether The Enemy Hero Could Take The Creep, But Knows That It Cannot Be Far
+    ExpectWorth('a deny beside an enemy hero who was there a moment ago', GetWorthAfter(10), denied)
+
+    -- The Longer The Enemy Hero Is Gone, The Less Likely It Still Is There
+    local first, second = GetWorthAfter(120), GetWorthAfter(120)
+
+    if first <= 0 or first >= denied or second <= 0 or second >= first then
+        error('a deny that takes away ' .. denied .. ' is worth ' .. first .. ' after some seconds, and ' .. second .. ' after some more')
+    end
+
+    -- Another One Who Is In Sight Does Not Share The Experience With Somebody Who Is Most Likely Gone
+    local other = BringEnemy(arena + east * 700 + north * 150, 2)
+    local gold = object.attack.GetBounty(creep)
+
+    denied = GetDeniedExperience(creep, { other:GetHeroUnit() })
+
+    local worth = GetWorthAfter(20)
+
+    if worth < gold + denied or worth > gold + denied * 1.5 then
+        error('a deny that takes away ' .. denied .. ' from another enemy hero is worth ' .. worth .. ', of which ' .. gold .. ' is gold')
+    end
+
+    Testing.Kill(GetHeroID(other))
+    Testing.Kill(enemyID)
+    WaitFor('the bot to give the deny up, since the enemy hero is dead', 5, function() return object.farming.GetSwings()[1] == nil end)
+    Remove()
+    ResetHeroes()
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5|BrainFlintBeastwoodBot@4
+function checks.Last_Hit_Is_Worth_Its_Gold_And_What_A_Deny_Would_Take()
+    local hero = SendToArena(object)
+    local mate = GetBots(object:GetTeam())[2]
+    local worth, gold, creep, Remove = GetWorthOfCreep(hero, GetEnemyTeam())
+
+    ExpectWorth('a last hit without any enemy nearby', worth, gold)
+    Remove()
+
+    BringEnemy(arena + east * 700)
+    worth, gold, creep, Remove = GetWorthOfCreep(hero, GetEnemyTeam())
+    ExpectWorth('a last hit beside an enemy hero', worth, gold + GetDeniedExperience(creep, { hero }))
+    Remove()
+
+    -- What The Creep Brings To The Whole Team Counts
+    Testing.SetPosition(GetHeroID(mate), arena.x - 400, arena.y)
+    Testing.OrderHold(GetHeroID(mate))
+    worth, gold, creep, Remove = GetWorthOfCreep(hero, GetEnemyTeam())
+    ExpectWorth('a last hit beside an ally and an enemy hero', worth, gold + GetDeniedExperience(creep, { hero, mate:GetHeroUnit() }))
+    Remove()
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Own_Creep_Is_Not_Attacked_Before_It_Can_Be_Denied()
     local hero = SendToArena(object)
     local denies = hero:GetCreepDenies()
     local plannedCount = 0
 
+    BringEnemy(arena + east * 900)
+
     -- Both Creeps Lose Health So Fast That The Hero Can Only Take Both If It Hits One In Advance, And The Second One Lives Longer, Which Leaves Time For That Once It Can Be Denied
     local first, _, EndFirst = StartFight(arena + east * 300 + north * 250, object:GetTeam(), 'Melee', 380, { 'Melee', 'Melee', 'Melee' }, true)
     local second, _, EndSecond = StartFight(arena + east * 300 - north * 250, object:GetTeam(), 'Melee', first:GetHealth() + 30, { 'Melee', 'Melee', 'Melee' }, true)
 
     WaitFor('the death of both creeps', 30, function()
-        for _, swing in ipairs(object.brain.plan) do
+        for _, swing in ipairs(object.farming.GetSwings()) do
             local _, health = object.forecast.GetHealth(swing.target, swing.time)
 
             if health ~= nil then
@@ -418,6 +568,7 @@ function checks.Begun_Hit_That_Wins_Nothing_Any_More_Is_Broken_Off()
     local healths = {}
 
     ControlHealth(healths)
+    Replace(object.farming.shared, 'GetWorth', function(creep) return creep.unit:GetTypeName():find('Ranged') and 85 or 105 end)
 
     -- The First Case Has Another Creep To Take Instead, And The Second One Has Two Of Them, One After The Other, Which The Hero Can Take With And Without The Hit
     for _, otherCount in ipairs { 1, 2 } do
@@ -501,6 +652,8 @@ function checks.Hit_In_Advance_Is_Found_In_A_Crowd()
     local preparedCreep = table.remove(creeps)
     local damage = object.attack.GetDamage(hero, preparedCreep)
 
+    Replace(object.farming.shared, 'GetWorth', function(creep) return creep.unit == preparedCreep and 105 or 40 end)
+
     -- The Hero Has Two Swings Before All Creeps Die: Either For Two Of The Many Own Ones, Or For The Enemy's One, Which Is Worth More Than Both, And Takes Two Hits
     for _, creep in ipairs(creeps) do
         healths[creep] = DieIn(3000, object.attack.GetDamage(hero, creep) * 0.8)
@@ -509,7 +662,7 @@ function checks.Hit_In_Advance_Is_Found_In_A_Crowd()
     healths[preparedCreep] = DieIn(3200, damage * 1.5)
     coroutine.yield()
 
-    local swing = object.brain.plan[1]
+    local swing = object.farming.GetSwings()[1]
 
     Expect('whether a swing is planned', swing ~= nil, true)
     Expect('whether the hero swings at the creep that is worth the most', swing.target == preparedCreep, true)
@@ -527,8 +680,8 @@ function checks.Plan_Goes_On_After_A_Begun_Swing()
     -- What Is Left After The Swing Is Worth Less Than The Margin That Speaks For It
     healths[creeps[1]], healths[creeps[2]] = DieIn(1200, damage), DieIn(5500, damage)
     coroutine.yield()
-    Expect('how many swings are planned', #object.brain.plan, 2)
-    Expect('whether the second one is at the other creep', object.brain.plan[2].target == creeps[2], true)
+    Expect('how many swings are planned', #object.farming.GetSwings(), 2)
+    Expect('whether the second one is at the other creep', object.farming.GetSwings()[2].target == creeps[2], true)
 
     for _, entityID in ipairs(entityIDs) do
         Testing.Delete(entityID)
@@ -551,8 +704,8 @@ function checks.Begun_Swing_Goes_On_In_A_Crowd()
     end
 
     coroutine.yield()
-    Expect('whether a swing is planned', #object.brain.plan > 0, true)
-    Expect('whether the first one is that which has begun', object.brain.plan[1].target == creeps[1], true)
+    Expect('whether a swing is planned', #object.farming.GetSwings() > 0, true)
+    Expect('whether the first one is that which has begun', object.farming.GetSwings()[1].target == creeps[1], true)
 
     for _, entityID in ipairs(entityIDs) do
         Testing.Delete(entityID)
@@ -566,7 +719,7 @@ function checks.Shot_That_Can_Miss_Is_Worth_Less()
 
     ControlHealth(healths)
     Replace(object.brain, 'Act', function() end)
-    Replace(object.attack, 'GetBounty', function(creep) return 0, worths[creep] end)
+    Replace(object.attack, 'GetBounty', function(creep) return worths[creep], 0 end)
     Testing.SetPosition(GetHeroID(object), riverbed.x, riverbed.y)
 
     -- From Below, The Bot Sees The Hill Only Through A Courier In The Air
@@ -593,8 +746,8 @@ function checks.Shot_That_Can_Miss_Is_Worth_Less()
         healths[creepBeside] = DieIn(1300, damage * 0.8)
         LetPlan()
         coroutine.yield()
-        Expect('whether a swing is planned', #object.brain.plan > 0, true)
-        Expect('whether it is at the creep beside the hero, when the one above needs ' .. hitCount .. ' hits', object.brain.plan[1].target == creepBeside, true)
+        Expect('whether a swing is planned', #object.farming.GetSwings() > 0, true)
+        Expect('whether it is at the creep beside the hero, when the one above needs ' .. hitCount .. ' hits', object.farming.GetSwings()[1].target == creepBeside, true)
 
         for _, entityID in ipairs(entityIDs) do
             Testing.Delete(entityID)
@@ -670,7 +823,7 @@ function checks.Hit_Of_An_Enemy_Hero_Is_Misjudged_As_The_Own_One()
         Replace(object.levels, 'GetDamageError', function() return case.error end)
         healths[creeps[1]] = function() return damage * case.hitCount end
         coroutine.yield()
-        Expect('whether a creep that withstands ' .. case.hitCount .. ' hits is prepared with an error of ' .. case.error, #object.brain.plan > 0, case.isPrepared)
+        Expect('whether a creep that withstands ' .. case.hitCount .. ' hits is prepared with an error of ' .. case.error, #object.farming.GetSwings() > 0, case.isPrepared)
     end
 
     Testing.Delete(entityIDs[1])
@@ -696,13 +849,13 @@ function checks.Creep_Is_Not_Prepared_For_Two_Enemy_Heroes_Together()
     -- After A Hit Of The Hero, The Creep Withstands Another One Of Either Enemy Hero, But Not One Of Both
     healths[creeps[1]] = function() return damage * 1.7 end
     coroutine.yield()
-    Expect('how many swings are planned at a creep that the two enemy heroes would take', #object.brain.plan, 0)
+    Expect('how many swings are planned at a creep that the two enemy heroes would take', #object.farming.GetSwings(), 0)
 
     Testing.Kill(secondID)
     coroutine.yield()
     coroutine.yield()
 
-    local swing = object.brain.plan[1]
+    local swing = object.farming.GetSwings()[1]
 
     Expect('whether a swing is planned once one of them is gone', swing ~= nil, true)
     Expect('whether the hit takes the creep', swing.takes, false)
@@ -792,7 +945,7 @@ function checks.Enemy_Hero_That_Has_Struck_Out_Of_Sight_Is_Not_Ready()
     coroutine.yield()
     Expect('whether the hero still swings', hero:GetAttackTiming().impactTime ~= nil, true)
     Expect('whether the game tells that the enemy hero is not ready', enemyHero:GetAttackTiming().readyTime, nil)
-    Expect('whether the swing goes on', #object.brain.plan > 0 and object.brain.plan[1].target == creeps[1], true)
+    Expect('whether the swing goes on', #object.farming.GetSwings() > 0 and object.farming.GetSwings()[1].target == creeps[1], true)
 
     for _, entityID in ipairs(entityIDs) do
         Testing.Delete(entityID)
@@ -953,7 +1106,7 @@ function checks.Creep_That_Can_Die_Early_Comes_First_Beside_An_Enemy_Hero()
             return GetBounty(creep)
         end
 
-        return 0, worths[creep]
+        return worths[creep], 0
     end)
 
     -- The Enemy Hero Is Near Enough, But Too Weak To Take Either Creep
@@ -979,7 +1132,7 @@ function checks.Creep_That_Can_Die_Early_Comes_First_Beside_An_Enemy_Hero()
     healths[creeps[2]] = function(time) return DieEarly(time), DieLate(time) end
     coroutine.yield()
 
-    local plan = object.brain.plan
+    local plan = object.farming.GetSwings()
 
     Expect('how many swings are planned', #plan, 2)
     Expect('whether the first one is at the creep that can die early', plan[1].target == creeps[2], true)
@@ -1009,7 +1162,7 @@ function checks.Creep_Is_Prepared_Before_Others_Are_Free_To_Kill_It()
     healths[creeps[2]] = function(time, future) return DieIn(future ~= nil and future.hits ~= nil and 3000 or 10000, damage * 1.5)(time) end
     coroutine.yield()
 
-    local plan = object.brain.plan
+    local plan = object.farming.GetSwings()
 
     Expect('how many swings are planned', #plan, 3)
     Expect('whether the first one is at the creep that others will turn to', plan[1].target == creeps[2], true)
@@ -1061,7 +1214,7 @@ function checks.Creep_That_Only_An_Enemy_Hero_Can_Take_First_Counts_Too()
 
     coroutine.yield()
 
-    local plan = object.brain.plan
+    local plan = object.farming.GetSwings()
 
     Expect('how many swings are planned', #plan, 2)
     Expect('whether the first one is at the creep that others will turn to', plan[1].target == creeps[2], true)
@@ -1103,7 +1256,7 @@ function checks.Creep_That_Is_Dead_Before_Any_Hit_Is_Not_The_First()
 
     coroutine.yield()
 
-    local plan = object.brain.plan
+    local plan = object.farming.GetSwings()
 
     Expect('how many swings are planned', #plan, 3)
     Expect('whether the first one is at the creep that others will turn to', plan[1].target == creeps[3], true)
@@ -1192,7 +1345,7 @@ function checks.Swing_Of_An_Enemy_Hero_At_Another_Creep_Does_Not_Change_The_Plan
 
         local description = ''
 
-        for _, swing in ipairs(object.brain.plan) do
+        for _, swing in ipairs(object.farming.GetSwings()) do
             description = description .. (swing.takes and ' takes ' or ' prepares ') .. (swing.target == creeps[1] and 'the first' or 'the second')
         end
 
@@ -1314,7 +1467,7 @@ function checks.Hero_Plans_Anew_In_The_Frame_In_Which_It_Can_Strike_Again()
         Testing.Stun(entityIDs[1], 60000)
         LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.7)
         Replace(object.brain, 'Act', function()
-            canStrike, isPlanned = object.attack.GetLandingTime(hero, creeps[1]) ~= nil, object.brain.plan[1] ~= nil
+            canStrike, isPlanned = object.attack.GetLandingTime(hero, creeps[1]) ~= nil, object.farming.GetSwings()[1] ~= nil
         end)
         Replace(object.farming, 'IsTurn', function() return true end)
         WaitFor('the plan before ' .. hindrance.name, 5, function() return isPlanned end)
@@ -1374,7 +1527,7 @@ function checks.Hero_Plans_Anew_Once_A_Hit_Has_Shown_How_Hard_It_Was()
     for index = 1, 2 do
         CountPlans(5)
 
-        local health, swing = creep:GetHealth(), object.brain.plan[1]
+        local health, swing = creep:GetHealth(), object.farming.GetSwings()[1]
 
         Expect('whether the hero wants to strike long after hit ' .. index, swing ~= nil and swing.landingTime > HoN.GetGameTime() + 1500, true)
         WaitFor('hit ' .. index, 3, function() return creep:GetHealth() < health end)
@@ -1698,7 +1851,7 @@ function checks.Creep_That_Costs_More_Than_It_Brings_Is_Left_Alone()
     LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.8)
 
     for _ = 1, 60 do
-        Expect('how many swings are planned at the creep', #object.brain.plan, 0)
+        Expect('how many swings are planned at the creep', #object.farming.GetSwings(), 0)
         coroutine.yield()
     end
 
@@ -1707,6 +1860,37 @@ function checks.Creep_That_Costs_More_Than_It_Brings_Is_Left_Alone()
     WaitFor('the death of the creep', 10, function() return IsDead(creeps[1]) end)
     coroutine.yield()
     Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 1)
+end
+
+-- Without A Look At The Dangers, No Place Would Seem To Cost Anything, Not Even One Under A Tower
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.No_Creep_Is_Taken_While_Nobody_Knows_The_Dangers()
+    local hero = SendToArena(object)
+    local kills, failCount = hero:GetCreepKills(), 0
+
+    CatchErrors()
+    Replace(object.danger, 'Update', function()
+        failCount = failCount + 1
+        error('a mistake in the look at the dangers made for this check')
+    end)
+
+    local creeps, entityIDs = SpawnCreeps {
+        { team = GetEnemyTeam(), kind = 'Ranged', position = arena + east * 350 }
+    }
+
+    LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.8)
+
+    -- The Mistake Lasts Longer Than A Module Rests
+    local endTime = HoN.GetGameTime() + 2 * object.brain.restingTime
+
+    WaitFor('the bot to have rested twice', 5, function()
+        Expect('how many swings are planned at the creep', #object.farming.GetSwings(), 0)
+
+        return HoN.GetGameTime() >= endTime
+    end)
+
+    Expect('whether the look at the dangers has failed more than once', failCount > 1, true)
+    Expect('how many creeps the hero has taken', hero:GetCreepKills() - kills, 0)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -1813,7 +1997,7 @@ function checks.Creep_Out_Of_Reach_Is_Walked_To_In_Time()
 
     WaitFor('the hero to swing at the creep', 30, function()
         if hero:GetAttackTiming().impactTime == nil or hero:GetAttackTarget() ~= creep then
-            swing = object.brain.plan[1]
+            swing = object.farming.GetSwings()[1]
 
             return false
         end
@@ -1895,10 +2079,10 @@ function checks.Bot_That_Takes_Over_In_A_Fight_Plans_At_Once_And_Takes_The_Creep
 
     ReloadScripts()
 
-    local brain = GetBots(object:GetTeam())[1].brain
+    local farming = GetBots(object:GetTeam())[1].farming
 
     WaitFor('a plan for the creep', 1, function()
-        local swing = brain.plan[1]
+        local swing = farming.GetSwings()[1]
 
         return swing ~= nil and swing.takes and swing.target == creep
     end)

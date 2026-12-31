@@ -16,21 +16,16 @@ runfile '/bots/brain/orders.lua'
 runfile '/bots/brain/sight.lua'
 runfile '/bots/brain/forecast.lua'
 runfile '/bots/brain/casting.lua'
+runfile '/bots/brain/worth.lua'
 runfile '/bots/brain/health.lua'
 runfile '/bots/brain/danger.lua'
 runfile '/bots/brain/positioning.lua'
 runfile '/bots/brain/farming.lua'
+runfile '/bots/brain/deciding.lua'
 runfile '/bots/brain/journal.lua'
 
 -- The Slots Of The Abilities And The Attribute Bonus, In The Order In Which They Are Learned
 local abilitySlots = { 3, 0, 1, 2, 4 }
-
--- Each Order Interrupts The One Before It, So A New One In Every Frame Would Hold The Hero Up
-local walkingInterval = 500
-local nextWalkingTime = 0
-
--- Where The Hero Went To Get Home In The Last Frame
-local lastWayHome
 
 -- Looking Through What The Hero Carries In Every Frame At Its Base Would Only Take Time
 local buyingInterval = 500
@@ -39,10 +34,7 @@ local nextBuyingTime = 0
 -- A Hero With Less Than This Share Of Its Health Goes Home While Nobody Can Tell Whether That Is Best
 local hurtShare = 0.35
 
--- Whether The Hero Went Home In The Last Frame
-local isGoingHome = false
-
--- For How Long A Module That Has Made A Mistake Is Neither Asked Nor Believed, In Milliseconds; This Has To Be Longer Than Any Of Them Waits Until It Decides Anew, Since It Only Fails Then, And Would Tell What It Knew Before The Mistake In Between
+-- For How Long A Module That Has Made A Mistake Is Not Believed, In Milliseconds, And Only Asked To Take In What The Bot Sees; This Has To Be Longer Than Any Of Them Waits Until It Decides Anew, Since It Only Fails Then, And Would Tell What It Knew Before The Mistake In Between
 brain.restingTime = 1000
 
 -- The Modules That Have Made A Mistake, With Until When They Rest
@@ -53,8 +45,8 @@ brain.startingItems = { 'Item_RunesOfTheBlight', 'Item_HealthPotion', 'Item_Mino
 -- The Combat Events Of This Frame
 brain.events = {}
 
--- The Next Swings Of The Hero, Of Which There Is None As Long As Nobody Has Planned Any
-brain.plan = {}
+-- What The Hero Does, As "deciding.lua" Describes It, If There Is Anything
+brain.plan = nil
 
 -- Takes In A Mistake That A Module Has Made, Which Is Logged, And Counted By The Journal; A Mistake In Counting It Must Not Stop Those Who Still Work Either
 function brain.NoteError(name, message)
@@ -116,42 +108,66 @@ local function BuyStartingItems(hero)
     end
 end
 
-local function Walk(hero, destination)
-    if destination == nil or HoN.GetGameTime() < nextWalkingTime or Vector3.Distance2D(hero:GetPosition(), destination) <= object.positioning.tolerance then
-        return
+-- Has The Hero Walk Home, Which Is Straight To Its Well If "health.lua" Has Failed, And Returns Whether It Has Any
+local function GoHome()
+    local wayHome = not failed.health and Ask('health', object.health.GetWayHome) or nil
+    local well = wayHome == nil and Ask('health', object.health.GetWell) or nil
+
+    if wayHome == nil and not well then
+        return false
     end
 
-    nextWalkingTime = HoN.GetGameTime() + walkingInterval
+    object.orders.Walk(brain.heroUnit, wayHome or well.position)
 
-    local behaviour = hero:GetBehavior()
-    local goal = behaviour ~= nil and behaviour:GetType() == 'Move' and behaviour:GetGoalPosition() or nil
-
-    if goal == nil or Vector3.Distance2D(goal, destination) > object.positioning.tolerance then
-        object.orders.Give('OrderPosition', hero, 'Move', destination)
-    end
+    return true
 end
 
--- Returns Where The Hero Goes On Its Way Home, Or Nothing If It Does Not Go Home; If "health.lua" Has Failed, A Hero That Is Hurt Goes Straight To Its Well
-local function FindWayHome(hero)
-    if not failed.health then
-        isGoingHome = object.health.IsGoingHome()
-    else
-        isGoingHome = hero:GetHealth() < hero:GetMaxHealth() * (isGoingHome and object.health.healthyShare or hurtShare)
+-- What The Hero Does If Those Have Failed Who Could Tell Whether It Is Best, Which Needs No Worth
+local simpleHomePlan = { name = 'home', module = 'brain', Act = GoHome }
+
+local function DoNothing()
+    return false
+end
+
+-- Returns What The Hero Does On Its Lane While Nobody Can Tell How It Takes Creeps, Which Counts For As Much As It Usually Gets There, Or It Would Go Home For A Scratch
+local function GetWaitingPlan()
+    return {
+        name = 'farming',
+        module = 'brain',
+        worth = object.worth.GetSecondWorth(),
+        duration = 1000,
+        risk = 0,
+        isIdle = true,
+        nextTime = math.huge,
+        Act = DoNothing,
+        IsOver = DoNothing
+    }
+end
+
+-- Adds What A Module Would Do With The Hero To These Plans, Unless The Module Rests, And Returns It
+local function AddPlan(plans, name, GetPlan, ...)
+    local plan = not failed[name] and Ask(name, GetPlan, ...) or nil
+
+    if plan ~= nil then
+        plan.module = name
+        table.insert(plans, plan)
     end
 
-    if not isGoingHome then
-        return nil
+    return plan
+end
+
+-- Returns Which Of These Plans Gets The Hero; If Nobody Can Tell What Is Best, A Hero That Is Hurt Goes Home, And Any Other Takes The First One
+local function ChoosePlan(plans)
+    local hero = brain.heroUnit
+    local plan = not failed.deciding and not failed.health and Ask('deciding', object.deciding.Choose, plans) or nil
+
+    if hero == nil or not failed.deciding and not failed.health then
+        return plan
     end
 
-    local wayHome = not failed.health and Ask('health', object.health.GetWayHome) or nil
+    local isHurt = hero:GetHealth() < hero:GetMaxHealth() * (object.health.IsGoingHome() and object.health.healthyShare or hurtShare)
 
-    if wayHome ~= nil then
-        return wayHome
-    end
-
-    local well = Ask('health', object.health.GetWell)
-
-    return well and well.position or nil
+    return isHurt and simpleHomePlan or plans[1]
 end
 
 -----------------------------------------------------------------------------
@@ -173,8 +189,9 @@ function brain.Observe()
     Ask('danger', object.danger.Update)
     Ask('positioning', object.positioning.Update)
 
-    -- "positioning.lua" Judges Places By The Last Look Of "danger.lua", Which Is An Old One If That Has Failed
+    -- "positioning.lua" And "farming.lua" Judge Places By The Last Look Of "danger.lua", Which Is An Old One If That Has Failed
     failed.positioning = failed.positioning or failed.danger
+    failed.farming = failed.farming or failed.danger
 
     object.journal.Update()
 end
@@ -187,16 +204,37 @@ function brain.Plan()
     -- There Is No Lane Before The Team Brain Has Thought For The First Time, Nor On A Map Without Lanes; The Hero Then Stays Where It Is
     brain.lane = brain.heroUnit ~= nil and lanes[brain.heroUnit:GetUniqueID()] or nil
     object.journal.Note('lane', brain.lane)
-    brain.plan = not failed.farming and Ask('farming', object.farming.Plan) or {}
-    brain.destination = not failed.positioning and Ask('positioning', object.positioning.GetPlace) or nil
+
+    local plans = {}
+
+    if AddPlan(plans, 'farming', object.farming.GetPlan) == nil then
+        plans[1] = GetWaitingPlan()
+        object.farming.Rest()
+    end
+
+    -- The Hero Stands Where What It Has Begun Needs It, Or Where It Takes Creeps If That Needs It Nowhere
+    local running = not failed.deciding and Ask('deciding', object.deciding.GetRunningPlan, plans) or plans[1]
+
+    brain.destination = not failed.positioning and Ask('positioning', object.positioning.GetPlace, running.targets or plans[1].targets or {}) or nil
 
     -- Whatever Has Failed, The Hero Still Walks To Its Lane, Unless The Map Has Never Told Where That Is
     if brain.destination == nil and next(failed) ~= nil and brain.lane ~= nil then
         brain.destination = not failed.map and Ask('map', object.map.GetCreepMeeting, brain.lane) or object.map.GetLastCreepMeeting(brain.lane)
     end
 
+    local isDeadly = not failed.positioning and object.positioning.IsDeadly()
+
+    -- Nothing That The Hero Could Do On Its Lane Is Worth Its Life
+    if isDeadly then
+        plans = {}
+    end
+
+    AddPlan(plans, 'health', object.health.GetPlan, isDeadly, running.nextTime or HoN.GetGameTime())
+    AddPlan(plans, 'health', object.health.GetBeatenPlan)
+    brain.plan = ChoosePlan(plans)
+
     if not failed.health then
-        Ask('health', object.health.Decide, not failed.positioning and object.positioning.IsDeadly())
+        Ask('health', object.health.TellChoice)
     end
 end
 
@@ -211,21 +249,16 @@ function brain.Act()
     Ask('brain', LearnAbility, hero)
     Ask('brain', BuyStartingItems, hero)
 
-    local wayHome = FindWayHome(hero)
+    local plan = brain.plan
+    local isBusy = plan ~= nil and Ask(plan.module, plan.Act)
 
-    -- A Hero That Is Chased Must Not Go On In The Old Direction For A While
-    if wayHome ~= lastWayHome then
-        lastWayHome, nextWalkingTime = wayHome, 0
-    end
-
-    local isBusy = wayHome == nil and not failed.farming and Ask('farming', object.farming.Act, brain.plan)
-
-    if wayHome == nil and not isBusy and not failed.health then
-        isBusy = Ask('health', object.health.UseItem)
+    -- A Module Can Fail Only On The Way Home, Which Does Not Turn The Hero Around
+    if isBusy == nil and object.health.IsGoingHome() then
+        isBusy = GoHome()
     end
 
     if not isBusy then
-        Walk(hero, wayHome or brain.destination)
+        object.orders.Walk(hero, brain.destination)
     end
 end
 

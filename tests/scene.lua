@@ -352,7 +352,7 @@ function checking.PlayScene(scene)
 
         Plan()
 
-        local swing, place = player.brain.plan[1], player.brain.destination
+        local swing, place = player.farming.GetSwings()[1], player.brain.destination
 
         -- The Fight Goes On, So Only The First Decision Is One About The Moment Of The Scene
         decided = decided or {
@@ -381,8 +381,9 @@ function checking.PlayScene(scene)
     player.journal.EndDecisions()
 
     -- A Bot Without A Lane Forgets Where It Has Stood On The Former One, Which Can Be The Lane Of The Scene
-    player.brain.lane, player.brain.plan = 'none', {}
-    player.positioning.GetPlace()
+    player.brain.lane, player.brain.plan = 'none', nil
+    player.farming.Rest()
+    player.positioning.GetPlace({})
 
     player:LogDecision('scene begins')
     isDeciding = true

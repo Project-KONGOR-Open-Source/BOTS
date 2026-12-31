@@ -111,7 +111,7 @@ local function TemptHero(player, kind)
 
     LowerHealth(creeps[1], entityIDs[1], object.attack.GetDamage(player:GetHeroUnit(), creeps[1]) * 0.7)
     WaitFor('the bot to mean to take the creep', 5, function()
-        local swing = player.brain.plan[1]
+        local swing = player.farming.GetSwings()[1]
 
         return swing ~= nil and swing.takes and swing.target == creeps[1]
     end)
@@ -261,7 +261,7 @@ function checks.Decisions_Tell_What_The_Bot_Went_By()
     Expect('the type of the creep', typeName, creep:GetTypeName())
     Expect('the health of the creep', tonumber(health), math.floor(creep:GetHealth() + 0.5))
     Expect('the highest health of the creep', tonumber(maximum), creep:GetMaxHealth())
-    Expect('what the creep is worth', tonumber(worth), math.floor(object.brain.plan[1].worth + 0.5))
+    Expect('what the creep is worth', tonumber(worth), math.floor(object.farming.GetSwings()[1].worth + 0.5))
     Expect('what the hero loses for the creep', loss, '0')
 
     if tonumber(landing) <= 0 or tonumber(landing) > 2000 then
@@ -311,10 +311,78 @@ function checks.Decisions_Tell_What_The_Bot_Went_By()
     if math.abs(health - hero:GetHealth()) > 3 then
         error('the bot tells about ' .. health .. ' health, but has ' .. hero:GetHealth())
     end
+end
 
-    if GetNumbers(text, 'worth') <= 0 then
-        error('the way home is worth ' .. GetValue(text, 'worth') .. ', and the hero takes it')
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Choice_Between_Plans_Is_Told_With_All_Of_Them()
+    SendToArena(object)
+    Replace(object.brain, 'Plan', DoNothing)
+    Replace(object.brain, 'Act', DoNothing)
+    Replace(object.brain, 'TakeLevel', DoNothing)
+    coroutine.yield()
+
+    local function MakePlan(name, worth, duration, risk)
+        return { name = name, worth = worth, duration = duration, risk = risk, Act = DoNothing, IsOver = DoNothing }
     end
+
+    local farming, raid = MakePlan('farming', 40, 5000, 0), MakePlan('raid', 900, 10000, 0.1)
+    local Read = FollowLog(object)
+
+    object.deciding.Choose({})
+    object.levels.Set(1)
+    object.journal.EndDecisions()
+
+    -- Only A Change Is Told
+    object.deciding.Choose({ farming })
+    object.deciding.Choose({ farming })
+
+    local _, _, mistake = object.levels.GetErrors('plan', 'farming')
+    local percentage = math.floor(mistake * 100 + 0.5)
+
+    object.deciding.Choose({ farming, raid })
+    _, _, mistake = object.levels.GetErrors('plan', 'raid')
+    object.deciding.Choose({})
+
+    local texts = Read('plan')
+    local count = #texts
+
+    Expect('the choice when there is no plan', texts[count], 'plan none')
+    Expect('the choice when there is a better one', texts[count - 1]:match('^plan (%a+)'), 'raid')
+    Expect('what is told of both, the chosen one first', GetValue(texts[count - 1], 'plans'), 'raid,900,10000,10,' .. math.floor(mistake * 100 + 0.5) .. ';farming,40,5000,0,' .. percentage .. ',kept')
+    Expect('what is told of the death of the hero', GetValue(texts[count - 1], 'death'), tostring(math.floor(object.worth.GetDeathCost() + 0.5)))
+    Expect('the choice of the only one', texts[count - 2]:match('^plan (%a+)'), 'farming')
+    Expect('what is told of it', GetValue(texts[count - 2], 'plans'), 'farming,40,5000,0,' .. percentage)
+
+    -- The Error Of Level Five Is Always The Same
+    local home, item = MakePlan('home', 250, 90000, 0), MakePlan('item', 60, 0, 0)
+
+    home.isBeaten, item.cost = true, 12
+    object.levels.Set(5)
+    object.journal.EndDecisions()
+    object.deciding.Choose({ home, item })
+    texts = Read('plan')
+    Expect('what is told of a plan with a cost, and of one that it has beaten', GetValue(texts[#texts], 'plans'), 'item,60,0,0,0,,12;home,250,90000,0,0,beaten')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Way_Home_Is_Told_When_The_Hero_Uses_An_Item_Instead()
+    local hero, heroID = SendToArena(object)
+
+    -- Whoever Has Little Health Has A Good Reason To Go Home, And A Better One To Drink First
+    Replace(object.brain, 'Act', DoNothing)
+    ResetHeroes { player = object, position = hero:GetPosition(), items = { 'Item_HealthPotion' } }
+
+    local Read = FollowLog(object)
+
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.1)
+
+    local text = WaitFor('the choice to use the item', 5, function()
+        local texts = Read('plan')
+
+        return texts[#texts] ~= nil and texts[#texts]:match('^plan item') and texts[#texts]
+    end)
+
+    Expect('whether the way home is told with what it is worth', GetValue(text, 'plans'):match('home,(%d+),%d+,0,0,beaten') ~= nil, true)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
@@ -473,7 +541,7 @@ function checks.Creep_That_Is_Not_Taken_Is_Told_With_The_Reason()
     local hero = SendToArena(object)
 
     Replace(object.brain, 'Act', DoNothing)
-    Replace(object.health, 'Decide', DoNothing)
+    Replace(object.health, 'GetPlan', DoNothing)
 
     -- Puts A Creep Beside The Hero That Has This Share Of The Damage Of A Hit As Its Health, And Returns The Last Line About Creeps
     local function LookAtCreep(share)
@@ -667,7 +735,7 @@ function checks.Health_Is_Told_As_The_Bot_Weighs_It()
     object.journal.Note('health', 'before')
 
     -- A Hero With All Of Its Health Has Nothing To Weigh
-    Expect('what a trip home would be worth', GetValue(WaitForChoice('healthy'), 'worth'), nil)
+    Expect('what it has weighed', GetValue(WaitForChoice('healthy'), 'weighed'), 'no')
 
     Testing.GiveItem(heroID, 'Item_HealthPotion')
     -- Another Check Can Have Used A Potion Shortly Before, And The Next One Has To Wait As Long As If It Were The Same
@@ -687,8 +755,6 @@ function checks.Health_Is_Told_As_The_Bot_Weighs_It()
 
     if pending < 50 or math.abs(expected - health - pending) > 1 then
         error('of ' .. expected .. ' health, the bot has ' .. health .. ', and expects ' .. pending .. ' from its potion')
-    elseif GetNumbers(text, 'worth') > 0 then
-        error('the hero stays, although the way home is worth ' .. GetValue(text, 'worth'))
     end
 end
 
@@ -898,7 +964,7 @@ function checks.Lost_Creep_Is_Told_With_The_Plan_For_Others()
         end
 
         object.farming.Plan = Plan
-        WaitFor('the plan for both', 5, function() return #object.brain.plan == 2 end)
+        WaitFor('the plan for both', 5, function() return #object.farming.GetSwings() == 2 end)
 
         for _ = 1, 2 * object.sight.lookingInterval do
             coroutine.yield()
@@ -932,10 +998,10 @@ function checks.Lost_Creep_Is_Told_With_The_Plan_For_Others()
         return GetValue(text, 'plan')
     end
 
-    Expect('the plan when the second creep was lost', LoseOneOfTwo(function() return object.brain.plan[2].target end), 'later')
+    Expect('the plan when the second creep was lost', LoseOneOfTwo(function() return object.farming.GetSwings()[2].target end), 'later')
 
     Expect('the plan when a creep was lost that was given up', LoseOneOfTwo(function()
-        local first, second = object.brain.plan[1], object.brain.plan[2]
+        local first, second = object.farming.GetSwings()[1], object.farming.GetSwings()[2]
 
         object.farming.Plan = function() return { first } end
         coroutine.yield()
@@ -944,7 +1010,7 @@ function checks.Lost_Creep_Is_Told_With_The_Plan_For_Others()
     end), 'other')
 
     Expect('the plan when no creep was to be taken any more', LoseOneOfTwo(function()
-        local first = object.brain.plan[1]
+        local first = object.farming.GetSwings()[1]
 
         object.farming.Plan = function() return {} end
         coroutine.yield()
@@ -961,7 +1027,7 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     local GetHealth, healths = forecast.GetHealth, {}
 
     Replace(object.brain, 'Act', DoNothing)
-    Replace(object.health, 'Decide', DoNothing)
+    Replace(object.health, 'GetPlan', DoNothing)
     ReplaceHealth(healths)
     -- The Last Order Of The Hero Could Lead It Away
     Testing.OrderHold(heroID)
@@ -972,7 +1038,7 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
         local Read, Restore = FollowLog(object), Change(creep)
 
         WaitFor('the hero to give the creep up', 5, function()
-            for _, swing in ipairs(object.brain.plan) do
+            for _, swing in ipairs(object.farming.GetSwings()) do
                 if swing.target == creep then
                     return false
                 end
@@ -1028,7 +1094,7 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     end), 'danger')
 
     Expect('the reason for a creep that a hit takes too seldom', GiveUp(function(creep)
-        local worth, damage = object.brain.plan[1].worth, attack.GetDamage(hero, creep)
+        local worth, damage = object.farming.GetSwings()[1].worth, attack.GetDamage(hero, creep)
         -- Every Second Hit Takes The Creep, And Costs More Than Half Of What It Brings
         local RestoreLoss = StandIn(danger, 'GetLoss', function() return function() return worth * 0.7 end end)
 
@@ -1125,7 +1191,7 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
 
     local RestoreKeeping = StandIn(forecast, 'IsFulfilled', function() return function() return false end end)
 
-    WaitFor('the hero to give the creep up', 5, function() return object.brain.plan[1] == nil end)
+    WaitFor('the hero to give the creep up', 5, function() return object.farming.GetSwings()[1] == nil end)
 
     local obstacle, isSwinging = farming.GetObstacle(swungAt), hero:GetAttackTiming().impactTime ~= nil
 
@@ -1142,9 +1208,9 @@ function checks.Creep_That_Was_Given_Up_Is_Told_With_The_Reason()
     local Read = FollowLog(object)
     local Restore = StandIn(danger, 'GetLoss', function() return function() return 5000 end end)
 
-    WaitFor('the hero to give the creep up', 5, function() return object.brain.plan[1] == nil end)
+    WaitFor('the hero to give the creep up', 5, function() return object.farming.GetSwings()[1] == nil end)
     Restore()
-    WaitFor('the hero to want the creep again', 5, function() return object.brain.plan[1] ~= nil and object.brain.plan[1].target == creep end)
+    WaitFor('the hero to want the creep again', 5, function() return object.farming.GetSwings()[1] ~= nil and object.farming.GetSwings()[1].target == creep end)
 
     -- The Journal Takes In The Plan When The Bot Looks Around
     for _ = 1, 2 * object.sight.lookingInterval do
@@ -1161,7 +1227,7 @@ function checks.Hero_That_Cannot_Strike_Is_Told_As_Such()
     local hero, heroID = SendToArena(object)
 
     Replace(object.brain, 'Act', DoNothing)
-    Replace(object.health, 'Decide', DoNothing)
+    Replace(object.health, 'GetPlan', DoNothing)
     -- The Last Order Of The Hero Could Lead It Away
     Testing.OrderHold(heroID)
 
@@ -1171,7 +1237,7 @@ function checks.Hero_That_Cannot_Strike_Is_Told_As_Such()
 
         -- The Creep Heals In The Meantime, But Not So Much That One Hit Does Not Take It
         LowerHealth(creeps[1], creepIDs[1], object.attack.GetDamage(hero, creeps[1]) * 0.3)
-        WaitFor('the bot to mean to take the creep', 5, function() return object.brain.plan[1] ~= nil and object.brain.plan[1].target == creeps[1] end)
+        WaitFor('the bot to mean to take the creep', 5, function() return object.farming.GetSwings()[1] ~= nil and object.farming.GetSwings()[1].target == creeps[1] end)
 
         -- What Has Changed A Lot Before Is Told Only Once It Has Settled
         for _ = 1, 160 do
@@ -1294,7 +1360,7 @@ function checks.Lost_Creep_Is_Not_Told_With_A_Hit_That_Only_Wounds_It()
 
         LowerHealth(creeps[1], creepIDs[1], object.attack.GetDamage(hero, creeps[1]) * 1.6)
         object.farming.Plan = Plan
-        WaitFor('the plan to wound the creep', 5, function() return object.brain.plan[1] ~= nil and not object.brain.plan[1].takes end)
+        WaitFor('the plan to wound the creep', 5, function() return object.farming.GetSwings()[1] ~= nil and not object.farming.GetSwings()[1].takes end)
         WaitFor('the moment', 5, function() return HasCome(creeps[1]) end)
 
         for _ = 1, object.sight.lookingInterval do
@@ -1439,10 +1505,10 @@ function checks.Mistake_In_The_Count_Of_Mistakes_Stops_No_Other_Part()
         frameCount = frameCount + 1
         Observe()
     end)
-    Replace(player.positioning, 'GetPlace', function()
+    Replace(player.positioning, 'GetPlace', function(targets)
         placeCount = placeCount + 1
 
-        return GetPlace()
+        return GetPlace(targets)
     end)
     Replace(player.journal, 'NoteError', function() error('a mistake in the count made for this check') end)
     Replace(player.farming, 'Plan', function() error('a mistake in the plan made for this check') end)
@@ -1547,7 +1613,7 @@ function checks.Picture_Tells_What_The_Hero_Is_About_To_Do()
 
     for _ = 1, 40 do
         coroutine.yield()
-        record[HoN.GetMatchTime()] = { target = object.brain.plan[1].target, place = object.brain.destination }
+        record[HoN.GetMatchTime()] = { target = object.farming.GetSwings()[1].target, place = object.brain.destination }
     end
 
     object.journal.Tell('check')
@@ -1583,6 +1649,36 @@ function checks.Picture_Tells_What_The_Hero_Is_About_To_Do()
 
     Expect('what works on the hero', state, 'State_HealthPotion')
     Expect('whether that is still to go on for a while', tonumber(remainingTime) > 3000 and tonumber(remainingTime) < 8000, true)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
+function checks.Creep_Of_The_Jungle_That_Aims_At_Nobody_Is_In_The_Pictures()
+    local hero = SendToArena(object)
+
+    Replace(object.brain, 'Act', DoNothing)
+    object:Order(hero, 'Hold')
+
+    local position = hero:GetPosition()
+    local creepID = Testing.SpawnUnit('Neutral_Catman', -1, HoN.GetNeutralTeam(), position.x + 800, position.y)
+
+    WaitFor('the bot to see the creep', 5, function() return #object.forecast.GetScene().bystanders == 1 end)
+
+    -- Until The Next Picture
+    for _ = 1, 30 do
+        coroutine.yield()
+    end
+
+    local Read = FollowLog(object)
+
+    object.journal.Tell('check')
+    coroutine.yield()
+
+    local x, y, health = ReadPictures(Read)[1]:match(' units:Neutral_Catman=(%-?%d+),(%-?%d+),(%d+)')
+
+    Expect('whether the creep is in the newest picture', x ~= nil, true)
+    Expect('whether it is where it stands', math.abs(x - 800) < 60 and math.abs(y) < 60, true)
+    Expect('whether its health is told', tonumber(health) > 0, true)
+    Testing.Delete(creepID)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5

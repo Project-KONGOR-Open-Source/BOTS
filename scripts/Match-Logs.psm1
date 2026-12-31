@@ -29,6 +29,7 @@ $valueNames = @{
     'meeting'      = 'X', 'Y'
     'names'        = 'Type', 'Level'
     'plan'         = 'Choice', 'Unit'
+    'plans'        = 'Name', 'Worth', 'Duration', 'Risk', 'Error', 'State', 'Cost'
     'refused'      = 'Type', 'Health', 'Maximum', 'Worth', 'Loss', 'Obstacle'
     'state'        = 'State', 'Reason'
     'states'       = 'Name', 'RemainingTime'
@@ -332,7 +333,8 @@ function Read-MatchEvents {
                 X        = [double] $Matches[2]
                 Y        = [double] $Matches[3]
                 Player   = $Matches[4] ? [int] $Matches[4] : $denier
-                Team     = [int] $Matches[5]
+                # The Number Of The Team That The Creeps Of The Jungle Belong To Is Higher Than Any Integer Of The Usual Size
+                Team     = [long] $Matches[5]
                 Target   = $Matches[6]
                 Attacker = $Matches[7]
                 Owner    = $Matches[8] ? [int] $Matches[8] : $null

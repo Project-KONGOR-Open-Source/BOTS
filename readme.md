@@ -314,18 +314,20 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `creeps:<type>,<health>,<maximum>,<worth>,<loss>,<landing>;…`: the creeps that it means to hit, in their order, and then the best ones that it leaves out, with their health now and at most, what they bring, what they can cost, and in how much time the hit lands. The last value is `flying` for a creep that a shot is on its way to, and missing for one that the bot leaves out.
   - `rival:<time>`: in how much time an enemy hero could take the first creep, if one could
   - `errors:<delay>,<damage>,<worth>`: which errors the level of the bot has it make at the first creep, if any: by how much time it swings late, by how many percent its damage is higher than it believes, and by how many percent it takes the worth of the creep for too high
-  - `refused:<type>,<health>,<maximum>,<worth>,<loss>,<obstacle>;…`: for `none`, which creeps it has looked at, with what speaks against each: `flying` if a shot is on its way there already, `danger`, `late`, `strong`, or `unsure`. The field is `refused:none` if no creep gets weak enough soon.
+  - `refused:<type>,<health>,<maximum>,<worth>,<loss>,<obstacle>;…`: for `none`, which creeps it has looked at, with what speaks against each: `flying` if a shot is on its way there already, `worthless` for one of its own team if no enemy hero would lose anything by a deny, `danger`, `late`, `strong`, or `unsure`. The field is `refused:none` if no creep gets weak enough soon.
   - `by:<obstacle>`: for `unable`, what keeps it from attacking: `stunned`, `disarmed`, `immobilised`, or `unable` for anything else
 - **`place`** is where the hero goes or stays: `best`, `back` if only danger keeps it away from a better place, or `nowhere` if it would survive at none.
   - `here:<gain>,<loss>,<kept>,<blocking cost>`: what its place brings, which is less than nothing far away from the creeps, and what it can cost, or `tower` at a tower that the bot does not see. The third value is `kept` if the hero is there or on its way already, and the last one is what it costs to be in the way of its own creeps.
   - `here-damage:<type>,<damage>;…`: who can hurt the hero there how much, if anybody can
   - `there:<gain>,<loss>,<kept>,<blocking cost>`: the same about the better place that it keeps away from, if there is one
   - `there-damage:<type>,<damage>;…`: who can hurt the hero at that one
+- **`plan`** is which plan has the hero: `farming` if it takes the creeps on its lane, `home` if it goes home and comes back, `flee` if it runs home for its life, `item` if it uses one for its health, or `none`.
+  - `plans:<name>,<worth>,<duration>,<risk>,<error>,<state>,<cost>;…`: the plans that the bot has compared, the chosen one first, with what each brings, how long it takes, how likely the hero is to die of it in percent, and by how many percent the level of the bot has it take the worth for too high. The sixth value is `kept` for the one that the hero had begun already, and `beaten` for one that the bot leaves out because it can do something better for its health. The last one is what the plan costs beside its worth, if that is anything, such as the part of a potion that would be wasted, about which the bot does not err.
+  - `death:<loss>`: what it would cost the hero to die, if it could die of any of them
 - **`health`** is what the bot does for its health: nothing if it is `healthy`, `stay`, `use#<type>` with an item, `home`, or `flee` if it would die wherever it stays.
   - `expected:<health>`: how much health it has once all shots in the air have landed, and its items have worked
   - `pending:<health>`: how much of that its items still give, if they do
-  - `worth:<worth>`: what it is worth to go home, which is less than nothing if it is better to stay, and missing on a map without a well
-  - `item:<worth>,<healed>`: what it is worth to use the best item, and how much health that gives back, if it has one to use
+  - `item:<worth>,<healed>`: what it is worth to use the best item, less what that costs except for the time, and how much health that gives back, if it has one to use
   - `weighed:no`: instead of all of these, if it has weighed nothing, as when it is healthy, or flees
 - **`way`** is how it goes home: `straight`, or `around` the danger.
   - `cost:<loss>`: what the first part of the way can cost, or `unknown` if the bot has not weighed that, because every other way leads back
@@ -362,12 +364,12 @@ A field has a name, a colon, and its values, of which the list has the names in 
   - `worth:<worth>`: what it was worth
   - `plan:<choice>`: what the bot meant to do when the creep died: `take` or `prepare` it with its next hit, hit it `later`, hit only an `other` one, hit `none`, or go `home`
   - `hit:<progress>`: how far its hit had come: `none`, `begun`, or `flying`
-  - `dropped:<obstacle>`: why the bot had given the creep up before that, if it had: `home`, `other`, `stunned`, `disarmed`, `immobilised`, `unable`, `away`, `unknown`, `strong`, `danger`, `late`, or `unsure`
+  - `dropped:<obstacle>`: why the bot had given the creep up before that, if it had: `home`, `other`, `stunned`, `disarmed`, `immobilised`, `unable`, `away`, `unknown`, `strong`, `worthless`, `danger`, `late`, or `unsure`
   - `late:<time>`: in how much time from this line on the hit would have landed, which is less than nothing if it should have landed before
   - `missing:<distance>`: how far the hero still had to walk, if it had to
   - `hits:<count>`: how often it had hit the creep before, if it had
   - `errors:<delay>,<damage>,<worth>`: as for `creep`
-- **`mistake error#<part>`** is a mistake in the script of the bot itself, by the file of the brain in which it was noticed, without its ending. The bot writes the first one at once, and then now and then how many more there were, and when its hero dies. The part that has made it rests for a moment, so that one that lasts does not count in every frame. The log of the match server has each different one in full, behind the words `Brain Error`, up to a limit that `brain.lua` sets.
+- **`mistake error#<part>`** is a mistake in the script of the bot itself, by the file of the brain in which it was noticed, without its ending. The bot writes the first one at once, and then now and then how many more there were, and when its hero dies. The part that has made it rests for a moment, in which nobody believes it, but it still takes in what the bot sees in every frame. So a mistake that lasts counts in every frame if it is made there, and only now and then if it is made anywhere else. The log of the match server has each different one in full, behind the words `Brain Error`, up to a limit that `brain.lua` sets.
   - `count:<count>`: how many there were since the last line about the same part
   - `problem:<text>`: what was wrong with the first of them, with underscores for spaces
 - **`mistake death`** is the death of the hero.

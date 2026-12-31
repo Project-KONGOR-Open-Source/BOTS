@@ -1,6 +1,6 @@
 DECISION time:0 player:0 hero:"Hero_Frosty" heroes named Hero_Frosty:"Glacius" Hero_Magmar:"Magmus" health:600/600
 DECISION time:20000 player:0 hero:"Hero_Frosty" place best here:20,0 health:600/600
-DECISION time:50000 player:0 hero:"Hero_Frosty" health home expected:200 worth:xyz health:200/600
+DECISION time:50000 player:0 hero:"Hero_Frosty" health home expected:xyz health:200/600
 DECISION time:52000 player:0 hero:"Hero_Frosty" hindered stunned held:soon
 DECISION time:55000 player:0 hero:"Hero_Frosty" mistake creep#1 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:take hit:none late:soon
 DECISION time:56000 player:0 hero:"Hero_Frosty" mistake creep#2 of:Creep_HellbourneMelee at:north,1000 worth:107 plan:take hit:none late:300

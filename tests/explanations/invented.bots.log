@@ -20,7 +20,7 @@ DECISION time:55000 player:0 hero:"Hero_Frosty" creep none refused:Creep_Hellbou
 DECISION time:56000 player:0 hero:"Hero_Frosty" creep unable by:frozen health:600/600
 DECISION time:57000 player:0 hero:"Hero_Frosty" creep flank#3 creeps:Creep_HellbourneMelee,120,560,107,0,1000 health:600/600
 DECISION time:57500 player:0 hero:"Hero_Frosty" creep wait
-DECISION time:58000 player:0 hero:"Hero_Frosty" health home expected:100 worth:200 health:100/600
+DECISION time:58000 player:0 hero:"Hero_Frosty" health home expected:100 health:100/600
 DECISION time:58000 player:0 hero:"Hero_Frosty" way zigzag cost:45 health:100/600
 DECISION time:60000 player:1 hero:"Hero_Magmar" scene begins
 DECISION time:60100 player:1 hero:"Hero_Magmar" dance swing
@@ -29,7 +29,8 @@ DECISION time:64100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,6
 DECISION time:65000 player:0 hero:"Hero_Frosty" health healthy weighed:no health:600/600
 DECISION time:66000 player:0 hero:"Hero_Frosty" place flank here:50,0 health:600/600
 DECISION time:68100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
-DECISION time:70000 player:0 hero:"Hero_Frosty" health hide expected:100 worth:-20 health:100/600
+DECISION time:70000 player:0 hero:"Hero_Frosty" health hide expected:100 health:100/600
+DECISION time:70500 player:0 hero:"Hero_Frosty" plan raid plans:raid,900,10000,0,0;farming,40,5000,0,0 health:100/600
 DECISION time:71000 player:0 hero:"Hero_Frosty" creep guard#4 creeps:Creep_LegionMelee,300,560,107,0,1000 health:100/600
 DECISION time:72100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
 DECISION time:74000 player:0 hero:"Hero_Frosty" creep none refused:none health:600/600
@@ -42,10 +43,10 @@ DECISION time:80100 player:0 hero:"Hero_Frosty" mistake creep#7 of:Creep_Hellbou
 DECISION time:81100 player:0 hero:"Hero_Frosty" mistake creep#8 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:late hit:none late:400
 DECISION time:85000 player:0 hero:"Hero_Frosty" health flee weighed:no health:100/600
 DECISION time:86100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
-DECISION time:97500 player:0 hero:"Hero_Frosty" health home expected:100 worth:200 health:100/600
+DECISION time:97500 player:0 hero:"Hero_Frosty" health home expected:100 health:100/600
 DECISION time:98100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
 DECISION time:100000 player:0 hero:"Hero_Frosty" health healthy weighed:no health:600/600
-DECISION time:105200 player:0 hero:"Hero_Frosty" health home expected:100 worth:200 health:100/600
+DECISION time:105200 player:0 hero:"Hero_Frosty" health home expected:100 health:100/600
 DECISION time:106100 player:0 hero:"Hero_Frosty" hindered frozen held:900
 DECISION time:106100 player:0 hero:"Hero_Frosty" mistake death hurt:Hero_Magmar,600 health:0/600
 DECISION time:108000 player:1 hero:"Hero_Magmar" mistake error#farming count:1 problem:farming.lua_656_attempt_to_index_field_unit_a_nil_value

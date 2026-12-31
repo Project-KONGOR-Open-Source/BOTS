@@ -123,7 +123,7 @@ function Get-LevelProblem {
 
 # Returns Where A File Of The Brain Does More With The Journal Than To Tell It Something, Since No Bot May Go By What Is Written Down About It
 function Get-JournalProblem {
-    foreach ($file in Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua' | Where-Object Name -NE 'journal.lua') {
+    foreach ($file in Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua' | Where-Object Name -NotLike 'journal*.lua') {
         $lineNumber = 0
 
         foreach ($line in Get-Content -LiteralPath $file.FullName) {

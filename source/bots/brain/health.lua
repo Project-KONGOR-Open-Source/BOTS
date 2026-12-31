@@ -2,18 +2,13 @@
 
 local object = getfenv(0).object
 
-object.health = {}
+object.health = { shared = {} }
 
 local health = object.health
+local shared = health.shared
+local levels = object.levels
 
--- What "HoN.GetUnitsInRadius" Is Asked For
-local buildings, alive = 0x02, 0x20
-
--- What It Is Worth, In The Worth Of Creeps, To Keep All Of The Health Instead Of A Little More Than A Third Of It, Or Any Share Instead Of A Little More Than A Third Of That Share; Every Point Counts For More, The Fewer Of Them Are Left
-local healthWorth = 400
-
--- What A Second Away From The Creeps Costs, In The Worth Of Creeps That Is Lost With It
-health.secondWorth = 8
+runfile '/bots/brain/health_home.lua'
 
 -- A Hero At Home Is Healthy With This Share Of Its Health
 health.healthyShare = 0.95
@@ -21,18 +16,12 @@ health.healthyShare = 0.95
 -- How Much Longer Than A Straight Walk The Way To A Tree Can Take, As A Share Of It
 local longestTrip = 2
 
--- Looking Through The Items, And For The Way Home, In Every Frame Would Only Take Time, In Milliseconds
-local usingInterval, waySearchingInterval = 250, 500
-local nextUsingTime, nextWaySearchingTime = 0, 0
+-- Weighing What To Do For The Health In Every Frame Would Only Take Time, In Milliseconds
+local weighingInterval = 250
+local nextWeighingTime = 0
 
--- How Far Away The Hero Looks For Something That An Item Needs, Such As A Tree, How Far It Walks Aside At Most On Its Way Home, How Much Less It Tries Where It Cannot Walk That Far, And How Near It Comes To The End Of Such A Detour, In Game Units
-local searchingRadius, detour, detourStep, arrivingDistance = 600, 900, 150, 100
-
--- Which Share Of The Damage On Its Way Another Way Has To Have At Most, Until The Hero Turns Around Although It Would Die On Both
-local turningShare = 0.5
-
--- A Hero That Is Chased Does Not Turn Away From Its Home, Or From Where It Was Going, By More Than This Angle, Of Which This Is The Cosine
-local sharpestTurn = math.cos(math.rad(120))
+-- How Far Away The Hero Looks For Something That An Item Needs, Such As A Tree, In Game Units
+local searchingRadius = 600
 
 -- Whoever Has Hit The Hero May Do So Again For This Long, In Milliseconds
 local hitTime = 5000
@@ -41,13 +30,13 @@ local hitTime = 5000
 local joiningTime = 100
 
 -- How The Hero Is In This Frame, How Much Of Its Health Is Left Once Everything Has Landed That Is In The Air, And Whether Anybody But A Creep Has Shot Any Of That
-local hero, current, maximum, healing = nil, 0, 0, 0
+local hero, current, maximum, healing = nil, 0, 1, 0
 local remaining, isShotAt = 0, false
 
 -- When Anybody But A Creep Has Hit The Hero Last, And How Long After The Hit Before It
 local lastHitTime, hitInterval
 
--- What The Hero Uses As Soon As It Is Not Busy, And For Which Item It Is On Its Way To A Tree
+-- Which Item The Hero Uses As Soon As It Has The Time, And For Which One It Is On Its Way To A Tree
 local choice, trip
 
 -- After How Long All Felled Trees Have Grown Again, In Milliseconds
@@ -56,21 +45,21 @@ health.growingTime = 300000
 -- Trees That The Hero Has Not Reached In Time, And Does Not Try Again Until All Trees Have Grown Again, And When It Has Lost The Last One
 local lostTrees, losingTime = {}, 0
 
--- What Never Changes In A Match: The Healing Well Of The Team, And What Each Kind Of Item Does
-local well
+-- What Each Kind Of Item Does, Which Never Changes In A Match
 local effects = {}
 
 -----------------------------------------------------------------------------
 -- What Health Is Worth
 -----------------------------------------------------------------------------
 
+-- Returns Which Share Of All Its Health The Hero Has Once Everything Has Landed That Is In The Air
+function health.GetShare()
+    return remaining / maximum
+end
+
 -- Returns What It Costs The Hero To Take This Much Damage, Which Is More Than Anything If The Hero Dies Of It
 function health.GetCost(damage)
-    if damage >= remaining then
-        return math.huge
-    end
-
-    return healthWorth * math.log(remaining / (remaining - damage))
+    return -object.worth.GetHealthWorth((remaining - damage) / maximum)
 end
 
 -----------------------------------------------------------------------------
@@ -189,7 +178,7 @@ local function GetPendingHealth()
     return pending
 end
 
--- Returns What It Is Worth To Use An Item Now Instead Of Keeping It, And How Much Health The Hero Gets From It; What Would Be Wasted Costs Its Share Of The Price
+-- Returns What An Item Brings If The Hero Uses It Now Instead Of Keeping It, What It Costs That A Part Of It Would Be Wasted, Which Is That Share Of Its Price, And How Much Health The Hero Gets From It
 local function GetWorthOfEffect(effect, expected)
     local workingSeconds = GetWorkingTime(effect, effect.duration) / 1000
 
@@ -197,10 +186,15 @@ local function GetWorthOfEffect(effect, expected)
     local healed = math.max(0, math.min(effect.rate * workingSeconds, maximum - expected - healing * workingSeconds))
     local usedShare = healed / (effect.rate * effect.duration / 1000)
 
-    return healthWorth * math.log((expected + healed) / expected) - effect.price * (1 - usedShare), healed
+    return object.worth.GetHealthWorth((expected + healed) / maximum, expected / maximum), effect.price * (1 - usedShare), healed
 end
 
--- Returns What It Costs To Walk To A Tree, To Use An Item There, And To Walk Back
+-- Returns How Much More It Brings To Use An Item Than To Go On Without It, As The Bot Judges That, Who Can Misjudge What The Item Brings, But Not What It Costs, Nor How Long The Hero Walks For It
+local function GetGainOfItem(worth, cost, walkingTime)
+    return worth * levels.GetJudgement('plan', 'item') - cost - object.worth.GetSecondWorth() * walkingTime / 1000
+end
+
+-- Returns What It Costs To Walk To A Tree, To Use An Item There, And To Walk Back, Except For The Time
 local function GetCostOfTree(place, effect, now)
     local position = hero:GetPosition()
     local walkingTime = Vector3.Distance2D(position, place) / hero:GetMoveSpeed() * 1000
@@ -210,15 +204,14 @@ local function GetCostOfTree(place, effect, now)
         + object.danger.GetDamageAt(place.x, place.y, arrivalTime, leavingTime)
         + object.danger.GetDamageOnWay({ place, position }, leavingTime)
 
-    return health.secondWorth * 2 * walkingTime / 1000 + health.GetCost(damage)
+    return health.GetCost(damage), walkingTime
 end
 
--- Returns The Tree That Costs The Hero The Least, With What It Costs, If There Is One From Where It Is Back In Time For Its Next Swing
-local function FindTree(effect, now)
-    local position, swing = hero:GetPosition(), object.brain.plan[1]
-    local speed = hero:GetMoveSpeed() / 1000
-    local latestWalk = swing ~= nil and (swing.time - now - usingInterval) / 2 or math.huge
-    local best, bestCost = nil, math.huge
+-- Returns The Tree That Costs The Hero The Least, With What It Costs Except For The Time, And How Long It Walks There, If There Is One From Where It Is Back As Long As It Is Free
+local function FindTree(effect, now, freeTime)
+    local position, speed = hero:GetPosition(), hero:GetMoveSpeed() / 1000
+    local latestWalk = (freeTime - now - effect.usingTime - weighingInterval) / 2
+    local best, bestCost, bestSum, bestTime = nil, 0, math.huge, 0
 
     if next(lostTrees) ~= nil and now - losingTime > health.growingTime then
         lostTrees = {}
@@ -226,60 +219,75 @@ local function FindTree(effect, now)
 
     for _, tree in pairs(HoN.GetTreesInRadius(position, searchingRadius)) do
         local walkingTime = Vector3.Distance2D(position, tree:GetPosition()) / speed
+        local costOfTime = object.worth.GetSecondWorth() * 2 * walkingTime / 1000
 
         -- The Walk Alone Can Cost Too Much Already
-        if not lostTrees[tree] and walkingTime < latestWalk and health.secondWorth * 2 * walkingTime / 1000 < bestCost then
+        if not lostTrees[tree] and walkingTime < latestWalk and costOfTime < bestSum then
             local cost = GetCostOfTree(tree:GetPosition(), effect, now)
 
-            if cost < bestCost then
-                best, bestCost = tree, cost
+            if cost + costOfTime < bestSum then
+                best, bestCost, bestSum, bestTime = tree, cost, cost + costOfTime, walkingTime
             end
         end
     end
 
-    return best, bestCost
+    return best, bestCost, bestTime
 end
 
--- Returns The Item That Is Worth The Most If The Hero Uses It Now, With Its "worth", How Much Health It Gives Back, As "healed", And At Which "tree", Or Nothing If It Is Better To Keep Them All
-local function ChooseItem(now, expected)
+-- Returns The Item That Brings The Most If The Hero Uses It Now, As The Bot Judges That, Or Nothing If It Is Better To Keep Them All: What It Brings, As "worth", And What It Costs, As "cost", How Much More That Is Than To Go On Without It, As "gain", How Much Health It Gives Back, As "healed", How Long It Keeps The Hero, As "duration", And At Which "tree"
+local function ChooseItem(now, expected, freeTime)
     local best
 
     for _, item in ipairs(FindItems()) do
-        local worth, healed = GetWorthOfEffect(item.effect, expected)
-        local tree, cost = nil, 0
+        local effect = item.effect
+        local worth, cost, healed = GetWorthOfEffect(effect, expected)
+        local gain, tree, walkingTime = GetGainOfItem(worth, cost, 0), nil, 0
 
         -- On Its Way Home, The Hero Does Not Turn Around For A Tree
-        if worth > 0 and item.effect.needsTree then
-            tree, cost = FindTree(item.effect, now)
-            worth = tree ~= nil and not health.IsGoingHome() and worth - cost or 0
+        if gain > 0 and effect.needsTree then
+            local costOfTree
+
+            tree, costOfTree, walkingTime = FindTree(effect, now, freeTime)
+            cost = cost + costOfTree
+            gain = tree ~= nil and not health.IsGoingHome() and GetGainOfItem(worth, cost, 2 * walkingTime) or 0
         end
 
-        if worth > (best ~= nil and best.worth or 0) then
-            best = { item = item.item, effect = item.effect, worth = worth, healed = healed, tree = tree }
+        if gain > (best ~= nil and best.gain or 0) then
+            best = { item = item.item, effect = effect, worth = worth, cost = cost, gain = gain, healed = healed, tree = tree, duration = 2 * walkingTime + effect.usingTime }
         end
     end
 
     return best
 end
 
--- Returns Whether The Hero Is Busy With An Item, Which It Gives Up On Its Way To A Tree Once That Costs More Than It Brings
-local function IsUsingItem(now)
-    local behaviour = hero:GetBehavior()
+-- Returns Whether The Hero Is Still On Its Way To A Tree, Which Ends With Any Other Order
+local function IsOnTrip()
+    local behaviour = trip ~= nil and hero:GetBehavior() or nil
 
     if behaviour == nil or behaviour:GetType() ~= 'Ability' then
         trip = nil
+    end
 
-        return false
-    elseif trip == nil or now < trip.nextTime then
+    return trip ~= nil
+end
+
+-- Goes On To A Tree, Or Gives That Up Once It Costs More Than It Brings, And Returns Whether The Hero Is Still Busy With It
+local function GoOnTrip(now)
+    if now < trip.nextTime then
         return true
     end
 
-    trip.nextTime = now + usingInterval
+    trip.nextTime = now + weighingInterval
 
     if now > trip.latestTime then
         lostTrees[trip.tree], losingTime = true, now
-    elseif GetWorthOfEffect(trip.effect, remaining + GetPendingHealth()) > GetCostOfTree(trip.place, trip.effect, now) then
-        return true
+    else
+        local worth, cost = GetWorthOfEffect(trip.effect, remaining + GetPendingHealth())
+        local costOfTree, walkingTime = GetCostOfTree(trip.place, trip.effect, now)
+
+        if GetGainOfItem(worth, cost + costOfTree, 2 * walkingTime) > 0 then
+            return true
+        end
     end
 
     choice, trip = nil, nil
@@ -292,8 +300,8 @@ end
 function health.UseItem()
     local now = HoN.GetGameTime()
 
-    if IsUsingItem(now) then
-        return true
+    if IsOnTrip() then
+        return GoOnTrip(now)
     end
 
     -- Somebody Can Have Felled The Tree Since The Choice
@@ -310,7 +318,16 @@ function health.UseItem()
     if place ~= nil then
         local walkingTime = Vector3.Distance2D(hero:GetPosition(), place) / hero:GetMoveSpeed() * 1000
 
-        trip = { tree = choice.tree, place = place, effect = choice.effect, nextTime = now + usingInterval, latestTime = now + longestTrip * walkingTime + choice.effect.usingTime + usingInterval }
+        trip = {
+            tree = choice.tree,
+            place = place,
+            effect = choice.effect,
+            worth = choice.worth,
+            cost = choice.cost,
+            nextTime = now + weighingInterval,
+            latestTime = now + longestTrip * walkingTime + choice.effect.usingTime + weighingInterval,
+            endTime = now + choice.duration
+        }
     end
 
     choice = nil
@@ -318,324 +335,151 @@ function health.UseItem()
     return trip ~= nil
 end
 
+local function IsHealthy()
+    return current >= maximum * health.healthyShare
+end
+
+-- Returns The Plan To Use An Item, Or To Go On To A Tree, Which Fills The Time That The Hero Has Left
+local function MakeItemPlan(chosen, now)
+    return {
+        name = 'item',
+        worth = chosen.worth,
+        cost = chosen.cost,
+        duration = chosen == trip and math.max(0, trip.endTime - now) or chosen.duration,
+        risk = 0,
+        canWait = true,
+        Act = health.UseItem,
+        IsOver = IsHealthy
+    }
+end
+
 -----------------------------------------------------------------------------
--- The Way Home
+-- When The Hero Goes Home
 -----------------------------------------------------------------------------
 
--- Whether The Hero Goes Home Or Heals There, Whether It Does So Only Because Its Place Was Deadly, By Which Place It Goes, Where Its Detour Began, And What That Way Cost When It Was Chosen
-local isGoingHome, isFleeing = false, false
-local wayPoint, wayStart, wayCost
-
--- The Corners Of The Walk Home From Where The Hero Was At The Last Look, Without A Detour And By The Place It Goes By; They Are Kept, Since Asking For A Long Walk Is Dear
-local homeWalk, detourWalk
-
--- How Far Around The Well The Hero Looks For Its Goal, As A Share Of How Far Away The Well Works, And How Far Apart The Places Are That It Tries, In Game Units And In Degrees
-local goalShare, goalStep, goalAngle = 0.5, 100, 45
-
--- When The Hero Looks For Its Goal Again After It Has Found None, And After How Long It Does So, In Milliseconds, Since Every Way That Does Not Exist Is Dear
-local nextGoalSearchingTime = 0
-local goalSearchingInterval = 10000
-
--- Returns Where The Team Heals, With How Far Away That Works, As "radius", And Which Share Of All Its Health A Hero Gets There In A Second, As "rate", Or FALSE If There Is None
-function health.GetWell()
-    if well ~= nil then
-        return well
-    end
-
-    for _, building in pairs(HoN.GetUnitsInRadius(Vector3.Create(), math.huge, buildings + alive)) do
-        if building:GetTeam() == object:GetTeam() and building:IsUnitType('Well') then
-            for _, node in ipairs(HoN.GetDefinition(building:GetTypeName()).children) do
-                local state = node.name == 'aura' and HoN.GetDefinition(node.attributes.state)
-                local rate = state and tonumber(state.attributes.healthregenpercent)
-
-                if rate and rate > 0 then
-                    well = { position = building:GetPosition(), radius = tonumber(node.attributes.radius), rate = rate }
-
-                    return well
-                end
-            end
-        end
-    end
-
-    -- Not Every Map Has One, Which Nobody Knows Before The Search Is Over
-    well = false
-
-    return well
-end
-
--- Returns What It Is Worth To Go Home And To Come Back Healthy, Less What The Hero Can Take On The Lane Until Then
-local function GetWorthOfGoingHome(expected)
-    local share = math.min(1, expected / maximum)
-    local walkingSeconds = Vector3.Distance2D(hero:GetPosition(), well.position) / hero:GetMoveSpeed()
-
-    return -healthWorth * math.log(share) - health.secondWorth * (2 * walkingSeconds + (1 - share) / well.rate)
-end
-
--- Returns Where A Walk Home Ends, Since The Well Itself Can Stand On Ground Where Nobody Can Walk
-local function GetGoal(position)
-    -- No Way Leads Anywhere From A Place Where Nobody Can Walk, Which Says Nothing About The Goal
-    if well.goal ~= nil or HoN.GetGameTime() < nextGoalSearchingTime or not HoN.IsWalkable(position) then
-        return well.goal or well.position
-    end
-
-    for distance = 0, well.radius * goalShare, goalStep do
-        for angle = 0, distance > 0 and 360 - goalAngle or 0, goalAngle do
-            local place = well.position + Vector3.Create(math.cos(math.rad(angle)), math.sin(math.rad(angle))) * distance
-
-            if HoN.IsWalkable(place) and HoN.GetPathLength(place, position) then
-                well.goal = place
-
-                return place
-            end
-        end
-    end
-
-    nextGoalSearchingTime = HoN.GetGameTime() + goalSearchingInterval
-
-    return well.position
-end
-
--- Returns The Corners Of The Walk Home, By A Place If There Is One, Or Nothing If The Hero Cannot Get To That Place
--- Behind The Place, The Way Is Straight, Since The Hero Looks For A Way Again There
-local function FindWalk(position, place)
-    if place == nil then
-        local goal = GetGoal(position)
-
-        return HoN.GetPath(position, goal) or { position, goal }
-    end
-
-    local walk = HoN.GetPath(position, place)
-
-    if walk ~= nil then
-        table.insert(walk, well.position)
-    end
-
-    return walk
-end
-
--- Returns What Is Left Of A Walk, Or Nothing If The Hero Is Not On It Any More
-local function FindRest(walk, position)
-    local nearest, nearestDistance
-
-    for index = 2, #walk do
-        local last, corner = walk[index - 1], walk[index]
-        local wayX, wayY = corner.x - last.x, corner.y - last.y
-        local share = math.max(0, math.min(1, ((position.x - last.x) * wayX + (position.y - last.y) * wayY) / math.max(1, wayX ^ 2 + wayY ^ 2)))
-        local distance = math.sqrt((last.x + wayX * share - position.x) ^ 2 + (last.y + wayY * share - position.y) ^ 2)
-
-        if distance <= arrivingDistance and (nearest == nil or distance <= nearestDistance) then
-            nearest, nearestDistance = index, distance
-        elseif distance > arrivingDistance and nearest ~= nil then
-            -- A Detour Can Lead Past The Same Place Again Later
-            break
-        end
-    end
-
-    if nearest == nil then
-        return nil
-    end
-
-    local rest = { position }
-
-    for index = nearest, #walk do
-        table.insert(rest, walk[index])
-    end
-
-    return rest
-end
-
--- Returns What It Costs To Go Home On A Way, From Corner To Corner, With What The Hero Loses Until It Is Some Way Nearer To Its Home, And How Much Damage It Takes Until Then On Average; On A Detour, Whoever Chases The Hero Has More Time
-local function GetCostOfWay(way, now, distance)
-    local length, left, nextLeft = 0, distance, math.max(0, distance - 2 * detour)
-    local judged = { way[1] }
-
-    for index = 2, #way do
-        local last, corner = way[index - 1], way[index]
-        local cornerLeft = Vector3.Distance2D(corner, well.position)
-
-        length = length + Vector3.Distance2D(last, corner)
-
-        if left > nextLeft then
-            judged[index] = cornerLeft >= nextLeft and corner or last + (corner - last) * ((left - nextLeft) / (left - cornerLeft))
-            left = cornerLeft
-        end
-    end
-
-    -- What Belongs To A Place, Like The Shots Of A Tower, Is Judged On The Walk Itself, But What Grows With Time, Like The Hits Of Whoever Goes Along With The Hero, Is Compared By Straight Lines
-    -- Behind The End Of A Detour The Way Is A Straight Line, So The Walk Home Must Count As A Straight Line Too, Or Every Bend In It Would Speak For A Detour
-    if way == homeWalk then
-        length = distance
-    end
-
-    local speed = hero:GetMoveSpeed()
-    local damage, average = object.danger.GetDamageOnWay(judged, now, (length - nextLeft) / speed * 1000)
-
-    return health.secondWorth * (length - distance) / speed + health.GetCost(damage), average
-end
-
--- Returns Whether A Way Turns Away From A Direction By More Than A Hero That Is Chased Would
-local function TurnsAway(way, direction)
-    return Vector3.Dot(way, direction) < sharpestTurn * Vector3.Length(way) * Vector3.Length(direction)
-end
-
--- Returns Whether A Hero That Is Chased Must Not Go To A Place, Since It Would Run Away From Its Home, Or Back Where It Comes From; It Can Still Step Aside
-local function LeadsBack(place, position)
-    local way = place - position
-
-    return TurnsAway(way, well.position - position) or TurnsAway(way, position - wayStart)
-end
-
--- Returns Where The Hero Goes To Get Home, Which Is Around The Creeps Of The Enemy If They Stand In Its Way, And Where It Stays Once It Is There; If It Would Die On Every Way, It Takes The One With The Least Damage
-function health.GetWayHome()
-    local now, position = HoN.GetGameTime(), hero:GetPosition()
-    local distance = Vector3.Distance2D(position, well.position)
-
-    if distance < well.radius / 2 then
-        wayPoint = nil
-
-        return position
-    elseif wayPoint ~= nil and now < nextWaySearchingTime then
-        return wayPoint
-    end
-
-    nextWaySearchingTime = now + waySearchingInterval
-
-    -- A Detour Is Short, While The Way Home Can Lead Around Anything
-    if wayPoint == nil or wayPoint == well.position then
-        wayStart = position
-    end
-
-    local direction = (well.position - position) / distance
-    local isChased = object.danger.IsChased()
-    local formerPoint, formerCost, formerAverage, leastAverage, bestWalk = wayPoint, nil, nil, nil, nil
-
-    -- Two Ways Can Cost Nearly The Same, And The Hero Must Not Turn Around Between Them
-    if formerPoint ~= nil and formerPoint ~= well.position and Vector3.Distance2D(position, formerPoint) > arrivingDistance and not (isChased and LeadsBack(formerPoint, position)) then
-        detourWalk = detourWalk ~= nil and FindRest(detourWalk, position) or FindWalk(position, formerPoint)
-
-        if detourWalk ~= nil then
-            formerCost, formerAverage = GetCostOfWay(detourWalk, now, distance)
-        end
-
-        if formerCost ~= nil and formerCost < math.huge and formerCost <= wayCost then
-            return wayPoint
-        end
-    end
-
-    homeWalk = homeWalk ~= nil and FindRest(homeWalk, position) or FindWalk(position)
-    wayPoint, wayCost, leastAverage = well.position, math.huge, math.huge
-
-    if not (isChased and LeadsBack(well.position, position)) then
-        wayCost, leastAverage = GetCostOfWay(homeWalk, now, distance)
-    end
-
-    if formerPoint == well.position then
-        formerCost, formerAverage = wayCost, leastAverage
-    end
-
-    local function IsBetter(way)
-        local cost, average = GetCostOfWay(way, now, distance)
-
-        return cost < wayCost or cost == wayCost and average < leastAverage, cost, average
-    end
-
-    -- Looks For The Farthest Place In A Direction To Which The Hero Can Walk, And Takes It If The Way By It Is Better Than The Best One So Far
-    local function TryDetour(angle)
-        local cosine, sine = math.cos(math.rad(angle)), math.sin(math.rad(angle))
-        local aside = Vector3.Create(direction.x * cosine - direction.y * sine, direction.y * cosine + direction.x * sine)
-
-        for length = math.min(distance, detour), detourStep, -detourStep do
-            local place = position + aside * length
-
-            if HoN.IsWalkable(place) then
-                -- The Walk Is Only Asked For If The Straight Way Is Better Already, And Only Once In A Direction, Since Finding None Is The Dearest
-                local isWorthIt = not (isChased and LeadsBack(place, position)) and IsBetter({ position, place, well.position })
-                local walk = isWorthIt and FindWalk(position, place) or nil
-
-                if walk ~= nil then
-                    local isBetter, cost, average = IsBetter(walk)
-
-                    if isBetter then
-                        wayPoint, wayCost, leastAverage, bestWalk = place, cost, average, walk
-                    end
-                end
-
-                return
-            end
-        end
-    end
-
-    -- Nothing Is Shorter Than The Walk Home Without A Detour
-    if leastAverage > 0 then
-        for _, angle in ipairs { 45, -45, 90, -90, 135, -135 } do
-            TryDetour(angle)
-        end
-    end
-
-    if formerCost == math.huge and wayCost == math.huge and leastAverage > formerAverage * turningShare then
-        wayPoint, leastAverage = formerPoint, formerAverage
-    end
-
-    if wayPoint ~= formerPoint then
-        wayStart, detourWalk = position, bestWalk
-    end
-
-    object.journal.NoteWay(wayPoint == well.position, wayCost, leastAverage)
-
-    return wayPoint
-end
+-- The Plan To Go Home, As Long As There Is A Reason For It, The One That Is Worse For The Health Of The Hero, If There Were Two, And What They Were Made From: How Much Health The Hero Expects To Have Once Everything Has Landed And Its Items Have Worked, And How Much Of That They Still Give
+local homePlan, beatenPlan
+local expected, pending
+
+-- Whether The Hero Has Thought About Its Health In This Frame, And Whether It Was Going Home When The Journal Was Told Last
+local hasThought, wasGoingHome = false, false
 
 -- Returns Whether The Hero Is On Its Way Home Or Heals There
 function health.IsGoingHome()
-    return isGoingHome
+    local plan = object.brain.plan
+
+    return plan ~= nil and (plan.name == 'home' or plan.name == 'flee')
 end
 
--- Returns Whether It Is Best To Go Home, Or To Go On Doing So, Instead Of Using The Item That Was Chosen Or Of Waiting
-local function IsHomeBest(expected)
-    local worth = GetWorthOfGoingHome(expected)
+local function GoHome()
+    object.orders.Walk(hero, health.GetWayHome())
 
-    if choice == nil then
-        return isGoingHome or worth > 0
+    return true
+end
+
+-- Returns How Much More It Brings To Go Home Than To Stay, As The Bot Judges That, Which Compares The Two Like "deciding.lua"
+local function GetGainOfTrip(worth, seconds)
+    return worth * levels.GetJudgement('plan', 'home') - object.worth.GetSecondWorth() * levels.GetJudgement('plan', 'farming') * seconds
+end
+
+-- Returns What It Is Worth To A Hero That Expects To Have This Much Health To Have It All, And How Long The Trip Takes To The Well And Back, With The Time There, In Seconds
+-- What The Hero Can Take On The Lane In That Time Is Asked For First With The Shortest Way That There Could Be, Since Asking For The Real One Is Dear
+local function WeighTrip(left)
+    local share, speed = math.min(1, left / maximum), shared.GetUsualSpeed()
+    local worth, healingSeconds = object.worth.GetHealthWorth(1, share), (1 - share) / health.GetWell().rate
+    local seconds = 2 * shared.GetStraightDistance() / speed + healingSeconds
+
+    if health.IsGoingHome() or GetGainOfTrip(worth, seconds) > 0 then
+        seconds = 2 * shared.GetWalkingDistance() / speed + healingSeconds
     end
 
-    return worth > choice.worth + math.max(0, GetWorthOfGoingHome(expected + choice.healed))
+    return worth, seconds
 end
 
--- Decides Whether The Hero Uses An Item, Goes Home, Or Comes Back, Which Is To Be Called Once In A Frame After The Place Was Chosen, With Whether The Hero Dies Wherever It Stands On The Lane
-function health.Decide(isDeadly)
-    local now = HoN.GetGameTime()
-    local hasDecided, expected, pending = hero ~= nil, nil, nil
+-- Returns Whether It Is Better To Go Home Than To Use The Item That Was Chosen, After Which The Hero Could Still Go
+local function IsHomeBetter()
+    return GetGainOfTrip(WeighTrip(expected)) > choice.gain + math.max(0, GetGainOfTrip(WeighTrip(expected + choice.healed)))
+end
 
-    if hero == nil then
-        choice, isGoingHome = nil, false
-    elseif isDeadly and health.GetWell() then
-        isFleeing = isFleeing or not isGoingHome
-        choice, isGoingHome = nil, true
-    elseif current >= maximum * health.healthyShare then
-        choice, isGoingHome = nil, false
-    elseif now >= nextUsingTime then
+-- Returns The Plan To Go Home And To Come Back Healthy, Which Can Bring More Than Health
+local function MakeHomePlan(name, addedWorth)
+    local worth, seconds = WeighTrip(expected or remaining)
+
+    return {
+        name = name,
+        worth = worth + addedWorth,
+        duration = seconds * 1000,
+        risk = 0,
+        Act = GoHome,
+        IsOver = IsHealthy
+    }
+end
+
+-- Returns What The Hero Can Do For Its Health, Which Is To Use An Item Or To Go Home, Whichever Is Better, If It Needs Either; This Is To Be Called Once In A Frame After The Place Was Chosen, With Whether The Hero Dies Wherever It Stands On The Lane, And With Until When It Is Free
+function health.GetPlan(isDeadly, freeTime)
+    local now = HoN.GetGameTime()
+
+    hasThought = true
+
+    if not health.IsGoingHome() then
+        shared.EndTrip()
+    end
+
+    if hero ~= nil and isDeadly and health.GetWell() then
+        local plan = object.brain.plan
+
+        -- To Leave Saves The Life Of The Hero, But One That Was On Its Way Already Goes On Once Its Place Is Not Deadly Any More
+        choice, beatenPlan, expected = nil, nil, nil
+        homePlan = MakeHomePlan(plan ~= nil and plan.name == 'home' and 'home' or 'flee', object.worth.GetDeathCost())
+    elseif hero == nil or IsHealthy() then
+        choice, homePlan, beatenPlan, expected = nil, nil, nil, nil
+    elseif now >= nextWeighingTime then
+        local well = health.GetWell()
+
+        nextWeighingTime = now + weighingInterval
         pending = GetPendingHealth()
         expected = remaining + pending
-        nextUsingTime = now + usingInterval
-        isGoingHome, isFleeing = isGoingHome and not isFleeing, false
 
         -- At Home, The Well Heals The Hero For Nothing
-        choice = not (health.GetWell() and Vector3.Distance2D(hero:GetPosition(), well.position) < well.radius) and ChooseItem(now, expected) or nil
-        isGoingHome = health.GetWell() and IsHomeBest(expected)
+        choice = not (well and Vector3.Distance2D(hero:GetPosition(), well.position) < well.radius) and ChooseItem(now, expected, freeTime) or nil
 
-        if isGoingHome then
-            choice = nil
+        homePlan, beatenPlan = well and MakeHomePlan('home', 0) or nil, nil
+
+        if homePlan ~= nil and choice ~= nil then
+            if IsHomeBetter() then
+                beatenPlan, choice = MakeItemPlan(choice, now), nil
+            else
+                beatenPlan, homePlan = homePlan, nil
+            end
+
+            beatenPlan.isBeaten = true
         end
     else
-        hasDecided = false
+        hasThought = false
     end
 
-    if not isGoingHome then
-        wayPoint, homeWalk, detourWalk, isFleeing = nil, nil, nil, false
+    local chosen = hero ~= nil and (IsOnTrip() and trip or choice) or nil
+
+    -- Once The Item Has Been Used, Nothing Beats The Way Home Any More
+    if homePlan == nil and chosen == nil then
+        beatenPlan = nil
     end
 
-    if hasDecided then
-        object.journal.NoteHealth(isGoingHome, isFleeing, choice, expected, pending, GetWorthOfGoingHome)
+    return homePlan or chosen ~= nil and MakeItemPlan(chosen, now) or nil
+end
+
+-- Returns What The Hero Could Do For Its Health Instead, And Does Not Because The Other Is Better, If It Has Weighed Two Things
+function health.GetBeatenPlan()
+    return beatenPlan
+end
+
+-- Tells The Journal What The Hero Does For Its Health, Which Is To Be Called Once In A Frame After The Plan Was Chosen
+function health.TellChoice()
+    local isGoingHome = health.IsGoingHome()
+
+    if hero ~= nil and (hasThought or isGoingHome ~= wasGoingHome) then
+        wasGoingHome = isGoingHome
+        object.journal.NoteHealth(object.brain.plan, choice, expected, pending)
     end
 end
 
@@ -671,6 +515,7 @@ function health.Update()
     end
 
     current, maximum, healing = hero:GetHealth(), hero:GetMaxHealth(), hero:GetHealthRegen()
+    shared.NoteSpeed()
 
     local comingDamage, isDealtByOthers = GetComingDamage()
 

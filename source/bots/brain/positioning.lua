@@ -107,21 +107,6 @@ local function FollowMeeting(lane)
     end
 end
 
--- Returns The First Two Creeps Of The Plan, Each With Where It Is, From How Far Away The Hero Strikes, When The Swing Begins, And What The Creep Is Worth
-local function FindTargets(plan)
-    local targets = {}
-
-    for _, swing in ipairs(plan) do
-        if #targets < 2 and (targets[1] == nil or targets[1].unit ~= swing.target) then
-            local position = swing.target:GetPosition()
-
-            table.insert(targets, { unit = swing.target, x = position.x, y = position.y, reach = swing.reach, time = swing.time, worth = swing.worth })
-        end
-    end
-
-    return targets
-end
-
 -- Returns The Direction In Which The Lane Leads Home From A Place, And Notes Where The Hero Goes Back To From There
 local function GetWayBack(lane, position)
     local distance, well = map.GetLaneDistance(lane, position), health.GetWell()
@@ -225,7 +210,7 @@ end
 -- Returns What The Hero Can Take From A Place, Less What It Costs To Be Away From The Creeps
 local function GetGain(targets, x, y, reach, candidate, arrivalTime)
     local missing = max(0, sqrt((candidate.x - x) ^ 2 + (candidate.y - y) ^ 2) - reach)
-    local gain = (candidate.isKept and positioning.movingWorth or 0) - health.secondWorth * missing / heroSpeed / 1000
+    local gain = (candidate.isKept and positioning.movingWorth or 0) - object.worth.GetSecondWorth() * missing / heroSpeed / 1000
 
     for _, target in ipairs(targets) do
         local walking = max(0, sqrt((candidate.x - target.x) ^ 2 + (candidate.y - target.y) ^ 2) - target.reach) / heroSpeed
@@ -301,8 +286,9 @@ local function Misjudge()
     return Vector3.Create(x, y)
 end
 
--- Returns Where The Hero Stands Until Its Next Swing, Or Nothing If It Does Not Matter Or No Place Is Any Good
-function positioning.GetPlace()
+-- Returns Where The Hero Stands Until Its Plan Needs It Somewhere Else, Or Nothing If It Does Not Matter Or No Place Is Any Good
+-- The "targets" Of The Plan Are One Or Two Units That The Hero Wants To Reach, In Their Order, Each With Where It Is, As "x" And "y", From How Far Away The Hero Reaches It, As "reach", When That Has To Be, As "time", And What It Brings, As "worth"; Without Any, The Hero Goes To Where The Creeps Meet
+function positioning.GetPlace(targets)
     local lane, time = object.brain.lane, HoN.GetGameTime()
 
     FollowMeeting(lane)
@@ -314,7 +300,6 @@ function positioning.GetPlace()
 
     nextWeighingTime = time + weighingInterval
 
-    local targets = FindTargets(object.brain.plan)
     local goal = targets[1] or focus
 
     if goal == nil then

@@ -1,6 +1,6 @@
 WARNING: The Log Of The Bots Has Pictures At 1:18 That This Tool Cannot Read, So They Are Left Out
 0:20  Glacius (Legion) moves to another place, which brings 20 gold. [It has 600 of 600 health]
-0:50  Glacius (Legion) writes a line that this tool cannot read: health home expected:200 worth:xyz health:200/600
+0:50  Glacius (Legion) writes a line that this tool cannot read: health home expected:xyz health:200/600
 0:52  Glacius (Legion) writes a line that this tool cannot read: hindered stunned held:soon
 0:55  Glacius (Legion) writes a line that this tool cannot read: mistake creep#1 of:Creep_HellbourneMelee at:1000,1000 worth:107 plan:take hit:none late:soon
 0:56  Glacius (Legion) loses the Hellbourne melee creep, which was worth 107 gold to it. It had not begun its swing yet, and its own hit would have landed 0.30 seconds later.

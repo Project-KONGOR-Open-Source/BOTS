@@ -215,7 +215,11 @@ function checks.Creep_Is_Worth_A_Hit_From_A_Tower_But_Not_Death()
     local tower, direction = GetEnemyTower()
     local start = tower:GetPosition() + direction * 1000
 
-    Replace(object.health, 'IsGoingHome', function() return false end)
+    -- The Hero Never Goes Home, As On A Map Where Nothing Heals It
+    Replace(object.health, 'GetWell', function() return false end)
+
+    -- The Gold Of A Creep Alone Is Not Worth A Hit Of A Tower
+    Replace(object.farming.shared, 'GetWorth', function() return 105 end)
 
     -- The Hero Reaches The Creep Only From Under The Tower, Which Has Nobody Else To Attack; A Hit Of The Tower Leaves The Hero Some Health In The First Case, And None In The Second One
     for _, case in ipairs { { health = 1, isTaken = true }, { health = 0.1, isTaken = false } } do
@@ -845,6 +849,9 @@ function checks.Walks_To_The_Next_Creep_Before_It_Needs_The_Hit()
     -- An Own Creep Can Be Attacked Only With Less Than Half Of Its Health, However Strong The Hero Is
     local startingHealth = math.min(damage * 5, creep:GetMaxHealth() * 0.45)
 
+    -- No Enemy Hero Is There Who Would Lose Anything By The Deny
+    Replace(object.farming.shared, 'GetWorth', function() return 60 end)
+
     -- The Creep Can Be Taken Only After Some Time, And Only For A Moment
     ReplaceHealth { [creep] = function(time) return time < weakTime and startingHealth or time < weakTime + 600 and damage * 0.8 or 0 end }
 
@@ -853,7 +860,7 @@ function checks.Walks_To_The_Next_Creep_Before_It_Needs_The_Hit()
     LowerHealth(creep, creepID, damage * 0.8)
 
     WaitFor('the swing', 10, function()
-        local swing = object.brain.plan[1]
+        local swing = object.farming.GetSwings()[1]
 
         -- The Hero Does Not Walk On When It Is As Near To Its Place As This, Which Can Leave It A Little Out Of Reach
         if arrivalTime == nil and swing ~= nil and Vector3.Distance2D(hero:GetPosition(), creep:GetPosition()) <= swing.reach + object.positioning.tolerance then
@@ -972,6 +979,66 @@ function checks.Does_Not_Run_After_A_Meeting_That_Jumps()
     -- Once It Stays Somewhere Else, The Hero Follows
     meeting = function() return second end
     WaitFor('the hero to follow', 15, function() return Vector3.Distance2D(hero:GetPosition(), second) < 900 end)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Hero_Walks_To_A_New_Place_At_Once()
+    local hero = PutHero(object, arena, function() return arena end)
+    local place, orderCount = arena + east * 800, 0
+    local Give = object.orders.Give
+
+    Replace(object.positioning, 'GetPlace', function() return place end)
+    Replace(object.orders, 'Give', function(...)
+        orderCount = orderCount + 1
+
+        return Give(...)
+    end)
+
+    local function IsWalkingThere()
+        local behaviour = hero:GetBehavior()
+
+        return behaviour ~= nil and behaviour:GetType() == 'Move' and Vector3.Distance2D(behaviour:GetGoalPosition(), place) <= object.positioning.tolerance
+    end
+
+    WaitFor('the hero to walk', 5, IsWalkingThere)
+
+    for _, direction in ipairs { north, -north, -east, north } do
+        place, orderCount = arena + direction * 800, 0
+
+        for _ = 1, 4 do
+            coroutine.yield()
+        end
+
+        Expect('whether the hero walks to the new place', IsWalkingThere(), true)
+        Expect('how many orders that has taken', orderCount, 1)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Walk_That_Comes_To_Nothing_Is_Not_Ordered_In_Every_Frame()
+    local hero, heroID = PutHero(object, arena, function() return arena end), GetHeroID(object)
+    local place = arena + east * 800
+    local Give, orderCount = object.orders.Give, 0
+
+    Replace(object.positioning, 'GetPlace', function() return place end)
+    Replace(object.orders, 'Give', function(...)
+        orderCount = orderCount + 1
+
+        return Give(...)
+    end)
+    WaitFor('the hero to walk', 5, function() return hero:GetBehavior() ~= nil and hero:GetBehavior():GetType() == 'Move' end)
+
+    orderCount = 0
+
+    -- Something That The Bot Knows Nothing Of Stops The Hero Again And Again
+    for _ = 1, 40 do
+        Testing.OrderHold(heroID)
+        coroutine.yield()
+    end
+
+    if orderCount < 1 or orderCount > 5 then
+        error('the hero was told to walk ' .. orderCount .. ' times')
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

@@ -11,9 +11,9 @@ Import-Module (Join-Path $PSScriptRoot 'Match-Logs.psm1') -Scope Local -Force
 # The Limits By Which Mistakes Are Judged
 # ---------------------------------------------------------------------------
 
-# Which Creeps Count As Lost Is Not Decided Here, But By The Brain, With The Limits In "journal.lua"
+# Which Creeps Count As Lost Is Not Decided Here, But By The Brain, With The Limits In "journal_losses.lua"
 
-# Only These Seconds Before A Death Or A Lost Creep Count As What Led To It; The Brain Has The Same Limit In "journal.lua", Where It Keeps Pictures Of As Many Seconds
+# Only These Seconds Before A Death Or A Lost Creep Count As What Led To It; The Brain Has The Same Limit In "journal_pictures.lua", Where It Keeps Pictures Of As Many Seconds
 $lastSeconds = 10
 
 # A Line Tells Of A Death No Longer Before It Than This, In Milliseconds, And Of A Creep That Died No Farther From The Place That It Names Than This, In Game Units
@@ -57,6 +57,7 @@ $obstacleReasons = @{
     late        = @{ Sentence = 'It had given this one up, because it expected the creep to be dead before its own hit could land.'; Cause = 'after the bot had seen that its own hit would come too late' }
     strong      = @{ Sentence = 'It had given this one up, because it no longer expected the creep to get weak enough soon.'; Cause = 'after the bot had seen that the creep would not get weak enough soon' }
     danger      = @{ Sentence = 'It had given this one up, because the creep would have cost more than it brings.'; Cause = 'after the bot had found that the creep cost more than it brought' }
+    worthless   = @{ Sentence = 'It had given this one up, because no enemy hero would have lost anything by a deny any more.'; Cause = 'after the bot had seen that no enemy hero would lose anything by a deny' }
     unsure      = @{ Sentence = 'It had given this one up, because a hit would have taken the creep too seldom to be worth what it costs.'; Cause = 'after the bot had found its own hit too unlikely to take the creep' }
     other       = @{ Sentence = 'It had given this one up, to hit another creep instead.'; Cause = 'after the bot had given the creep up for another one' }
     stunned     = @{ Sentence = 'It had given this one up, because it was stunned.'; Cause = 'after the bot had been stunned' }
@@ -76,6 +77,14 @@ $retreatReasons = @{
     unknown = 'after the bot had decided to go home, while it was hindered by something that this tool does not know: "{0}"'
     late    = 'after the bot had decided too late to go home'
     caught  = 'after the bot had decided to go home, but before it got there'
+}
+
+# What The Hero Does By Each Plan, As A Part Of A Sentence
+$planPhrases = @{
+    farming = 'to take the creeps on its lane'
+    home    = 'to go home and to come back healthy'
+    flee    = 'to run home for its life'
+    item    = 'to use an item for its health'
 }
 
 # What A Bot Meant To Do With The Creeps When It Lost One
@@ -104,7 +113,7 @@ $teammateHeading = 'Creeps That A Teammate Took Instead'
 # Choices: All That The Hero Can Choose, Without What Stands Behind A "#"; A Death After Any Other Choice Is Blamed On That Choice By Its Name, Since "Blame" Does Not Know It; Without This, "Blame" Is Asked About Every Choice
 # Blame: Returns What A Death Is Blamed On When This Was The Last Decision Since The Hero's Death Before It, As A Part Of A Sentence About Many Deaths, Or Nothing; It Can Be Asked Long After The Decision, So One That Can Be Over By Then, Such As A Fight, Has To Compare Its Own Time With "$Time", When The Hero Died
 # BlameRank: Which Blame Counts If Several Speak, The Lowest First, And Those Without This Last
-# Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"; Only The Brain Can Write That Word, In "GetIntention" And "FollowPlan" In "journal.lua"
+# Instead: What The Bot Did Instead Of Taking A Creep That It Has Lost: The Word For It In The Fields "plan" And "dropped", What The Bot Meant To Do, And The Reason For The Loss As In "$lossReasons"; Only The Brain Can Write That Word, In "GetIntention" And "FollowPlan" In "journal_losses.lua"
 # Heading: Under Which Heading A Summary Counts A Kind Of Mistake
 # Counted: Returns What A Summary Counts About Such A Mistake, Or Nothing If It Went Well After All: Its "Heading", If That Is Another One Than The Entry Has, Its "Cause", As A Part Of A Sentence About Many, How Often It Happened, As "Number", If The Line Tells Of More Than One, How Much Too "Late" The Hit Of The Bot Would Have Landed, If It Was About One, And The "Details" That Stand Below The Cause, By Their Names, Each As A Text, Or As Whether It Was So
 # Scene: "Told" If A Scene Tells The Decision That Held Then, By "Holds", "Compared" If It Does So Only When The Picture Has The Same, And "Restored" If The Scene Puts It Back Without A Word; The Last Two Need More In "Get-Scene", Which Compares Only The Plan For The Creeps, And Puts Back Only The Level, The Lane, And The Items
@@ -125,6 +134,13 @@ $subjects = [ordered] @{
         Blame     = { param($Decision) $Decision.Choice -in 'back', 'nowhere' ? 'while the bot kept away from danger' : $null }
         BlameRank = 3
         Scene     = 'Told'
+    }
+
+    plan     = @{
+        Tell  = { param($Decision) Get-PlanSentence -Decision $Decision }
+        # What A Plan Brings Changes All The Time, But Which One Has The Hero Holds Until The Next Line
+        Holds = { param($Decision, $Time) $Decision.Time -ge $Time - $reasonLifetime }
+        Scene = 'Told'
     }
 
     health   = @{
@@ -350,12 +366,13 @@ function Get-RefusalSentence {
         $phrase = Get-CreepPhrase -Match $Match -Creep $creep
 
         switch ($creep.Obstacle) {
-            'flying' { "its shot at $phrase is in the air already" }
-            'danger' { "$phrase costs more than it brings" }
-            'late'   { "$phrase will be dead before its own hit can land" }
-            'strong' { "$phrase does not get weak enough to be taken soon" }
-            'unsure' { "its hit would take $phrase too seldom to be worth what it costs" }
-            default  { "$phrase has something against it that this tool does not know (""$_"")" }
+            'flying'    { "its shot at $phrase is in the air already" }
+            'worthless' { "no enemy hero would lose anything by a deny of $phrase" }
+            'danger'    { "$phrase costs more than it brings" }
+            'late'      { "$phrase will be dead before its own hit can land" }
+            'strong'    { "$phrase does not get weak enough to be taken soon" }
+            'unsure'    { "its hit would take $phrase too seldom to be worth what it costs" }
+            default     { "$phrase has something against it that this tool does not know (""$_"")" }
         }
     })
 
@@ -469,12 +486,49 @@ function Get-PlaceSentence {
     }
 }
 
+# Returns What The Hero Does By A Plan, As A Part Of A Sentence
+function Get-PlanName {
+    param([string] $Name)
+
+    return $planPhrases[$Name] ?? "to follow its plan ""$Name"""
+}
+
+# Returns A Plan As A Sentence Names It, With What It Brings In How Much Time, And How Wrong The Bot Is About That, If It Is
+function Get-PlanPhrase {
+    param([object] $Plan)
+
+    $mistake = ConvertTo-Number $Plan.Error
+    $notes = @(
+        "$(Format-Worth (ConvertTo-Number $Plan.Worth)) in $(Format-Seconds (ConvertTo-Number $Plan.Duration))"
+        $mistake -ne 0 ? "which it takes for $([Math]::Abs($mistake)) percent too $($mistake -gt 0 ? 'much' : 'little')" : $null
+        $Plan.Cost ? "at a cost of $(Format-Worth (ConvertTo-Number $Plan.Cost))" : $null
+        (ConvertTo-Number $Plan.Risk) -gt 0 ? "with a risk of $($Plan.Risk) percent to die" : $null
+        $Plan.State -eq 'beaten' ? 'but not the best for its health' : $null
+    ) | Where-Object { $_ }
+
+    return "$(Get-PlanName -Name $Plan.Name) ($($notes -join ', '))"
+}
+
+# Returns What A Decision Between The Plans Says
+function Get-PlanSentence {
+    param([object] $Decision)
+
+    $chosen, $others = @(Get-Rows -Text $Decision.Text -Name 'plans').Where({ $_.Name -eq $Decision.Choice }, 'Split')
+
+    if ($Decision.Choice -eq 'none') {
+        return "finds nothing worth doing$($others ? ", neither $(Join-Words -Words @($others | ForEach-Object { Get-PlanPhrase -Plan $_ }) -Last 'nor')" : '')."
+    }
+
+    $death = Get-Field -Text $Decision.Text -Name 'death'
+    $choice = $chosen ? (Get-PlanPhrase -Plan $chosen[0]) : (Get-PlanName -Name $Decision.Choice)
+
+    return "decides $choice$($others ? ", and not $(Join-Words -Words @($others | ForEach-Object { Get-PlanPhrase -Plan $_ }) -Last 'or')" : '').$($death ? " Its death would cost it $(Format-Worth (ConvertTo-Number $death))." : '')"
+}
+
 # Returns What A Decision About The Health Of The Hero Says
 function Get-HealthSentence {
     param([object] $Decision)
 
-    $worth = Get-Field -Text $Decision.Text -Name 'worth'
-    $worth = $worth ? (ConvertTo-Number $worth) : $null
     $expected = Get-Field -Text $Decision.Text -Name 'expected'
     $item = Get-Row -Text $Decision.Text -Name 'item'
 
@@ -488,14 +542,14 @@ function Get-HealthSentence {
         $coming -gt 1 ? "$coming damage by shots in the air is taken off" : $null
         $pending ? "$($isFull ? 'up to ' : '')$pending of it is still to come from what it has used" : $null
     ) | Where-Object { $_ }
-    $expectation = "$($isFull ? 'all of its' : $expected) health$($notes ? " ($(Join-Words -Words $notes))" : '')"
+    $expectation = $expected ? " It expects to have $($isFull ? 'all of its' : $expected) health$($notes ? " ($(Join-Words -Words $notes))" : '')." : ''
 
     switch -Regex ($Decision.Choice) {
         '^healthy$' { return 'has nearly all of its health, and thinks neither of an item nor of the way home.' }
-        '^stay$'    { return "does not go home$($null -ne $worth ? ", because the trip would cost it $(Format-Worth ([Math]::Max(0, -$worth))) more than the health that it would get there is worth. It expects to have $expectation" : '')." }
-        '^home$'    { return "wants to go home, because that is worth $(Format-Worth $worth) more than to stay with $expectation." }
+        '^stay$'    { return "does not go home.$expectation" }
+        '^home$'    { return "wants to go home.$expectation" }
         '^flee$'    { return 'wants to run home, because it expects to die at every place that it has looked at.' }
-        '^use#(.*)' { return "wants to use its $(Split-Name $Matches[1]), which gives back $($item.Healed) health and is worth $(Format-Worth (ConvertTo-Number $item.Worth)): it expects to have $expectation." }
+        '^use#(.*)' { return "wants to use its $(Split-Name $Matches[1]), which gives back $($item.Healed) health and is worth $(Format-Worth (ConvertTo-Number $item.Worth)).$expectation" }
         default     { return "decides ""$($Decision.Choice)"" about its health." }
     }
 }
