@@ -766,6 +766,36 @@ function checks.Walk_To_A_Tree_Costs_Only_Time()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Way_Home_Is_Beaten_Only_As_Long_As_The_Item_Is_There()
+    local hero, heroID = PutHero(arena, { 'Item_HealthPotion' })
+    local Choose = object.deciding.Choose
+    local beatenCount, aloneCount = 0, 0
+
+    Replace(object.deciding, 'Choose', function(plans)
+        local isBeaten, isBetterThere = false, false
+
+        for _, plan in ipairs(plans) do
+            isBeaten = isBeaten or plan.isBeaten == true
+            isBetterThere = isBetterThere or plan.module == 'health' and not plan.isBeaten
+        end
+
+        beatenCount, aloneCount = beatenCount + (isBeaten and 1 or 0), aloneCount + (isBeaten and not isBetterThere and 1 or 0)
+
+        return Choose(plans)
+    end)
+
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.1)
+    WaitFor('the hero to drink', 5, function() return hero:HasState('State_HealthPotion') end)
+
+    for _ = 1, 10 do
+        coroutine.yield()
+    end
+
+    Expect('whether the way home was beaten at all', beatenCount > 0, true)
+    Expect('in how many frames it was beaten by nothing', aloneCount, 0)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Way_Home_Ends_With_The_Trip()
     local well = GetWell():GetPosition()
 

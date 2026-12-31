@@ -460,6 +460,11 @@ function health.GetPlan(isDeadly, freeTime)
 
     local chosen = hero ~= nil and (IsOnTrip() and trip or choice) or nil
 
+    -- Once The Item Has Been Used, Nothing Beats The Way Home Any More
+    if homePlan == nil and chosen == nil then
+        beatenPlan = nil
+    end
+
     return homePlan or chosen ~= nil and MakeItemPlan(chosen, now) or nil
 end
 
