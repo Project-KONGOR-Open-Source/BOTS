@@ -389,7 +389,7 @@ local function WeighTrip(left)
     local worth, healingSeconds = object.worth.GetHealthWorth(1, share), (1 - share) / health.GetWell().rate
     local seconds = 2 * shared.GetStraightDistance() / speed + healingSeconds
 
-    if worth > object.worth.GetSecondWorth() * seconds then
+    if health.IsGoingHome() or GetGainOfTrip(worth, seconds) > 0 then
         seconds = 2 * shared.GetWalkingDistance() / speed + healingSeconds
     end
 

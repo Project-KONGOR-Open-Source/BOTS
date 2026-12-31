@@ -694,6 +694,45 @@ function checks.Slowed_Hero_Goes_On_Home()
     Expect('whether the slow is over', hero:GetMoveSpeed() > speed * 0.9, true)
 end
 
+-- A Hero That Knows The Real Way Has A Good Reason To Stay, However Much Its Level Errs
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Easy_Knows_The_Real_Way_Home_Before_It_Goes()
+    local well = GetWell():GetPosition()
+    local place = object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', well) + 5000)
+    local hero, heroID = PutHero(place, {})
+
+    Replace(object.brain, 'Act', function() end)
+    Replace(object.brain, 'TakeLevel', function() object.levels.Set(1) end)
+    Replace(object.health.shared, 'GetWalkingDistance', function() return object.health.shared.GetStraightDistance() + 20000 end)
+    object:Order(hero, 'Hold')
+
+    -- With This Share Of Its Health, A Straight Way Would Bring Nearly As Much As The Hero Gets On Its Lane Meanwhile
+    local share = 1
+
+    repeat
+        share = share - 0.01
+
+        local seconds = 2 * object.health.shared.GetStraightDistance() / hero:GetMoveSpeed() + (1 - share) / object.health.GetWell().rate
+    until object.worth.GetHealthWorth(1, share) > 0.9 * object.worth.GetSecondWorth() * seconds
+
+    for _ = 1, 40 do
+        Testing.Refresh(heroID)
+
+        -- The Bot Has To See That The Hero Is Healthy, Or It Goes By What It Has Weighed Before
+        for _ = 1, 2 do
+            coroutine.yield()
+        end
+
+        object.levels.Forget('plan', 'farming')
+        LowerHealth(hero, heroID, hero:GetMaxHealth() * share)
+
+        for _ = 1, 8 do
+            coroutine.yield()
+            Expect('whether the hero goes home by a way that leads around much', object.health.IsGoingHome(), false)
+        end
+    end
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Walk_To_A_Tree_Costs_Only_Time()
     local tree = GrowTreesAndFindNearest(arena)
