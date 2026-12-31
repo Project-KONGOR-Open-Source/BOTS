@@ -4,7 +4,7 @@
 --   "worth": What It Brings, Which A Level Can Misjudge, Less All That It Costs Except For The Time, The Risk, And The "cost"
 --   "cost": What It Surely Costs Beside That If Its Module Knows This Exactly, As The Price Of An Item, Which No Level Misjudges
 --   "duration": How Long It Keeps The Hero From Everything Else, With The Way There And Back, In Milliseconds
---   "risk": How Likely The Hero Is To Die Of It, From 0 To 1; What The Hero Surely Loses Belongs Into The Worth
+--   "risk": How Likely The Hero Is To Die Of It, From 0 To 1; What The Hero Surely Loses Belongs Into The Worth Or The "cost"
 --   "Act": Gives The Orders, And Returns Whether The Hero Is Busy With Them, Without Which It Walks To Its Place
 --   "IsOver": Returns Whether The Plan Has Reached Its End, After Which It Does Not Count For More Any Longer Because The Hero Has Begun With It
 --   "isIdle": Whether The Hero Would Lose Nothing By Leaving It At This Moment, As Between Two Swings, So That The Plan Counts For No More Than Others Although The Hero Has Begun With It
@@ -32,7 +32,7 @@ local shortestDuration = object.attack.stepLength
 local running
 local offered = {}
 
--- Returns What A Plan Brings In A Second As The Bot Judges It, Which Is Nothing If It Costs More Than It Brings, Since No Error Speaks For Such A Plan
+-- Returns What A Plan Brings In A Second As The Bot Judges It, Which Is Nothing If Its Risk Outweighs Its Worth, Since No Error Speaks For Such A Plan, Or If Its "cost" Is More Than What The Bot Takes The Rest For
 local function GetRate(plan)
     local worth = plan.worth - (plan.risk > 0 and plan.risk * object.worth.GetDeathCost() or 0)
 
