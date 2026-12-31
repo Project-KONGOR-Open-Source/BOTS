@@ -512,7 +512,7 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
 function checks.First_List_Leaves_Out_What_The_Team_Sees()
-    local rune = HoN.GetRuneSpots()[1]
+    local rune, GetNeutralCamps = HoN.GetRuneSpots()[1], HoN.GetNeutralCamps
 
     -- Returns How Many Places There Are In The First List Of A Brain That Knows Nothing Yet
     local function CountFirstSpots()
@@ -537,6 +537,10 @@ function checks.First_List_Leaves_Out_What_The_Team_Sees()
 
     SpawnCreep(object:GetTeam(), 'Melee', rune.position)
     Expect('how many places are worth a ward for a rune that a creep sees', CountFirstSpots(), 0)
+
+    -- The Brains That Were Read Meanwhile Know A Map Without Camps, And Would Go By That After The Check As Well
+    HoN.GetNeutralCamps = GetNeutralCamps
+    ReloadScripts()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5 bots2:BrainGlaciusBot@5
