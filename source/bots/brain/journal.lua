@@ -378,15 +378,25 @@ function journal.NotePlace(best, places, ...)
     journal.Note('place', best == nil and 'nowhere' or tempting ~= nil and 'back' or 'best', DescribePlaces, best, tempting, ...)
 end
 
--- Returns The Plans Between Which The Bot Has Chosen, The Chosen One First, Each With What It Brings, How Long It Takes, How Likely The Hero Is To Die Of It In Percent, By How Many Percent The Bot Takes Its Worth For Too High, And Whether The Hero Had Begun It; And What The Death Of The Hero Would Cost, If It Could Die
+-- Returns The Plans Between Which The Bot Has Chosen, The Chosen One First, Each With What It Brings, How Long It Takes, How Likely The Hero Is To Die Of It In Percent, By How Many Percent The Bot Takes Its Worth For Too High, Whether The Hero Had Begun It Or Its Module Had Something Better, And What It Costs Beside Its Worth, If That Is Anything; And What The Death Of The Hero Would Cost, If It Could Die
 local function DescribeChoice(chosen, plans, kept)
     local parts, isDangerous = {}, false
 
     for _, plan in ipairs(plans) do
         local _, _, judgementError = object.levels.GetErrors('plan', plan.name)
 
+        local values = { plan.name, Round(plan.worth), Round(plan.duration), Round(plan.risk * 100), Round((judgementError or 0) * 100) }
+        local state, cost = plan == kept and 'kept' or plan.isBeaten and 'beaten' or nil, Round(plan.cost or 0)
+
+        if cost ~= '0' then
+            insert(values, state or '')
+            insert(values, cost)
+        elseif state ~= nil then
+            insert(values, state)
+        end
+
         isDangerous = isDangerous or plan.risk > 0
-        insert(parts, plan == chosen and 1 or #parts + 1, concat({ plan.name, Round(plan.worth), Round(plan.duration), Round(plan.risk * 100), Round((judgementError or 0) * 100), plan == kept and 'kept' or nil }, ','))
+        insert(parts, plan == chosen and 1 or #parts + 1, concat(values, ','))
     end
 
     return parts[1] == nil and '' or 'plans:' .. concat(parts, ';') .. (isDangerous and ' death:' .. Round(object.worth.GetDeathCost()) or '')

@@ -11,6 +11,8 @@
 1:09  Glacius (Legion) decides to go home and to come back healthy (400 gold in 40.0 seconds, which it takes for 8 percent too much, with a risk of 5 percent to die), and not to take the creeps on its lane (40 gold in 5.0 seconds). Its death would cost it 450 gold. [It has 590 of 600 health]
 1:09  Glacius (Legion) finds nothing worth doing, neither to run home for its life (-10 gold in 40.0 seconds) nor to use an item for its health (nothing in 0.3 seconds). [It has 590 of 600 health]
 1:09  Glacius (Legion) decides to use an item for its health (30 gold in 0.3 seconds). [It has 590 of 600 health]
+1:09  Glacius (Legion) decides to use an item for its health (60 gold in 0.3 seconds, which it takes for 20 percent too little, at a cost of 12 gold), and not to take the creeps on its lane (8 gold in 1.0 seconds) or to go home and to come back healthy (250 gold in 90.0 seconds, which it takes for 10 percent too much, but not the best for its health). [It has 590 of 600 health]
+1:09  Glacius (Legion) decides to go home and to come back healthy (500 gold in 50.0 seconds), and not to use an item for its health (45 gold in 0.3 seconds, at a cost of 30 gold, but not the best for its health). [It has 590 of 600 health]
 1:09  Glacius (Legion) finds nothing worth doing.
 1:10  Glacius (Legion) takes no creep, because its hit would take the Hellbourne ranged creep with 90 health (worth 86 gold, at the cost of health that is worth up to 60 gold) too seldom to be worth what it costs. [It has 590 of 600 health]
 1:10  Glacius (Legion) takes no creep, because no enemy hero would lose anything by a deny of the Legion melee creep with 90 health (worth nothing). [It has 590 of 600 health]

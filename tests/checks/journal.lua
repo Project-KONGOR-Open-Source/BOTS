@@ -352,6 +352,16 @@ function checks.Choice_Between_Plans_Is_Told_With_All_Of_Them()
     Expect('what is told of the death of the hero', GetValue(texts[count - 1], 'death'), tostring(math.floor(object.worth.GetDeathCost() + 0.5)))
     Expect('the choice of the only one', texts[count - 2]:match('^plan (%a+)'), 'farming')
     Expect('what is told of it', GetValue(texts[count - 2], 'plans'), 'farming,40,5000,0,' .. percentage)
+
+    -- The Error Of Level Five Is Always The Same
+    local home, item = MakePlan('home', 250, 90000, 0), MakePlan('item', 60, 0, 0)
+
+    home.isBeaten, item.cost = true, 12
+    object.levels.Set(5)
+    object.journal.EndDecisions()
+    object.deciding.Choose({ home, item })
+    texts = Read('plan')
+    Expect('what is told of a plan with a cost, and of one that it has beaten', GetValue(texts[#texts], 'plans'), 'item,60,0,0,0,,12;home,250,90000,0,0,beaten')
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5

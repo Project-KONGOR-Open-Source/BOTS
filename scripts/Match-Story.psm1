@@ -501,7 +501,9 @@ function Get-PlanPhrase {
     $notes = @(
         "$(Format-Worth (ConvertTo-Number $Plan.Worth)) in $(Format-Seconds (ConvertTo-Number $Plan.Duration))"
         $mistake -ne 0 ? "which it takes for $([Math]::Abs($mistake)) percent too $($mistake -gt 0 ? 'much' : 'little')" : $null
+        $Plan.Cost ? "at a cost of $(Format-Worth (ConvertTo-Number $Plan.Cost))" : $null
         (ConvertTo-Number $Plan.Risk) -gt 0 ? "with a risk of $($Plan.Risk) percent to die" : $null
+        $Plan.State -eq 'beaten' ? 'but not the best for its health' : $null
     ) | Where-Object { $_ }
 
     return "$(Get-PlanName -Name $Plan.Name) ($($notes -join ', '))"

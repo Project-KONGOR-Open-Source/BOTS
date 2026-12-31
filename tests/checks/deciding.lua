@@ -131,6 +131,53 @@ function checks.Easy_Takes_The_Second_Best_Sometimes_And_The_Worst_Never()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.What_A_Plan_Surely_Costs_Is_Not_Misjudged()
+    TakeOver(5)
+    Expect('the plan of two when the one that brings more costs too much', Choose(MakePlan('cheap', 100), MakePlan('dear', 200, { cost = 101 })), 'cheap')
+    Choose()
+    Expect('the plan of two when it costs less', Choose(MakePlan('cheap', 100), MakePlan('dear', 200, { cost = 99 })), 'dear')
+
+    -- Easy Takes What A Plan Brings For Too High Or Too Low, And Sees What It Costs
+    local count = 0
+
+    TakeOver(1)
+
+    for _ = 1, 200 do
+        Choose()
+        count = count + (Choose(MakePlan('even', 100, { cost = 100 })) == 'even' and 1 or 0)
+    end
+
+    if count < 60 or count > 140 then
+        error('of 200 times, Easy takes a plan that costs as much as it brings ' .. count .. ' times')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Beaten_Plan_Is_Not_Chosen_And_Keeps_Its_Error()
+    local function GetError()
+        local _, _, judgementError = object.levels.GetErrors('plan', 'beaten')
+
+        return judgementError
+    end
+
+    TakeOver(1)
+    object.levels.GetJudgement('plan', 'beaten')
+
+    local first = GetError()
+
+    for frame = 1, 5 do
+        Expect('the plan in frame ' .. frame, Choose(MakePlan('best', 100), MakePlan('beaten', 1000, { isBeaten = true })), 'best')
+        Expect('the error of the beaten one in frame ' .. frame, GetError(), first)
+    end
+
+    Expect('the plan without the beaten one', Choose(MakePlan('best', 100)), 'best')
+    Expect('the error of the beaten one once it is not offered any more', GetError(), nil)
+    Expect('the plan when there is only a beaten one', Choose(MakePlan('beaten', 1000, { isBeaten = true })), 'none')
+    Choose(MakePlan('beaten', 1000))
+    Expect('the plan when the running one is beaten', Choose(MakePlan('best', 100), MakePlan('beaten', 1000, { isBeaten = true })), 'best')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Dead_Hero_Decides_Nothing()
     TakeOver(5)
 

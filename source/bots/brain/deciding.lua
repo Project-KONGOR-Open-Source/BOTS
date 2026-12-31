@@ -1,7 +1,8 @@
 -- Which Of All Plans Gets The Hero: Each Module Offers What It Would Do With It, And The Plan That Brings The Most In Its Time Wins, In The One Currency Of "worth.lua"
 -- A Plan Is A Table That Its Module Offers Anew In Every Frame As Long As It Makes Any Sense, With These Fields:
 --   "name": Which Plan It Is, As A Single Word, By Which The Bot Knows It Again In The Next Frame
---   "worth": What It Brings, Less All That It Costs Except For The Time And The Risk
+--   "worth": What It Brings, Which A Level Can Misjudge, Less All That It Costs Except For The Time, The Risk, And The "cost"
+--   "cost": What It Surely Costs Beside That If Its Module Knows This Exactly, As The Price Of An Item, Which No Level Misjudges
 --   "duration": How Long It Keeps The Hero From Everything Else, With The Way There And Back, In Milliseconds
 --   "risk": How Likely The Hero Is To Die Of It, From 0 To 1; What The Hero Surely Loses Belongs Into The Worth
 --   "Act": Gives The Orders, And Returns Whether The Hero Is Busy With Them, Without Which It Walks To Its Place
@@ -9,6 +10,7 @@
 --   "isIdle": Whether The Hero Would Lose Nothing By Leaving It At This Moment, As Between Two Swings, So That The Plan Counts For No More Than Others Although The Hero Has Begun With It
 --   "targets": Where The Hero Has To Be For It And When, As "positioning.lua" Takes It, If That Matters
 --   "nextTime": Until When The Hero Is Free For Something Short, If It Is
+--   "isBeaten": Whether Its Module Has Something Better To Offer, With Which This One Cannot Be Compared By Its Time Alone, So That It Is Not Chosen, But Keeps Its Error, And The Journal Tells It
 --   "canWait": Whether Nothing Is Lost If The Plan Comes Later, As With A Potion, So That It Only Fills The Time Until The "nextTime" Of The Best Plan, And Never Takes The Place Of That
 
 local object = getfenv(0).object
@@ -34,7 +36,11 @@ local offered = {}
 local function GetRate(plan)
     local worth = plan.worth - (plan.risk > 0 and plan.risk * object.worth.GetDeathCost() or 0)
 
-    return worth > 0 and worth * levels.GetJudgement('plan', plan.name) * 1000 / max(shortestDuration, plan.duration) or 0
+    if worth <= 0 or plan.isBeaten then
+        return 0
+    end
+
+    return max(0, worth * levels.GetJudgement('plan', plan.name) - (plan.cost or 0)) * 1000 / max(shortestDuration, plan.duration)
 end
 
 -- Returns The Plan That The Hero Has Begun As Its Module Offers It Now, Or The First One If It Has Begun None Of These
@@ -60,7 +66,7 @@ local function TakeIn(plans)
 
     local kept = running ~= nil and offered[running] or nil
 
-    if kept ~= nil and kept.IsOver() then
+    if kept ~= nil and (kept.isBeaten or kept.IsOver()) then
         kept = nil
     end
 
