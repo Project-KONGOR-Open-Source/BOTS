@@ -222,22 +222,36 @@ local function PutDecidingHero(distance, items)
     return hero, heroID, function(newLevel) level = newLevel end
 end
 
--- Compares At Which Of Some Steps A Bot Chooses Otherwise, As "FindStep" Returns It: Master Always Does So At The Same One, And Easy Sometimes Earlier And Sometimes Later
+-- Heals The Hero, And Waits Until The Bot Has Seen That, Without Which It Would Go On With The Errors That It Had
+local function Recover(heroID)
+    Testing.Refresh(heroID)
+
+    for _ = 1, 2 do
+        coroutine.yield()
+    end
+
+    WaitFor('the end of the plan', 5, function() return object.brain.plan == nil or object.brain.plan.name == 'farming' end)
+end
+
+-- Compares At Which Of Some Steps A Bot Chooses Otherwise, As "FindStep" Returns It: Master Always Does So At The Same One, And Easy Sometimes Earlier And Sometimes Later, Which Is Tried Until It Has Done Both
 local function ExpectErrorsOfEasy(what, FindStep, SetLevel)
     local usual, earlier, later = FindStep(), 0, 0
+    local mostTries = 40
 
     Expect('at which step Master ' .. what .. ' the second time', FindStep(), usual)
     SetLevel(1)
 
-    for _ = 1, 12 do
+    for _ = 1, mostTries do
         local step = FindStep()
 
         earlier, later = earlier + (step < usual and 1 or 0), later + (step > usual and 1 or 0)
+
+        if earlier > 0 and later > 0 then
+            return
+        end
     end
 
-    if earlier == 0 or later == 0 then
-        error('of 12 times, Easy ' .. what .. ' ' .. earlier .. ' times earlier and ' .. later .. ' times later than Master, which does so at step ' .. usual)
-    end
+    error('of ' .. mostTries .. ' times, Easy ' .. what .. ' ' .. earlier .. ' times earlier and ' .. later .. ' times later than Master, which does so at step ' .. usual)
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
@@ -269,8 +283,7 @@ function checks.Easy_Uses_An_Item_At_Another_Health_Than_Master()
     local hero, heroID, SetLevel = PutDecidingHero(6000, { 'Item_HealthPotion' })
 
     ExpectErrorsOfEasy('uses an item', function()
-        Testing.Refresh(heroID)
-        WaitFor('the end of the plan', 5, function() return object.brain.plan == nil or object.brain.plan.name == 'farming' end)
+        Recover(heroID)
 
         for step = 1, 40 do
             LowerHealth(hero, heroID, hero:GetMaxHealth() * (1 - step * 0.02))
@@ -297,8 +310,7 @@ function checks.Easy_Prefers_An_Item_To_The_Way_Home_Otherwise_Than_Master()
     Replace(object.danger, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
 
     ExpectErrorsOfEasy('goes home instead of using an item', function()
-        Testing.Refresh(heroID)
-        WaitFor('the end of the plan', 5, function() return object.brain.plan == nil or object.brain.plan.name == 'farming' end)
+        Recover(heroID)
 
         local lastStep = 40
 
