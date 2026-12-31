@@ -191,6 +191,18 @@ function checks.Beaten_Plan_Is_Not_Chosen_And_Keeps_Its_Error()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Two_Plans_With_One_Name_Are_A_Mistake()
+    TakeOver(5)
+    Expect('the plan before the mistake', Choose(MakePlan('running', 100)), 'running')
+
+    local succeeded, problem = pcall(Choose, MakePlan('running', 100), MakePlan('other', 110), MakePlan('running', 10, { isBeaten = true }))
+
+    Expect('whether two plans with one name are taken', succeeded, false)
+    Expect('whether the error names the plan', string.find(problem, '"running"', 1, true) ~= nil, true)
+    Expect('the plan after the mistake', Choose(MakePlan('other', 110), MakePlan('running', 100)), 'running')
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Dead_Hero_Decides_Nothing()
     TakeOver(5)
 

@@ -1,6 +1,6 @@
 -- Which Of All Plans Gets The Hero: Each Module Offers What It Would Do With It, And The Plan That Brings The Most In Its Time Wins, In The One Currency Of "worth.lua"
 -- A Plan Is A Table That Its Module Offers Anew In Every Frame As Long As It Makes Any Sense, With These Fields:
---   "name": Which Plan It Is, As A Single Word, By Which The Bot Knows It Again In The Next Frame
+--   "name": Which Plan It Is, As A Single Word, By Which The Bot Knows It Again In The Next Frame, So That No Two Plans Of A Frame Can Have The Same
 --   "worth": What It Brings, Which A Level Can Misjudge, Less All That It Costs Except For The Time, The Risk, And The "cost"
 --   "cost": What It Surely Costs Beside That If Its Module Knows This Exactly, As The Price Of An Item, Which No Level Misjudges
 --   "duration": How Long It Keeps The Hero From Everything Else, With The Way There And Back, In Milliseconds
@@ -54,16 +54,27 @@ function deciding.GetRunningPlan(plans)
     return plans[1]
 end
 
+-- Returns The Plans By Their Names
+local function GetByName(plans)
+    local named = {}
+
+    for _, plan in ipairs(plans) do
+        if named[plan.name] ~= nil then
+            error('No Two Plans Of A Frame Can Have The Same Name, And Two Have "' .. plan.name .. '"')
+        end
+
+        named[plan.name] = plan
+    end
+
+    return named
+end
+
 -- Takes In Which Plans There Are, And Returns The One That The Hero Has Begun, If That Still Goes On; With The End Of One, The Bot Judges All Of Them Anew, And A Weaker One Does Not Err In The Same Way For A Whole Match
 -- One That Is Beaten Now Has Not Ended, Since Its Module Has Just Decided By These Errors, But It Counts For No More Than The Others Any Longer
 local function TakeIn(plans)
     local former = offered
 
-    offered = {}
-
-    for _, plan in ipairs(plans) do
-        offered[plan.name] = plan
-    end
+    offered = GetByName(plans)
 
     local kept = running ~= nil and offered[running] or nil
 
