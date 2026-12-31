@@ -695,6 +695,38 @@ function checks.Slowed_Hero_Goes_On_Home()
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Walk_To_A_Tree_Costs_Only_Time()
+    local tree = GrowTreesAndFindNearest(arena)
+    local plans = {}
+
+    for index, distance in ipairs { 200, 500 } do
+        local hero, heroID = PutHero(tree:GetPosition() + Vector3.Normalize(arena - tree:GetPosition()) * distance, { 'Item_RunesOfTheBlight' })
+
+        Replace(HoN, 'GetTreesInRadius', function() return { tree } end)
+        Replace(object.farming, 'Plan', function() return {} end)
+        Replace(object.brain, 'Act', function() end)
+        KeepOnLane()
+        object:Order(hero, 'Hold')
+        LowerHealth(hero, heroID, 100)
+
+        plans[index] = WaitFor('the plan to use the item', 5, function()
+            local plan = object.brain.plan
+
+            return plan ~= nil and plan.name == 'item' and plan
+        end)
+    end
+
+    if plans[2].duration < plans[1].duration + 1000 then
+        error('the walk to the tree takes ' .. plans[2].duration .. ' milliseconds instead of ' .. plans[1].duration)
+    end
+
+    -- The Hero Heals A Little On Its Own Meanwhile
+    if math.abs(plans[2].worth - plans[1].worth) > plans[1].worth * 0.02 then
+        error('the item is worth ' .. plans[2].worth .. ' at the farther tree, and ' .. plans[1].worth .. ' at the nearer one')
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Way_Home_Ends_With_The_Trip()
     local well = GetWell():GetPosition()
 

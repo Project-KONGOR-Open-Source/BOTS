@@ -413,7 +413,7 @@ end
 local function DescribeHealth(item, expected, pending)
     return 'expected:' .. Round(expected)
         .. (pending > 0 and ' pending:' .. Round(pending) or '')
-        .. (item ~= nil and ' item:' .. Round(item.worth) .. ',' .. Round(item.healed) or '')
+        .. (item ~= nil and ' item:' .. Round(item.worth - item.cost) .. ',' .. Round(item.healed) or '')
 end
 
 local function DescribeUnweighed()

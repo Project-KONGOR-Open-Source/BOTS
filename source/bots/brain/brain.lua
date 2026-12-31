@@ -240,6 +240,7 @@ function brain.Plan()
     end
 
     AddPlan(plans, 'health', object.health.GetPlan, isDeadly, running.nextTime or HoN.GetGameTime())
+    AddPlan(plans, 'health', object.health.GetBeatenPlan)
     brain.plan = ChoosePlan(plans)
 
     if not failed.health then

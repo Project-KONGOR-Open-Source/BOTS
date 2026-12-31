@@ -200,53 +200,124 @@ local function GetPlaceOnLane(distance)
     return object.map.GetLanePosition('middle', object.map.GetLaneDistance('middle', object.health.GetWell().position) + distance)
 end
 
--- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
-function checks.Easy_Goes_Home_At_Another_Health_Than_Master()
+-- Has A Hero With These Items Do Nothing But Decide At A Place On The Middle Lane; Returns The Hero, The Number By Which "Testing" Knows It, And A Function That Sets The Level Of Its Bot
+local function PutDecidingHero(distance, items)
     ClearMap()
 
-    local place = GetPlaceOnLane(3000)
-    local hero, heroID = ResetHeroes { player = object, position = place, items = {} }
-    local level = 5
+    local place = GetPlaceOnLane(distance)
+    local hero, heroID = ResetHeroes { player = object, position = place, items = items }
+    local Update, level = object.health.Update, 5
+
+    -- The Bot Would Expect That Whoever Takes Its Health Away In The Check Goes On With That
+    Replace(object.health, 'Update', function()
+        object.brain.events = {}
+        Update()
+    end)
 
     Replace(object.brain, 'Act', function() end)
     Replace(object.brain, 'TakeLevel', function() object.levels.Set(level) end)
     Replace(object.farming, 'Plan', function() return {} end)
     object:Order(hero, 'Hold')
 
-    -- Returns With How Many Percent Of Its Health The Hero Goes Home
-    local function FindPercentage()
+    return hero, heroID, function(newLevel) level = newLevel end
+end
+
+-- Compares At Which Of Some Steps A Bot Chooses Otherwise, As "FindStep" Returns It: Master Always Does So At The Same One, And Easy Sometimes Earlier And Sometimes Later
+local function ExpectErrorsOfEasy(what, FindStep, SetLevel)
+    local usual, earlier, later = FindStep(), 0, 0
+
+    Expect('at which step Master ' .. what .. ' the second time', FindStep(), usual)
+    SetLevel(1)
+
+    for _ = 1, 12 do
+        local step = FindStep()
+
+        earlier, later = earlier + (step < usual and 1 or 0), later + (step > usual and 1 or 0)
+    end
+
+    if earlier == 0 or later == 0 then
+        error('of 12 times, Easy ' .. what .. ' ' .. earlier .. ' times earlier and ' .. later .. ' times later than Master, which does so at step ' .. usual)
+    end
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Easy_Goes_Home_At_Another_Health_Than_Master()
+    local hero, heroID, SetLevel = PutDecidingHero(3000, {})
+
+    ExpectErrorsOfEasy('goes home', function()
         Testing.Refresh(heroID)
         WaitFor('the end of the trip', 5, function() return not object.health.IsGoingHome() end)
 
-        for percentage = 90, 5, -5 do
-            LowerHealth(hero, heroID, hero:GetMaxHealth() * percentage / 100)
+        for step = 1, 18 do
+            LowerHealth(hero, heroID, hero:GetMaxHealth() * (0.95 - step * 0.05))
 
             for _ = 1, 8 do
                 coroutine.yield()
             end
 
             if object.health.IsGoingHome() then
-                return percentage
+                return step
             end
         end
 
-        error('a hero of level ' .. level .. ' does not go home at all')
-    end
+        error('the hero does not go home at all')
+    end, SetLevel)
+end
 
-    local usual, earlier, later = FindPercentage(), 0, 0
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Easy_Uses_An_Item_At_Another_Health_Than_Master()
+    local hero, heroID, SetLevel = PutDecidingHero(6000, { 'Item_HealthPotion' })
 
-    Expect('at which health Master goes home the second time', FindPercentage(), usual)
-    level = 1
+    ExpectErrorsOfEasy('uses an item', function()
+        Testing.Refresh(heroID)
+        WaitFor('the end of the plan', 5, function() return object.brain.plan == nil or object.brain.plan.name == 'farming' end)
 
-    for _ = 1, 12 do
-        local percentage = FindPercentage()
+        for step = 1, 40 do
+            LowerHealth(hero, heroID, hero:GetMaxHealth() * (1 - step * 0.02))
 
-        earlier, later = earlier + (percentage > usual and 1 or 0), later + (percentage < usual and 1 or 0)
-    end
+            for _ = 1, 8 do
+                coroutine.yield()
+            end
 
-    if earlier == 0 or later == 0 then
-        error('of 12 times, Easy goes home ' .. earlier .. ' times earlier and ' .. later .. ' times later than Master, which does so with ' .. usual .. ' percent of its health')
-    end
+            if object.brain.plan ~= nil and object.brain.plan.name == 'item' then
+                return step
+            end
+        end
+
+        error('the hero does not use its item at all')
+    end, SetLevel)
+end
+
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Easy_Prefers_An_Item_To_The_Way_Home_Otherwise_Than_Master()
+    local hero, heroID, SetLevel = PutDecidingHero(3000, { 'Item_HealthPotion' })
+    local quietTime = 0
+
+    -- The Shorter The Item Works Until Somebody Hits The Hero, The Less It Brings
+    Replace(object.danger, 'GetQuietTime', function(duration) return math.min(duration, quietTime) end)
+
+    ExpectErrorsOfEasy('goes home instead of using an item', function()
+        Testing.Refresh(heroID)
+        WaitFor('the end of the plan', 5, function() return object.brain.plan == nil or object.brain.plan.name == 'farming' end)
+
+        local lastStep = 40
+
+        for step = 1, lastStep do
+            quietTime = 10000 - step * 250
+            LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.15)
+
+            for _ = 1, 8 do
+                coroutine.yield()
+            end
+
+            if object.health.IsGoingHome() then
+                return step
+            end
+        end
+
+        -- Easy Can Think So Little Of The Way Home That It Goes On Without Either
+        return lastStep + 1
+    end, SetLevel)
 end
 
 -- What A Creep Brings Must Not Speak For Staying As Long As Nobody Can Tell How Likely The Hero Is To Die Meanwhile

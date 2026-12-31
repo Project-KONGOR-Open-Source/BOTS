@@ -364,6 +364,27 @@ function checks.Choice_Between_Plans_Is_Told_With_All_Of_Them()
     Expect('what is told of a plan with a cost, and of one that it has beaten', GetValue(texts[#texts], 'plans'), 'item,60,0,0,0,,12;home,250,90000,0,0,beaten')
 end
 
+-- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
+function checks.Way_Home_Is_Told_When_The_Hero_Uses_An_Item_Instead()
+    local hero, heroID = SendToArena(object)
+
+    -- Whoever Has Little Health Has A Good Reason To Go Home, And A Better One To Drink First
+    Replace(object.brain, 'Act', DoNothing)
+    ResetHeroes { player = object, position = hero:GetPosition(), items = { 'Item_HealthPotion' } }
+
+    local Read = FollowLog(object)
+
+    LowerHealth(hero, heroID, hero:GetMaxHealth() * 0.1)
+
+    local text = WaitFor('the choice to use the item', 5, function()
+        local texts = Read('plan')
+
+        return texts[#texts] ~= nil and texts[#texts]:match('^plan item') and texts[#texts]
+    end)
+
+    Expect('whether the way home is told with what it is worth', GetValue(text, 'plans'):match('home,(%d+),%d+,0,0,beaten') ~= nil, true)
+end
+
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainMagmusBot@5
 function checks.Creeps_That_Come_Later_Are_Told_Apart_From_Those_Left_Out()
     local hero = SendToArena(object)

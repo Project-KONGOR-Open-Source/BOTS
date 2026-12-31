@@ -6,6 +6,7 @@ object.health = { shared = {} }
 
 local health = object.health
 local shared = health.shared
+local levels = object.levels
 
 runfile '/bots/brain/health_home.lua'
 
@@ -177,7 +178,7 @@ local function GetPendingHealth()
     return pending
 end
 
--- Returns What It Is Worth To Use An Item Now Instead Of Keeping It, And How Much Health The Hero Gets From It; What Would Be Wasted Costs Its Share Of The Price
+-- Returns What An Item Brings If The Hero Uses It Now Instead Of Keeping It, What It Costs That A Part Of It Would Be Wasted, Which Is That Share Of Its Price, And How Much Health The Hero Gets From It
 local function GetWorthOfEffect(effect, expected)
     local workingSeconds = GetWorkingTime(effect, effect.duration) / 1000
 
@@ -185,10 +186,15 @@ local function GetWorthOfEffect(effect, expected)
     local healed = math.max(0, math.min(effect.rate * workingSeconds, maximum - expected - healing * workingSeconds))
     local usedShare = healed / (effect.rate * effect.duration / 1000)
 
-    return object.worth.GetHealthWorth((expected + healed) / maximum, expected / maximum) - effect.price * (1 - usedShare), healed
+    return object.worth.GetHealthWorth((expected + healed) / maximum, expected / maximum), effect.price * (1 - usedShare), healed
 end
 
--- Returns What It Costs To Walk To A Tree, To Use An Item There, And To Walk Back
+-- Returns How Much More It Brings To Use An Item Than To Go On Without It, As The Bot Judges That, Who Can Misjudge What The Item Brings, But Not What It Costs, Nor How Long The Hero Walks For It
+local function GetGainOfItem(worth, cost, walkingTime)
+    return worth * levels.GetJudgement('plan', 'item') - cost - object.worth.GetSecondWorth() * walkingTime / 1000
+end
+
+-- Returns What It Costs To Walk To A Tree, To Use An Item There, And To Walk Back, Except For The Time
 local function GetCostOfTree(place, effect, now)
     local position = hero:GetPosition()
     local walkingTime = Vector3.Distance2D(position, place) / hero:GetMoveSpeed() * 1000
@@ -198,14 +204,14 @@ local function GetCostOfTree(place, effect, now)
         + object.danger.GetDamageAt(place.x, place.y, arrivalTime, leavingTime)
         + object.danger.GetDamageOnWay({ place, position }, leavingTime)
 
-    return object.worth.GetSecondWorth() * 2 * walkingTime / 1000 + health.GetCost(damage)
+    return health.GetCost(damage), walkingTime
 end
 
--- Returns The Tree That Costs The Hero The Least, With What It Costs, And How Long It Walks There, If There Is One From Where It Is Back As Long As It Is Free
+-- Returns The Tree That Costs The Hero The Least, With What It Costs Except For The Time, And How Long It Walks There, If There Is One From Where It Is Back As Long As It Is Free
 local function FindTree(effect, now, freeTime)
     local position, speed = hero:GetPosition(), hero:GetMoveSpeed() / 1000
     local latestWalk = (freeTime - now - effect.usingTime - weighingInterval) / 2
-    local best, bestCost, bestTime = nil, math.huge, nil
+    local best, bestCost, bestSum, bestTime = nil, 0, math.huge, 0
 
     if next(lostTrees) ~= nil and now - losingTime > health.growingTime then
         lostTrees = {}
@@ -213,13 +219,14 @@ local function FindTree(effect, now, freeTime)
 
     for _, tree in pairs(HoN.GetTreesInRadius(position, searchingRadius)) do
         local walkingTime = Vector3.Distance2D(position, tree:GetPosition()) / speed
+        local costOfTime = object.worth.GetSecondWorth() * 2 * walkingTime / 1000
 
         -- The Walk Alone Can Cost Too Much Already
-        if not lostTrees[tree] and walkingTime < latestWalk and object.worth.GetSecondWorth() * 2 * walkingTime / 1000 < bestCost then
+        if not lostTrees[tree] and walkingTime < latestWalk and costOfTime < bestSum then
             local cost = GetCostOfTree(tree:GetPosition(), effect, now)
 
-            if cost < bestCost then
-                best, bestCost, bestTime = tree, cost, walkingTime
+            if cost + costOfTime < bestSum then
+                best, bestCost, bestSum, bestTime = tree, cost, cost + costOfTime, walkingTime
             end
         end
     end
@@ -227,22 +234,26 @@ local function FindTree(effect, now, freeTime)
     return best, bestCost, bestTime
 end
 
--- Returns The Item That Is Worth The Most If The Hero Uses It Now, With Its "worth", How Much Health It Gives Back, As "healed", How Long That Keeps The Hero, As "duration", And At Which "tree", Or Nothing If It Is Better To Keep Them All
+-- Returns The Item That Brings The Most If The Hero Uses It Now, As The Bot Judges That, Or Nothing If It Is Better To Keep Them All: What It Brings, As "worth", And What It Costs, As "cost", How Much More That Is Than To Go On Without It, As "gain", How Much Health It Gives Back, As "healed", How Long It Keeps The Hero, As "duration", And At Which "tree"
 local function ChooseItem(now, expected, freeTime)
     local best
 
     for _, item in ipairs(FindItems()) do
-        local worth, healed = GetWorthOfEffect(item.effect, expected)
-        local tree, cost, walkingTime = nil, 0, 0
+        local effect = item.effect
+        local worth, cost, healed = GetWorthOfEffect(effect, expected)
+        local gain, tree, walkingTime = GetGainOfItem(worth, cost, 0), nil, 0
 
         -- On Its Way Home, The Hero Does Not Turn Around For A Tree
-        if worth > 0 and item.effect.needsTree then
-            tree, cost, walkingTime = FindTree(item.effect, now, freeTime)
-            worth = tree ~= nil and not health.IsGoingHome() and worth - cost or 0
+        if gain > 0 and effect.needsTree then
+            local costOfTree
+
+            tree, costOfTree, walkingTime = FindTree(effect, now, freeTime)
+            cost = cost + costOfTree
+            gain = tree ~= nil and not health.IsGoingHome() and GetGainOfItem(worth, cost, 2 * walkingTime) or 0
         end
 
-        if worth > (best ~= nil and best.worth or 0) then
-            best = { item = item.item, effect = item.effect, worth = worth, healed = healed, tree = tree, duration = 2 * walkingTime + item.effect.usingTime }
+        if gain > (best ~= nil and best.gain or 0) then
+            best = { item = item.item, effect = effect, worth = worth, cost = cost, gain = gain, healed = healed, tree = tree, duration = 2 * walkingTime + effect.usingTime }
         end
     end
 
@@ -270,8 +281,13 @@ local function GoOnTrip(now)
 
     if now > trip.latestTime then
         lostTrees[trip.tree], losingTime = true, now
-    elseif GetWorthOfEffect(trip.effect, remaining + GetPendingHealth()) > GetCostOfTree(trip.place, trip.effect, now) then
-        return true
+    else
+        local worth, cost = GetWorthOfEffect(trip.effect, remaining + GetPendingHealth())
+        local costOfTree, walkingTime = GetCostOfTree(trip.place, trip.effect, now)
+
+        if GetGainOfItem(worth, cost + costOfTree, 2 * walkingTime) > 0 then
+            return true
+        end
     end
 
     choice, trip = nil, nil
@@ -307,6 +323,7 @@ function health.UseItem()
             place = place,
             effect = choice.effect,
             worth = choice.worth,
+            cost = choice.cost,
             nextTime = now + weighingInterval,
             latestTime = now + longestTrip * walkingTime + choice.effect.usingTime + weighingInterval,
             endTime = now + choice.duration
@@ -322,27 +339,26 @@ local function IsHealthy()
     return current >= maximum * health.healthyShare
 end
 
--- Returns The Plan To Use The Item That Was Chosen, Or To Go On To A Tree, If There Is Either, Which Fills The Time That The Hero Has Left
-local function GetItemPlan(now)
-    local chosen = IsOnTrip() and trip or choice
-
-    return chosen ~= nil and {
+-- Returns The Plan To Use An Item, Or To Go On To A Tree, Which Fills The Time That The Hero Has Left
+local function MakeItemPlan(chosen, now)
+    return {
         name = 'item',
         worth = chosen.worth,
+        cost = chosen.cost,
         duration = chosen == trip and math.max(0, trip.endTime - now) or chosen.duration,
         risk = 0,
         canWait = true,
         Act = health.UseItem,
         IsOver = IsHealthy
-    } or nil
+    }
 end
 
 -----------------------------------------------------------------------------
 -- When The Hero Goes Home
 -----------------------------------------------------------------------------
 
--- The Plan To Go Home, As Long As There Is A Reason For It, And What It Was Made From: How Much Health The Hero Expects To Have Once Everything Has Landed And Its Items Have Worked, And How Much Of That They Still Give
-local homePlan
+-- The Plan To Go Home, As Long As There Is A Reason For It, The One That Is Worse For The Health Of The Hero, If There Were Two, And What They Were Made From: How Much Health The Hero Expects To Have Once Everything Has Landed And Its Items Have Worked, And How Much Of That They Still Give
+local homePlan, beatenPlan
 local expected, pending
 
 -- Whether The Hero Has Thought About Its Health In This Frame, And Whether It Was Going Home When The Journal Was Told Last
@@ -361,7 +377,12 @@ local function GoHome()
     return true
 end
 
--- Returns Which Share Of Its Health A Hero Lacks That Expects To Have This Much, What It Is Worth To Have It All, And How Long The Trip Takes To The Well And Back, With The Time There, In Seconds
+-- Returns How Much More It Brings To Go Home Than To Stay, As The Bot Judges That, Which Compares The Two Like "deciding.lua"
+local function GetGainOfTrip(worth, seconds)
+    return worth * levels.GetJudgement('plan', 'home') - object.worth.GetSecondWorth() * levels.GetJudgement('plan', 'farming') * seconds
+end
+
+-- Returns What It Is Worth To A Hero That Expects To Have This Much Health To Have It All, And How Long The Trip Takes To The Well And Back, With The Time There, In Seconds
 -- What The Hero Can Take On The Lane In That Time Is Asked For First With The Shortest Way That There Could Be, Since Asking For The Real One Is Dear
 local function WeighTrip(left)
     local share, speed = math.min(1, left / maximum), shared.GetUsualSpeed()
@@ -375,15 +396,9 @@ local function WeighTrip(left)
     return worth, seconds
 end
 
--- Returns Whether The Hero Goes Home Instead Of Using The Item That Was Chosen, After Which It Could Still Go
+-- Returns Whether It Is Better To Go Home Than To Use The Item That Was Chosen, After Which The Hero Could Still Go
 local function IsHomeBetter()
-    local function GetGain(left)
-        local worth, seconds = WeighTrip(left)
-
-        return worth - object.worth.GetSecondWorth() * seconds
-    end
-
-    return GetGain(expected) > choice.worth + math.max(0, GetGain(expected + choice.healed))
+    return GetGainOfTrip(WeighTrip(expected)) > choice.gain + math.max(0, GetGainOfTrip(WeighTrip(expected + choice.healed)))
 end
 
 -- Returns The Plan To Go Home And To Come Back Healthy, Which Can Bring More Than Health
@@ -414,10 +429,10 @@ function health.GetPlan(isDeadly, freeTime)
         local plan = object.brain.plan
 
         -- To Leave Saves The Life Of The Hero, But One That Was On Its Way Already Goes On Once Its Place Is Not Deadly Any More
-        choice, expected = nil, nil
+        choice, beatenPlan, expected = nil, nil, nil
         homePlan = MakeHomePlan(plan ~= nil and plan.name == 'home' and 'home' or 'flee', object.worth.GetDeathCost())
     elseif hero == nil or IsHealthy() then
-        choice, homePlan, expected = nil, nil, nil
+        choice, homePlan, beatenPlan, expected = nil, nil, nil, nil
     elseif now >= nextWeighingTime then
         local well = health.GetWell()
 
@@ -428,16 +443,29 @@ function health.GetPlan(isDeadly, freeTime)
         -- At Home, The Well Heals The Hero For Nothing
         choice = not (well and Vector3.Distance2D(hero:GetPosition(), well.position) < well.radius) and ChooseItem(now, expected, freeTime) or nil
 
-        if well and (choice == nil or IsHomeBetter()) then
-            choice, homePlan = nil, MakeHomePlan('home', 0)
-        else
-            homePlan = nil
+        homePlan, beatenPlan = well and MakeHomePlan('home', 0) or nil, nil
+
+        if homePlan ~= nil and choice ~= nil then
+            if IsHomeBetter() then
+                beatenPlan, choice = MakeItemPlan(choice, now), nil
+            else
+                beatenPlan, homePlan = homePlan, nil
+            end
+
+            beatenPlan.isBeaten = true
         end
     else
         hasThought = false
     end
 
-    return homePlan or hero ~= nil and GetItemPlan(now) or nil
+    local chosen = hero ~= nil and (IsOnTrip() and trip or choice) or nil
+
+    return homePlan or chosen ~= nil and MakeItemPlan(chosen, now) or nil
+end
+
+-- Returns What The Hero Could Do For Its Health Instead, And Does Not Because The Other Is Better, If It Has Weighed Two Things
+function health.GetBeatenPlan()
+    return beatenPlan
 end
 
 -- Tells The Journal What The Hero Does For Its Health, Which Is To Be Called Once In A Frame After The Plan Was Chosen
