@@ -154,8 +154,8 @@ end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5
 function checks.Beaten_Plan_Is_Not_Chosen_And_Keeps_Its_Error()
-    local function GetError()
-        local _, _, judgementError = object.levels.GetErrors('plan', 'beaten')
+    local function GetError(name)
+        local _, _, judgementError = object.levels.GetErrors('plan', name or 'beaten')
 
         return judgementError
     end
@@ -175,6 +175,19 @@ function checks.Beaten_Plan_Is_Not_Chosen_And_Keeps_Its_Error()
     Expect('the plan when there is only a beaten one', Choose(MakePlan('beaten', 1000, { isBeaten = true })), 'none')
     Choose(MakePlan('beaten', 1000))
     Expect('the plan when the running one is beaten', Choose(MakePlan('best', 100), MakePlan('beaten', 1000, { isBeaten = true })), 'best')
+
+    -- What The Module Has Weighed It Against Takes Its Place, With The Errors By Which The Module Has Just Decided
+    Choose()
+    Expect('the running plan', Choose(MakePlan('beaten', 1000), MakePlan('best', 100, { isBeaten = true })), 'beaten')
+    object.levels.GetJudgement('plan', 'best')
+
+    local errors = { best = GetError('best'), beaten = GetError('beaten') }
+
+    Expect('the plan once the running one is beaten', Choose(MakePlan('best', 100), MakePlan('beaten', 1000, { isBeaten = true })), 'best')
+
+    for name, former in pairs(errors) do
+        Expect('the error of the plan "' .. name .. '" once the running one is beaten', GetError(name), former)
+    end
 end
 
 -- Match: map:caldavar mode:bm allowduplicate:true bots1:BrainGlaciusBot@5|BrainGlaciusBot@1 bots2:BrainGlaciusBot@5

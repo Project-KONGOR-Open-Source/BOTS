@@ -55,6 +55,7 @@ function deciding.GetRunningPlan(plans)
 end
 
 -- Takes In Which Plans There Are, And Returns The One That The Hero Has Begun, If That Still Goes On; With The End Of One, The Bot Judges All Of Them Anew, And A Weaker One Does Not Err In The Same Way For A Whole Match
+-- One That Is Beaten Now Has Not Ended, Since Its Module Has Just Decided By These Errors, But It Counts For No More Than The Others Any Longer
 local function TakeIn(plans)
     local former = offered
 
@@ -66,7 +67,7 @@ local function TakeIn(plans)
 
     local kept = running ~= nil and offered[running] or nil
 
-    if kept ~= nil and (kept.isBeaten or kept.IsOver()) then
+    if kept ~= nil and kept.IsOver() then
         kept = nil
     end
 
@@ -76,7 +77,7 @@ local function TakeIn(plans)
         end
     end
 
-    return kept
+    return kept ~= nil and not kept.isBeaten and kept or nil
 end
 
 -- Returns The Plan That Gets The Hero Now, Or Nothing If None Of Them Is Worth Anything Or If There Is No Hero To Get, Which Is To Be Called Once In A Frame
