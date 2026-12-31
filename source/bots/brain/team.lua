@@ -2,13 +2,17 @@
 
 local object = getfenv(0).object
 
+runfile '/bots/brain/errors.lua'
 runfile '/bots/brain/map.lua'
+runfile '/bots/brain/attack.lua'
 runfile '/bots/brain/knowledge.lua'
 runfile '/bots/brain/memory.lua'
 runfile '/bots/brain/memory_traces.lua'
 runfile '/bots/brain/memory_cooldowns.lua'
 runfile '/bots/brain/memory_uses.lua'
 runfile '/bots/brain/vision.lua'
+runfile '/bots/brain/clearing.lua'
+runfile '/bots/brain/income.lua'
 
 -- The Bots Ask Their Team Brain, Which Has Nobody Else To Ask
 object.map.GetCreepMeeting = object.map.FindCreepMeeting
@@ -28,6 +32,10 @@ object.lanes = {}
 
 -- Goes By Nothing But The Lanes And The Bots There Are, So That A Script That Was Read Again Gives Out The Same Lanes As Before
 local function AssignLanes()
+    if HoN.GetGameTime() < nextAssigningTime then
+        return
+    end
+
     local uniqueIDs, order = {}, {}
     local hasMiddle = false
 
@@ -57,15 +65,23 @@ local function AssignLanes()
             object.lanes[uniqueID] = order[index % #order + 1]
         end
     end
+
+    nextAssigningTime = HoN.GetGameTime() + assigningInterval
+end
+
+-- Has A Part Of A Frame Run; A Mistake In It Stops Neither The Other Parts Nor The Next Frame, In Which It Is Tried Again
+local function Try(Do)
+    local succeeded, message = pcall(Do)
+
+    if not succeeded then
+        object.errors.Log(message)
+    end
 end
 
 function object:onthink()
-    if HoN.GetGameTime() >= nextAssigningTime then
-        nextAssigningTime = HoN.GetGameTime() + assigningInterval
-        AssignLanes()
-    end
-
-    object.memory.Update()
-    object.memory.UpdateUses()
-    object.vision.Update()
+    Try(AssignLanes)
+    Try(object.memory.Update)
+    Try(object.memory.UpdateUses)
+    Try(object.vision.Update)
+    Try(object.income.Update)
 end

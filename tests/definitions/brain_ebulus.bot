@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainEbulusBot"
+    heroname="Hero_Ebulus"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainEbulusBot"
+    precachepath="/heroes/ebulus/"
+    unlisted="true"
+/>

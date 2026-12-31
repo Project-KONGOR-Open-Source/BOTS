@@ -281,7 +281,7 @@ local function LookAtCreeps()
 
             -- The Lanes Run Together Towards The Bases, So The Place Where A Creep Was First Seen Tells Its Lane Better Than Any Later One
             if creep == nil then
-                creep = { isOwn = team == ownTeam, lane = FindCreepLane(team == ownTeam, position) }
+                creep = { isOwn = team == ownTeam, lane = FindCreepLane(team == ownTeam, position), firstTime = time }
                 creeps[uniqueID] = creep
             end
 
@@ -447,6 +447,18 @@ local function ForecastMeeting(lane)
     return GetPoint(lane.ownLine, meeting)
 end
 
+-- Looks At The Creeps Again If The Last Look Is Long Enough Ago
+local function KeepLooking()
+    if HoN.GetGameTime() >= nextLookingTime then
+        nextLookingTime = HoN.GetGameTime() + lookingInterval
+        LookAtCreeps()
+
+        for _, lane in pairs(lanes) do
+            lane.meeting = ForecastMeeting(lane)
+        end
+    end
+end
+
 -- Returns The Names Of The Lanes In A Fixed Order, Which Is An Empty List On A Map Without Lanes
 function map.GetLanes()
     GetLaneTable()
@@ -514,17 +526,19 @@ function map.FindCreepMeeting(laneName)
         return nil
     end
 
-    if HoN.GetGameTime() >= nextLookingTime then
-        nextLookingTime = HoN.GetGameTime() + lookingInterval
-        LookAtCreeps()
-
-        for _, eachLane in pairs(lanes) do
-            eachLane.meeting = ForecastMeeting(eachLane)
-        end
-    end
+    KeepLooking()
 
     -- A Copy, Which The Caller May Change
     return Vector3.Create(lane.meeting.x, lane.meeting.y, lane.meeting.z)
+end
+
+-- Returns The Creeps Of The Lanes That The Team Has Seen Of Late, By Their Unique IDs, Each With Its "unit", Whether It "isOwn", Its "lane", Which Has A "name", And When The Team Saw It First, As "firstTime"; Only The Team Brain Has Them
+function map.GetCreeps()
+    if next(GetLaneTable()) ~= nil then
+        KeepLooking()
+    end
+
+    return creeps
 end
 
 -- Returns The Towers Of The Enemy That Still Stand, Each With Its "unit", Its "position", And How Far It Reaches, As "reach", Whether Or Not The Team Sees Them

@@ -7,6 +7,7 @@ object.brain = {}
 
 local brain = object.brain
 
+runfile '/bots/brain/errors.lua'
 runfile '/bots/brain/levels.lua'
 runfile '/bots/brain/map.lua'
 runfile '/bots/brain/attack.lua'
@@ -39,10 +40,6 @@ brain.restingTime = 1000
 -- The Modules That Have Made A Mistake, With Until When They Rest
 local failed = {}
 
--- How Many Different Mistakes Are Logged At Most, Since One That Names A Number Can Be Another One In Every Frame
-local errorLimit = 50
-local loggedErrors, loggedErrorCount = {}, 0
-
 brain.startingItems = { 'Item_RunesOfTheBlight', 'Item_HealthPotion', 'Item_MinorTotem' }
 
 -- The Combat Events Of This Frame
@@ -51,25 +48,17 @@ brain.events = {}
 -- What The Hero Does, As "deciding.lua" Describes It, If There Is Anything
 brain.plan = nil
 
--- Logs Each Different Mistake Once, Up To A Limit
-local function LogError(message)
-    if not loggedErrors[message] and loggedErrorCount < errorLimit then
-        loggedErrors[message], loggedErrorCount = true, loggedErrorCount + 1
-        Echo('Brain Error: ' .. message .. ' (' .. object:GetName() .. ')')
-    end
-end
-
 -- Takes In A Mistake That A Module Has Made, Which Is Logged, And Counted By The Journal; A Mistake In Counting It Must Not Stop Those Who Still Work Either
 function brain.NoteError(name, message)
     failed[name] = HoN.GetGameTime() + brain.restingTime
-    LogError(tostring(message))
+    object.errors.Log(message)
 
     local succeeded, problem = pcall(function()
         object.journal.NoteError(name, tostring(message))
     end)
 
     if not succeeded then
-        LogError(tostring(problem))
+        object.errors.Log(problem)
     end
 end
 
@@ -187,12 +176,13 @@ end
 
 -- Hands Over The Level That The Game Has Given The Bot
 function brain.TakeLevel(variables)
-    object.levels.Set(variables and variables.nDifficulty)
+    object.levels.Set(variables.nDifficulty)
 end
 
 -- Takes In What The Bot Can See
 function brain.Observe()
     brain.heroUnit = object:GetHeroUnit()
+    Ask('levels', object.levels.Update)
     Ask('forecast', object.forecast.Update)
     Ask('knowledge', object.knowledge.Update)
     Ask('health', object.health.Update)
@@ -272,15 +262,16 @@ function brain.Act()
     end
 end
 
--- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame
+-- A Mistake In One Part Stops Neither The Other Parts Nor The Next Frame, But A Bot Without A Level Does Not Play At All
 function object:onthink(variables)
+    brain.TakeLevel(variables)
+
     for name, endTime in pairs(failed) do
         if HoN.GetGameTime() >= endTime then
             failed[name] = nil
         end
     end
 
-    Ask('brain', brain.TakeLevel, variables)
     Ask('brain', brain.Observe)
     Ask('brain', brain.Plan)
     Ask('brain', brain.Act)

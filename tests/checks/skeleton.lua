@@ -95,9 +95,7 @@ function checks.Brain_Loads_For_Every_Test_Hero()
 end
 
 function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
-    -- Handing The Level Over Is A Part Of The Frame Too, And Is Replaced Where It Ends
     local parts = {
-        { owner = object.levels, name = 'Set' },
         { owner = object.brain, name = 'Observe' },
         { owner = object.brain, name = 'Plan' },
         { owner = object.brain, name = 'Act' }
@@ -130,7 +128,7 @@ function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
                 coroutine.yield()
             end
 
-            Expect('what ran in three frames with ' .. kind .. ' in ' .. part.name, table.concat(run, ' '), 'Set Observe Plan Act Set Observe Plan Act Set Observe Plan Act')
+            Expect('what ran in three frames with ' .. kind .. ' in ' .. part.name, table.concat(run, ' '), 'Observe Plan Act Observe Plan Act Observe Plan Act')
             Expect('how often ' .. kind .. ' in ' .. part.name .. ' was logged', #logged - loggedCount, 1)
 
             -- "Test-Bots.ps1" Knows The Brain's Mistakes By These Words
@@ -139,9 +137,84 @@ function checks.Error_In_One_Frame_Does_Not_Stop_The_Bot()
     end
 end
 
+function checks.Error_In_One_Part_Of_The_Team_Does_Not_Stop_The_Others()
+    local teamBrain, logged = HoN.GetTeamBotBrain(), CatchErrors()
+    local names, run, failing = {}, {}, nil
+
+    for _, part in ipairs {
+        { module = 'memory', name = 'Update' },
+        { module = 'memory', name = 'UpdateUses' },
+        { module = 'vision', name = 'Update' },
+        { module = 'income', name = 'Update' }
+    } do
+        local owner, name = teamBrain[part.module], part.module .. '.' .. part.name
+        local Run = owner[part.name]
+
+        table.insert(names, name)
+
+        Replace(owner, part.name, function()
+            table.insert(run, name)
+
+            if failing == name then
+                error('a mistake in ' .. name .. ' made for this check')
+            end
+
+            Run()
+        end)
+    end
+
+    local frame = table.concat(names, ' ')
+
+    for _, name in ipairs(names) do
+        local loggedCount = #logged
+
+        run, failing = {}, name
+
+        for _ = 1, 3 do
+            coroutine.yield()
+        end
+
+        Expect('what ran in three frames with a mistake in ' .. name, table.concat(run, ' '), frame .. ' ' .. frame .. ' ' .. frame)
+        Expect('how often a mistake in ' .. name .. ' was logged', #logged - loggedCount, 1)
+        Expect('where the words "Brain Error: " are in it', logged[#logged]:find('Brain Error: ', 1, true), 1)
+    end
+end
+
+function checks.Team_That_Fails_To_Give_Out_Its_Lanes_Tries_Again_In_The_Next_Frame()
+    local teamBrain, logged = HoN.GetTeamBotBrain(), CatchErrors()
+    local map, lanes = teamBrain.map, teamBrain.lanes
+    local GetLanes, isUpdated, failCount = map.GetLanes, false, 0
+
+    -- The Others Ask For The Lanes As Well
+    Replace(teamBrain.vision, 'Update', function() end)
+    Replace(teamBrain.income, 'Update', function() isUpdated = true end)
+
+    Replace(map, 'GetLanes', function()
+        failCount = failCount + 1
+        error('a mistake in the lanes made for this check')
+    end)
+
+    WaitFor('the team to fail', 5, function() return failCount > 0 end)
+    isUpdated = false
+
+    for _ = 1, 3 do
+        coroutine.yield()
+    end
+
+    Expect('how often the team has tried in four frames', failCount, 4)
+    Expect('how often its mistake was logged', #logged, 1)
+    Expect('whether the other parts have gone on', isUpdated, true)
+    Expect('whether the heroes still have their lanes', teamBrain.lanes, lanes)
+
+    map.GetLanes = GetLanes
+    coroutine.yield()
+    Expect('whether the lanes were given out anew in the next frame', teamBrain.lanes ~= lanes, true)
+end
+
 -- What A Module Does In A Frame, Of Which Each Can Fail, With What That Needs; "forecast.Look" Leaves The Bot Without Any Picture Of The Fight
 -- Most Of Them Fail In Every Frame, But The Last Three Only When "danger.lua" Looks Anew, And When "health.lua" And "positioning.lua" Decide Anew, Which They Do Now And Then
 local moduleParts = {
+    { module = 'levels', name = 'Update' },
     { module = 'forecast', name = 'Update' },
     { module = 'forecast', name = 'Look' },
     { module = 'knowledge', name = 'Update' },

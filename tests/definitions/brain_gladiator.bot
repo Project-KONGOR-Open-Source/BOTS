@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainGladiatorBot"
+    heroname="Hero_Gladiator"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainGladiatorBot"
+    precachepath="/heroes/gladiator/"
+    unlisted="true"
+/>

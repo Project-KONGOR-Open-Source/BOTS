@@ -16,14 +16,16 @@ local cornerDistance = math.sqrt(2)
 
 attack.cornerDistance = cornerDistance
 
+-- The Last Place Of An Ability In The Definition Of A Unit
+local lastAbilitySlot = 8
+
 -- What This Bot Has Read From Definitions While It Had No Team Brain, With FALSE For What Could Not Be Read
 local ownReadings = {}
 
 -- Returns What Is Known From The Definitions Of Units And Projectiles, By Their Names; The Match Server Reads A File For Each Definition, So The Bots Of A Team Keep What They Have Read For Each Other
 local function GetReadings()
-    local teamBrain = HoN.GetTeamBotBrain()
-
-    return teamBrain ~= nil and teamBrain.readings or ownReadings
+    -- Only The Team's Brain Has Readings Itself, Which Are Those Of Its Bots, And It Must Not Ask For Itself
+    return object.readings or (HoN.GetTeamBotBrain() or {}).readings or ownReadings
 end
 
 -- Returns The Values Of An Attribute, Which Can Have One For Each Level
@@ -37,15 +39,17 @@ local function ReadLevels(text, Read)
     return values
 end
 
--- Returns The Value That Counts For A Unit, Where The Last One Is Also That Of All Higher Levels, Or Nothing If It Depends On A Level That The Bot Cannot Know
-local function GetForLevel(values, unit)
+-- Returns The Value That Counts At A Level, Where The Last One Is Also That Of All Higher Levels, Or Nothing If It Depends On A Level That The Bot Cannot Know
+local function GetAtLevel(values, level)
     if #values < 2 then
         return values[1]
     end
 
-    local level = unit:GetLevel()
-
     return level ~= nil and values[math.max(1, math.min(level, #values))] or nil
+end
+
+local function GetForLevel(values, unit)
+    return GetAtLevel(values, #values > 1 and unit:GetLevel() or nil)
 end
 
 local function ReadName(text)
@@ -89,6 +93,21 @@ local function CollectProjectiles(node, names)
     return names
 end
 
+-- Collects The Names Of The Abilities That A Unit Has From The Beginning
+local function CollectAbilities(attributes)
+    local names = {}
+
+    for slot = 0, lastAbilitySlot do
+        local name = attributes['inventory' .. slot] or ''
+
+        if name ~= '' then
+            table.insert(names, name)
+        end
+    end
+
+    return names
+end
+
 local function ReadUnitAttack(definition)
     local attributes = definition.attributes
     local piercing = FindChild(FindChild(definition, 'onattackingdamageevent'), 'setvalue', 'name', 'damage_armorpiercepercent')
@@ -100,6 +119,7 @@ local function ReadUnitAttack(definition)
     end
 
     return {
+        attributes = attributes,
         projectiles = ReadLevels(attributes.attackprojectile, ReadName),
         projectileNames = CollectProjectiles(definition, {}),
         forwardOffsets = ReadLevels(attributes.attackoffset, ReadForwardOffset),
@@ -107,7 +127,9 @@ local function ReadUnitAttack(definition)
         canWalk = attributes.movespeed ~= nil and attributes.ismobile ~= 'false',
         aggroRange = tonumber(attributes.aggrorange),
         proximityRange = tonumber(attributes.proximityrange),
+        attackRange = tonumber(attributes.attackrange),
         combatType = attributes.combattype,
+        abilityNames = CollectAbilities(attributes),
         lowestGold = ReadLevels(attributes.goldbountymin, tonumber),
         highestGold = ReadLevels(attributes.goldbountymax, tonumber),
         experience = ReadLevels(attributes.experiencebounty, tonumber),
@@ -116,9 +138,9 @@ local function ReadUnitAttack(definition)
     }
 end
 
--- Returns What The Definition Of A Unit Says About Its Attacks, Or Nothing If It Cannot Be Read
-local function GetUnitAttack(unit)
-    local readings, typeName = GetReadings(), unit:GetTypeName()
+-- Returns What The Definition Of A Kind Of Unit Says About Its Attacks, Or Nothing If It Cannot Be Read
+local function GetKindAttack(typeName)
+    local readings = GetReadings()
 
     if readings[typeName] == nil then
         local definition = HoN.GetDefinition(typeName)
@@ -127,6 +149,10 @@ local function GetUnitAttack(unit)
     end
 
     return readings[typeName] or nil
+end
+
+local function GetUnitAttack(unit)
+    return GetKindAttack(unit:GetTypeName())
 end
 
 -- Works Out An Action Of A Unit's Script, Or Returns Nothing If It Has An Operation Or A Variable That Is Not Known Here
@@ -206,10 +232,10 @@ local function GetAngle(unit, position, targetPosition)
     return GetAngleBetween(heading.x, heading.y, direction.x, direction.y)
 end
 
--- Returns The Speed Of A Unit's Projectile, In Game Units Per Second, Or Nothing For A Unit Without One And If The Bot Cannot Know It
-function attack.GetProjectileSpeed(unit)
-    local readings, unitAttack = GetReadings(), GetUnitAttack(unit)
-    local projectile = unitAttack ~= nil and GetForLevel(unitAttack.projectiles, unit) or nil
+-- Returns The Speed Of The Projectile That Units Of A Kind Have At A Level, In Game Units Per Second, Or Nothing For Those Without One And If The Bot Cannot Know It
+function attack.GetKindProjectileSpeed(typeName, level)
+    local readings, unitAttack = GetReadings(), GetKindAttack(typeName)
+    local projectile = unitAttack ~= nil and GetAtLevel(unitAttack.projectiles, level) or nil
 
     if projectile == nil then
         return nil
@@ -222,6 +248,10 @@ function attack.GetProjectileSpeed(unit)
     end
 
     return readings[projectile] or nil
+end
+
+function attack.GetProjectileSpeed(unit)
+    return attack.GetKindProjectileSpeed(unit:GetTypeName(), unit:GetLevel())
 end
 
 -- Returns The Lowest And The Highest Damage Of A Hit After The Multiplier And The Armour, Or Nothing If The Bot Cannot Know It
@@ -274,6 +304,17 @@ function attack.CountStepsOfTurning(attacker, target)
     end
 
     return CountTurningSteps(GetAngle(attacker, position, targetPosition), attacker:GetActionAngle(), unitAttack.turningPerStep)
+end
+
+-- Returns How Long A Unit That Looks At Its Target Turns Until It Can Walk Away From It, And How Long It Then Turns Back Until It Can Swing Again, In Milliseconds, Or Nothing If The Bot Cannot Know It
+function attack.GetTurningTimes(unit)
+    local unitAttack = GetUnitAttack(unit)
+
+    if unitAttack == nil or unitAttack.turningPerStep <= 0 then
+        return nil
+    end
+
+    return CountTurningSteps(180, unit:GetMoveAngle(), unitAttack.turningPerStep) * stepLength, CountTurningSteps(180, unit:GetActionAngle(), unitAttack.turningPerStep) * stepLength
 end
 
 -- Returns A Function That Tells In How Many Steps A Unit, From How It Stands Now, Has Turned Far Enough To Do Something At A Place, Which Is None If The Bot Cannot Know It
@@ -374,6 +415,13 @@ function attack.CanStrike(unit)
     return not unit:IsStunned() and not unit:IsDisarmed() and unit:GetAttackRange() > 0
 end
 
+-- Returns The Range Of A Unit's Attack, And For One That Sleeps The Range That It Has When It Wakes Up
+function attack.GetWakingRange(unit)
+    local range, unitAttack = unit:GetAttackRange(), GetUnitAttack(unit)
+
+    return range == 0 and unitAttack ~= nil and unitAttack.attackRange or range
+end
+
 -- Returns Whether A Unit Is One Of The Creeps Of A Lane That Shoot, Of Which Siege Creeps Are None
 function attack.IsRangedLaneCreep(unit)
     local unitAttack = GetUnitAttack(unit)
@@ -393,15 +441,33 @@ function attack.GetProjectile(unit)
     return projectile, GetForLevel(unitAttack.forwardOffsets, unit) or 0
 end
 
--- Returns The Gold That Whoever Kills A Unit Gets On Average, And The Experience That The Heroes Nearby Get, Which Are Nothing If The Bot Cannot Know Them
-function attack.GetBounty(unit)
-    local unitAttack = GetUnitAttack(unit)
+-- Returns The Names Of The Abilities That Units Of A Kind Have From The Beginning, Which Are None If The Bot Cannot Know Them
+function attack.GetAbilityNames(typeName)
+    local unitAttack = GetKindAttack(typeName)
+
+    return unitAttack ~= nil and unitAttack.abilityNames or {}
+end
+
+-- Returns A Number That The Definition Of A Kind Of Unit Has For The First Level, Or Nothing If There Is None
+function attack.GetKindNumber(typeName, name)
+    local unitAttack = GetKindAttack(typeName)
+
+    return unitAttack ~= nil and ReadLevels(unitAttack.attributes[name], tonumber)[1] or nil
+end
+
+-- Returns The Gold That Whoever Kills A Unit Of A Kind At A Level Gets On Average, And The Experience That The Heroes Nearby Get, Which Are Nothing If The Bot Cannot Know Them
+function attack.GetKindBounty(typeName, level)
+    local unitAttack = GetKindAttack(typeName)
 
     if unitAttack == nil then
         return 0, 0
     end
 
-    local lowest, highest = GetForLevel(unitAttack.lowestGold, unit) or 0, GetForLevel(unitAttack.highestGold, unit) or 0
+    local lowest, highest = GetAtLevel(unitAttack.lowestGold, level) or 0, GetAtLevel(unitAttack.highestGold, level) or 0
 
-    return (lowest + highest) / 2, GetForLevel(unitAttack.experience, unit) or 0
+    return (lowest + highest) / 2, GetAtLevel(unitAttack.experience, level) or 0
+end
+
+function attack.GetBounty(unit)
+    return attack.GetKindBounty(unit:GetTypeName(), unit:GetLevel())
 end

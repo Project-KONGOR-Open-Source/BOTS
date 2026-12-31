@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainGauntletBot"
+    heroname="Hero_Gauntlet"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainGauntletBot"
+    precachepath="/heroes/gauntlet/"
+    unlisted="true"
+/>

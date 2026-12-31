@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bot
+    name="BrainKrakenBot"
+    heroname="Hero_Kraken"
+    rootlua="../brain_check.lua"
+    teambotname="BrainTeam"
+    defaultplayername="BrainKrakenBot"
+    precachepath="/heroes/kraken/"
+    unlisted="true"
+/>

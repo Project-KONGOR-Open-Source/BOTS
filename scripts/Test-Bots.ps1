@@ -93,7 +93,7 @@ function Get-Check {
 # Returns What Is Wrong With The Files Of The Brain, Where Only "levels.lua" May Know What A Level Means
 # The One Line In "brain.lua" That Hands The Level Over Is Allowed, And It Has To Be There
 function Get-LevelProblem {
-    $handOver = '^\s*object\.levels\.Set\(variables and variables\.nDifficulty\)\s*$'
+    $handOver = '^\s*object\.levels\.Set\(variables\.nDifficulty\)\s*$'
     $handOvers = 0
 
     foreach ($file in Get-ChildItem -LiteralPath $brainFolder -File -Recurse -Filter '*.lua') {
